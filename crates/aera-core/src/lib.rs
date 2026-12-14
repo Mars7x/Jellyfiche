@@ -1,0 +1,47 @@
+//! Filesystem services shared by Aera frontends.
+//!
+//! The current implementation targets Linux. Listing publishes batches and
+//! supports cancellation. Search and watching return channels that a frontend
+//! can integrate into its event loop. Filenames retain their native bytes.
+//! File operations and archive jobs expose conflict choices, progress, and undo
+//! types independently of how a frontend presents them.
+
+pub mod archive;
+pub mod archive_input;
+pub mod batch_rename;
+pub mod catalog;
+pub mod drag_motion;
+pub mod extract;
+pub mod file_types;
+pub mod folder_preview;
+pub mod item_press;
+pub mod leftovers;
+pub mod linux;
+pub mod media;
+pub mod names;
+pub mod navigation;
+pub mod operations;
+pub mod preferences;
+pub mod progress;
+pub mod properties;
+pub mod recent;
+pub mod search;
+pub mod selection;
+pub mod sorting;
+pub mod trash;
+pub mod type_accents;
+pub mod undo;
+pub mod volumes;
+pub mod watch;
+
+mod embedded;
+mod exe_icon;
+mod poster;
+mod poster_av1;
+mod poster_choice;
+mod poster_color;
+mod poster_mov;
+mod poster_ts;
+mod raw_preview;
+mod svg_preview;
+mod thumbnail_cache;

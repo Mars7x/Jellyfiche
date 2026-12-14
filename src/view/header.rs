@@ -1,0 +1,127 @@
+//! Header pieces: the location stack, split title buttons and menu placement.
+use super::*;
+
+impl Browser {
+    pub(super) fn location_stack(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let editing_location = matches!(self.surface, Some(Surface::Location));
+        self.location_reveal
+            .retarget(if editing_location { 1. } else { 0. }, self.animations);
+        let (editor_opacity, editor_animating) = self.location_reveal.sample();
+        if editor_animating {
+            w.request_animation_frame();
+        } else if !editing_location {
+            self.location_field = None;
+        }
+        // Keep the display path mounted through editing. Recreating its canvas
+        // restarted the horizontal glide and swapped overflow edges on exit.
+        div()
+            .id("header-location-stack")
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .overflow_hidden()
+            .child(
+                self.breadcrumb("location", Cmd::Location, cx)
+                    .flex_1()
+                    // The opaque editor dissolves over a solid title: crossfading
+                    // both let the header show through and dimmed the text midway.
+                    .opacity(if editor_opacity >= 1. { 0. } else { 1. }),
+            )
+            .when_some(self.location_field.clone(), |el, field| {
+                // The location in the header title's weight; leaving, it
+                // fades as it stands, taking nothing.
+                let style = cx.global::<skaera::widgets::Style>().clone();
+                let content = div()
+                    .w_full()
+                    .min_w_0()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(
+                        skaera::widgets::Entry::new("location-field", field)
+                            .passive(!editing_location)
+                            .touch(self.touch)
+                            .focus_ring(&self.ring)
+                            .build(&style, cx),
+                    );
+                el.child(
+                    div()
+                        .id("location-editor-layer")
+                        .debug_selector(move || {
+                            if editing_location {
+                                "inline-location"
+                            } else {
+                                "departing-location"
+                            }
+                            .into()
+                        })
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .opacity(editor_opacity)
+                        .when(editing_location, |el| {
+                            el.occlude()
+                                .on_mouse_down_out(cx.listener(|s, _, w, cx| {
+                                    if matches!(s.surface, Some(Surface::Location)) {
+                                        s.close(w);
+                                        cx.notify();
+                                    }
+                                }))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        })
+                        .child(content),
+                )
+            })
+    }
+
+    /// The header bar both the sidebar and the file view start with: one
+    /// height and one window-moving surface, so the two read as a single bar
+    /// across the window and their content and scroll edges begin level.
+    pub(super) fn header_bar(&self, id: &'static str) -> Stateful<Div> {
+        div()
+            .id(id)
+            .debug_selector(move || id.to_owned())
+            .relative()
+            // Behind everything in the bar: a drag from anywhere on it, from
+            // a control too, moves the window; a double click on its own
+            // space does what GNOME says, and a right click shows the window
+            // menu (Skaera's, as its header bar has).
+            .child(skaera::widgets::window::drag_area(id))
+            .flex_none()
+            .h(px(header_height(self.touch)))
+            // As every header bar's: its ends as far from the window's
+            // edge as Skaera's (`header_bar::padding`).
+            .px(px(skaera::widgets::header_bar::padding(self.touch)))
+            .flex()
+            .items_center()
+    }
+
+    pub(super) fn split_chrome_row(
+        &mut self,
+        caps: &WindowControls,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut row = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(control_height(self.touch)));
+        row = row
+            .relative()
+            .child(skaera::widgets::window::drag_area("compact-drag"));
+        row = row.children(self.csd_buttons(false, caps, w, cx));
+        row = row.child(
+            div()
+                .debug_selector(|| "compact-drag".into())
+                .flex_1()
+                .h_full(),
+        );
+        row = row.children(self.csd_buttons(true, caps, w, cx));
+        row
+    }
+}

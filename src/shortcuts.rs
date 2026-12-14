@@ -1,0 +1,174 @@
+//! Window commands have one scope policy; editors retain their text bindings.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Scope {
+    Browser,
+    Search,
+    Location,
+    Modal,
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum WindowCommand {
+    Search,
+    Location,
+    /// Closes the view: the second pane, or the window.
+    CloseView,
+    CloseWindow,
+    Hidden,
+    Back,
+    Forward,
+    Up,
+    Shortcuts,
+}
+pub fn window_command(
+    key: &str,
+    control: bool,
+    shift: bool,
+    alt: bool,
+    scope: Scope,
+) -> Option<WindowCommand> {
+    if scope != Scope::Modal && alt && !control && !shift {
+        return match key {
+            "left" => Some(WindowCommand::Back),
+            "right" => Some(WindowCommand::Forward),
+            "up" => Some(WindowCommand::Up),
+            _ => None,
+        };
+    }
+    if !control || alt || scope == Scope::Modal {
+        return None;
+    }
+    // Ctrl+? as GNOME apps use it; "?" may arrive as Shift+/.
+    if key == "?" || (key == "/" && shift) {
+        return Some(WindowCommand::Shortcuts);
+    }
+    if !shift {
+        match key {
+            "f" => return Some(WindowCommand::Search),
+            "l" => return Some(WindowCommand::Location),
+            _ => {}
+        }
+    }
+    if scope == Scope::Location {
+        return None;
+    }
+    match (key, shift) {
+        ("w", false) => Some(WindowCommand::CloseView),
+        ("q", false) => Some(WindowCommand::CloseWindow),
+        ("h", false) => Some(WindowCommand::Hidden),
+        _ => None,
+    }
+}
+/// A section of shortcuts: its title, and its rows of an action and its
+/// keys.
+pub type Page = (&'static str, &'static [(&'static str, &'static str)]);
+/// The keyboard shortcuts, as sections of the Keyboard Shortcuts dialog:
+/// each its title and rows. A row's keys are alternatives joined by " or ",
+/// each keys joined by "+"; a word in lower case ("click", "typing") is what
+/// to do, not a key. None is an F key: everything can be done without them.
+pub const HELP: &[Page] = &[
+    (
+        "Browsing",
+        &[
+            ("Open", "Enter"),
+            ("Quick look", "Space"),
+            ("Previous in quick look", "Left"),
+            ("Next in quick look", "Right"),
+            ("Properties", "Alt+Enter"),
+            ("Back", "Alt+Left"),
+            ("Forward", "Alt+Right"),
+            ("Up a folder", "Alt+Up"),
+            ("Edit location", "Ctrl+L"),
+            ("Filter this folder", "start typing"),
+            ("Search", "Ctrl+F"),
+            ("Show hidden files", "Ctrl+H"),
+            ("Bigger tiles", "Ctrl+Plus or Ctrl+scroll up"),
+            ("Smaller tiles", "Ctrl+Minus or Ctrl+scroll down"),
+            ("Standard tile size", "Ctrl+0"),
+        ],
+    ),
+    (
+        "Files",
+        &[
+            ("Select all", "Ctrl+A"),
+            ("Add to selection", "Ctrl+Space or Ctrl+click"),
+            ("Copy", "Ctrl+C"),
+            ("Cut", "Ctrl+X"),
+            ("Paste", "Ctrl+V"),
+            ("Rename", "Ctrl+R"),
+            ("New folder", "Ctrl+Shift+N"),
+            ("Move to Trash", "Delete"),
+            ("Undo", "Ctrl+Z"),
+            ("Redo", "Ctrl+Shift+Z or Ctrl+Y"),
+            ("Context menu", "Ctrl+M or Menu"),
+        ],
+    ),
+    (
+        "Window",
+        &[
+            ("Split view", "Ctrl+\\"),
+            ("Close split view or window", "Ctrl+W"),
+            ("Close window", "Ctrl+Q"),
+            ("Keyboard shortcuts", "Ctrl+?"),
+        ],
+    ),
+];
+/// The shortcuts as Skaera's shortcuts dialog takes them.
+pub fn sections() -> Vec<skaera::widgets::ShortcutsSection> {
+    HELP.iter()
+        .map(|(title, rows)| {
+            skaera::widgets::ShortcutsSection::new(*title).items(rows.iter().map(
+                |(action, keys)| {
+                    let mut ways = keys.split(" or ");
+                    let first = ways.next().unwrap_or_default();
+                    ways.fold(
+                        skaera::widgets::ShortcutsItem::new(*action, first),
+                        |item, way| item.or(way),
+                    )
+                },
+            ))
+        })
+        .collect()
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn everything_is_done_without_f_keys() {
+        for (_, rows) in HELP {
+            for (action, keys) in *rows {
+                for key in keys.split(" or ").flat_map(|a| a.split('+')) {
+                    let f_key = key.len() > 1
+                        && key.starts_with('F')
+                        && key[1..].chars().all(|c| c.is_ascii_digit());
+                    assert!(!f_key, "{action}: {keys}");
+                }
+            }
+        }
+    }
+    #[test]
+    fn scope_policy_is_symmetric_and_blocks_modals() {
+        for scope in [Scope::Browser, Scope::Search, Scope::Location] {
+            assert_eq!(
+                window_command("f", true, false, false, scope),
+                Some(WindowCommand::Search)
+            );
+            assert_eq!(
+                window_command("l", true, false, false, scope),
+                Some(WindowCommand::Location)
+            );
+        }
+        for (key, shift) in [("?", false), ("?", true), ("/", true)] {
+            assert_eq!(
+                window_command(key, true, shift, false, Scope::Browser),
+                Some(WindowCommand::Shortcuts)
+            );
+        }
+        assert_eq!(
+            window_command("/", true, false, false, Scope::Browser),
+            None
+        );
+        for k in ["f", "l", "w", "q"] {
+            assert_eq!(window_command(k, true, false, false, Scope::Modal), None);
+        }
+    }
+}

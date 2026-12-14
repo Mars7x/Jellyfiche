@@ -1,0 +1,172 @@
+#!/bin/sh
+# Install Aera for the current user (no system-wide changes).
+# --auto-update enables periodic local source builds.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+bin=${AERA_BIN_DIR:-$HOME/.local/bin}
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+icons="$data/icons/hicolor"
+units="$config/systemd/user"
+temporary=""
+trap 'rm -f "$temporary"' EXIT
+
+refresh() {
+    gtk-update-icon-cache -q -t -f "$icons" 2>/dev/null || true
+    update-desktop-database -q "$data/applications" 2>/dev/null || true
+}
+
+host() {
+    if [ -f /run/.containerenv ] && command -v distrobox-host-exec >/dev/null 2>&1; then
+        distrobox-host-exec "$@"
+    else
+        "$@"
+    fi
+}
+
+stop_updates() {
+    if [ -f "$units/aera-update.timer" ]; then
+        host systemctl --user disable --now aera-update.timer
+        host systemctl --user stop aera-update.service
+        rm -f "$units/aera-update.timer" "$units/aera-update.service"
+        host systemctl --user daemon-reload
+    fi
+}
+
+# A word for a systemd unit file: quoted, with its own escapes, and % (a
+# specifier there) doubled.
+unit_word() {
+    printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/%/%%/g')"
+}
+
+publish_file() {
+    source=$1
+    destination=$2
+    mode=$3
+    if [ -f "$destination" ] && cmp -s "$source" "$destination"; then
+        return
+    fi
+    mkdir -p "$(dirname "$destination")"
+    temporary=$(mktemp "$destination.XXXXXX")
+    install -m "$mode" "$source" "$temporary"
+    mv -f "$temporary" "$destination"
+    temporary=""
+}
+
+install_entry() {
+    mkdir -p "$data/applications"
+    temporary=$(mktemp "$data/applications/aera.desktop.XXXXXX")
+    desktop=$temporary
+    # The desktop entry spec's quoting: \, ", ` and $ escaped inside the
+    # quotes, then every backslash doubled again for the string, and %
+    # (a field code) doubled.
+    executable=$(printf '%s' "$bin/aera" | sed 's/[\\"`$]/\\&/g; s/\\/\\\\/g; s/%/%%/g')
+    while IFS= read -r line; do
+        case "$line" in
+            Exec=*)
+                printf 'Exec="%s"\n' "$executable" ;;
+            *) printf '%s\n' "$line" ;;
+        esac
+    done < "$root/data/aera.desktop" > "$desktop"
+    changed=false
+    if ! cmp -s "$desktop" "$data/applications/aera.desktop" ||
+       ! cmp -s "$root/data/icons/hicolor/scalable/apps/aera.svg" "$icons/scalable/apps/aera.svg"; then
+        changed=true
+    fi
+    publish_file "$desktop" "$data/applications/aera.desktop" 644
+    rm -f "$desktop"
+    temporary=""
+    publish_file "$root/data/icons/hicolor/scalable/apps/aera.svg" "$icons/scalable/apps/aera.svg" 644
+    if [ "$changed" = true ]; then
+        refresh
+    fi
+}
+
+enable_updates() {
+    mkdir -p "$units"
+    service="$units/aera-update.service"
+    timer="$units/aera-update.timer"
+    # Systemd's argument syntax accepts quoted strings as separate arguments.
+    # The explicit environment reaches the build container as well as native hosts.
+    if [ -f /run/.containerenv ] && command -v distrobox-host-exec >/dev/null 2>&1; then
+        container=$(sed -n 's/^name="\(.*\)"$/\1/p' /run/.containerenv)
+        distrobox=$(host sh -c 'command -v distrobox') || {
+            echo "Can't find distrobox on the host for automatic updates" >&2
+            exit 1
+        }
+        prefix="$(unit_word "$distrobox") enter --name $(unit_word "$container") -- "
+    else
+        prefix=""
+    fi
+    # Systemd's PATH doesn't include rustup's, so the build finds cargo
+    # where this shell does.
+    cargo=$(command -v cargo) || {
+        echo "Can't find cargo for automatic updates" >&2
+        exit 1
+    }
+    path="PATH=$(dirname "$cargo"):/usr/local/bin:/usr/bin:/bin"
+    cat > "$service" <<EOF
+[Unit]
+Description=Build and update Aera from local source
+ConditionPathExists=$(printf '%s' "$root/scripts/install-desktop.sh" | sed 's/%/%%/g')
+
+[Service]
+Type=oneshot
+ExecStart=${prefix}/usr/bin/env CARGO_NET_OFFLINE=true $(unit_word "$path") $(unit_word "XDG_DATA_HOME=$data") $(unit_word "AERA_BIN_DIR=$bin") $(unit_word "$root/scripts/install-desktop.sh")
+EOF
+    cat > "$timer" <<'EOF'
+[Unit]
+Description=Periodically update Aera
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+    host systemctl --user daemon-reload
+    host systemctl --user enable --now aera-update.timer
+}
+
+auto=false
+build=true
+for arg in "$@"; do
+    case "$arg" in
+        --auto-update) auto=true ;;
+        --no-build) build=false ;;
+        --remove)
+            stop_updates
+            rm -f "$bin/aera" "$icons/scalable/apps/aera.svg" "$data/applications/aera.desktop"
+            refresh
+            echo "Removed Aera from $bin and $data"
+            exit 0 ;;
+        *) printf '%s\n' 'Usage: scripts/install-desktop.sh [--auto-update] [--no-build] [--remove]' >&2; exit 2 ;;
+    esac
+done
+
+# Build before replacing the installed binary; previews use its own worker mode.
+if [ "$build" = true ]; then
+    command -v cargo >/dev/null 2>&1 || {
+        echo "Aera needs Rust to build: install it from https://rustup.rs and run this again" >&2
+        exit 1
+    }
+    command -v cc >/dev/null 2>&1 || {
+        echo "Aera needs a C linker (cc): install gcc (Fedora), build-essential (Debian, Ubuntu) or base-devel (Arch)" >&2
+        exit 1
+    }
+    # Skaera, the UI toolkit, is a path dependency beside Aera: fetched
+    # there the first time.
+    skaera=$(dirname "$root")/skaera
+    if [ ! -d "$skaera" ]; then
+        echo "Fetching Skaera, Aera's UI toolkit, into $skaera"
+        git clone --depth 1 https://github.com/Mars7x/skaera "$skaera"
+    fi
+    (cd "$root" && cargo build --release --locked -p aera)
+fi
+publish_file "$root/target/release/aera" "$bin/aera" 755
+install_entry
+echo "Installed Aera to $bin/aera"
+if [ "$auto" = true ]; then
+    enable_updates
+fi

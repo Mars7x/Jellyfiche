@@ -1,0 +1,64 @@
+[workspace]
+# The vendored mp4 is a member so its own tests run (`cargo test -p mp4`);
+# plain `cargo` commands cover Aera and its core. Skaera, the UI toolkit,
+# comes from the checkout beside this one, where its tests run.
+members = [".", "crates/aera-core", "vendor/mp4"]
+default-members = [".", "crates/aera-core"]
+resolver = "2"
+
+[package]
+name = "aera"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.100"
+publish = false
+
+[dependencies]
+aera-core = { path = "crates/aera-core" }
+# Skaera, the UI toolkit shared with Skiff: ../skaera (its README lists
+# every change). Its widgets (`skaera::widgets`) hold the design tokens,
+# motion, the focus ring, icons and the typeface.
+skaera = { path = "../skaera/crates/skaera" }
+async-channel = "2"
+zbus = { version = "=5.12.0", default-features = false, features = ["async-io"] }
+async-io = "=2.6.0"
+ashpd = { version = "=0.11.0", default-features = false, features = ["async-std"] }
+futures-lite = "=2.6.1"
+rustix = { version = "=1.1.2", features = ["fs","process","event"] }
+resvg = { version = "=0.45.1", default-features = false, features = ["text"] }
+image = { version = "=0.25.8", default-features = false, features = ["jpeg", "png", "webp", "gif", "ico"] }
+url = "=2.5.7"
+dirs = "=5.0.1"
+notify = { version = "=8.2.0", default-features = false }
+libc = "=0.2.191"
+
+[dev-dependencies]
+tempfile = "=3.23.0"
+png = "=0.18.0"
+zip = { version = "=6.0.0", default-features = false, features = ["aes-crypto", "deflate-flate2", "deflate64", "bzip2", "time"] }
+
+[lints.rust]
+unsafe_code = "deny"
+
+[features]
+ui-tests = ["skaera/test-support"]
+
+# Optimised as one program, as Skiff is: Skaera, Taffy and Aera inline into
+# one another. Keyboard navigation in 50,000 files took about a third less
+# time a key (December 2026), at the cost of release builds about four
+# times as long (the test binaries, 1.5 minutes to 7 on 16 threads).
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
+# Dependencies, Skaera's crates among them, are optimised in debug builds too:
+# a debug window starts in about 76 ms instead of 433 and scrolls smoothly,
+# while the app's own code keeps fast rebuilds and full debug info. The first
+# debug build of the dependencies takes about two minutes longer.
+[profile.dev.package."*"]
+opt-level = 2
+
+[patch.crates-io]
+mp4 = { path = "vendor/mp4" }
+

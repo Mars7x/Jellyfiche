@@ -1,0 +1,566 @@
+//! Browsing: navigation, clicks, reconciliation and shared test helpers.
+use crate::{Browser, Cmd, Surface};
+use skaera::{TestAppContext, VisualTestContext};
+use std::{
+    fs,
+    time::{Duration, Instant},
+};
+/// Freezes the motion clock for this test thread; `advance` replaces sleeping
+/// so animation assertions do not depend on scheduling. Dropping it restores
+/// the real clock, including when an assertion fails.
+pub(super) struct TestClock(Instant);
+impl TestClock {
+    pub(super) fn freeze() -> Self {
+        let now = Instant::now();
+        crate::motion::freeze_clock(Some(now));
+        Self(now)
+    }
+    pub(super) fn advance(&mut self, ms: u64) {
+        self.0 += Duration::from_millis(ms);
+        crate::motion::freeze_clock(Some(self.0));
+    }
+}
+impl Drop for TestClock {
+    fn drop(&mut self) {
+        crate::motion::freeze_clock(None);
+    }
+}
+/// Writes `names` with strictly decreasing modification times, so the
+/// newest-first date order is the given order. Files written back to back can
+/// otherwise share or straddle a coarse kernel timestamp tick.
+pub(super) fn write_ordered(dir: &std::path::Path, names: &[&str], contents: &[u8]) {
+    let newest = std::time::SystemTime::now();
+    for (i, name) in names.iter().enumerate() {
+        let path = dir.join(name);
+        fs::write(&path, contents).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(newest - Duration::from_secs(i as u64 + 1))
+            .unwrap();
+    }
+}
+/// Two clicks at `p` close enough together to count as a double click.
+pub(super) fn double_click(w: &mut VisualTestContext, p: skaera::Point<skaera::Pixels>) {
+    use skaera::{MouseButton, MouseDownEvent, MouseUpEvent};
+    for count in 1..=2 {
+        w.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position: p,
+            click_count: count,
+            ..Default::default()
+        });
+        w.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position: p,
+            click_count: count,
+            ..Default::default()
+        });
+    }
+    w.run_until_parked();
+}
+/// From now, records what the window is asked to do (a move, the window
+/// menu) instead of doing it: Skaera's `window::record_actions`.
+pub(super) fn record_window(w: &mut VisualTestContext) {
+    w.update(|_, c| skaera::widgets::window::record_actions(c));
+}
+/// How many window moves a header has started since `record_window`.
+pub(super) fn window_moves(w: &mut VisualTestContext) -> usize {
+    w.update(|_, c| {
+        skaera::widgets::window::recorded_actions(c)
+            .into_iter()
+            .filter(|action| *action == skaera::widgets::window::WindowAction::Move)
+            .count()
+    })
+}
+pub(super) fn until(
+    cx: &mut VisualTestContext,
+    mut done: impl FnMut(&mut VisualTestContext) -> bool,
+) {
+    let start = Instant::now();
+    loop {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        if done(cx) {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(8),
+            "File operation did not settle"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+#[skaera::test]
+fn startup_viewport_probe(cx: &mut TestAppContext) {
+    let Some(root) = std::env::var_os("AERA_STARTUP_FIXTURE") else {
+        return;
+    };
+    let path = std::path::PathBuf::from(root);
+    let start = Instant::now();
+    let initial = crate::jobs::InitialScan::start(&path);
+    let scheduled = start.elapsed();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::with_scan(path, initial, w, c));
+    loop {
+        w.run_until_parked();
+        if w.debug_bounds("entry-photo-0000.txt").is_some() {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10));
+        std::thread::yield_now();
+    }
+    let ready = start.elapsed();
+    w.simulate_keystrokes("home right");
+    w.update(|_, c| assert!(browser.read(c).here().focus.is_some()));
+    println!(
+        "startup-probe,{},{}",
+        scheduled.as_micros(),
+        ready.as_micros()
+    );
+}
+#[skaera::test]
+fn pasting_onto_an_existing_name_asks_first(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let dest = root.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    fs::write(dest.join("note.txt"), b"old").unwrap();
+    fs::write(dest.join("other.txt"), b"other").unwrap();
+    fs::write(root.path().join("note.txt"), b"new").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(dest.clone(), w, c));
+    until(w, |w| w.debug_bounds("directory-content").is_some());
+    let files = crate::file_clipboard::Files {
+        items: vec![(root.path().join("note.txt"), None)],
+        cut: false,
+    };
+    w.update(|_, c| c.write_to_clipboard(files.clipboard().unwrap()));
+    w.simulate_keystrokes("ctrl-v");
+    w.run_until_parked();
+    // Nothing is copied until a choice is made; one clashing item offers no Skip.
+    w.update(|_, c| match &browser.read(c).surface {
+        Some(Surface::Conflict(_, names)) => {
+            assert_eq!(&names[..], [std::ffi::OsString::from("note.txt")]);
+        }
+        _ => panic!("expected the name clash prompt"),
+    });
+    assert!(!dest.join("note (2).txt").exists());
+    // The alert sets the two files side by side and offers Keep Both and
+    // Replace (Skaera's `AlertDialog`).
+    {
+        use skaera::accesskit::Role;
+        let nodes = w.a11y_tree();
+        let named = |role: Role, start: &str| {
+            nodes
+                .iter()
+                .any(|n| n.role() == role && n.label().is_some_and(|l| l.starts_with(start)))
+        };
+        assert!(named(Role::AlertDialog, "Item already exists"));
+        assert!(named(Role::Group, "Already there, 3 bytes"));
+        assert!(named(Role::Group, "Coming in"));
+        assert!(named(Role::Button, "Keep Both") && named(Role::Button, "Replace"));
+        assert!(!named(Role::Button, "Skip"));
+    }
+    let keep = w.debug_bounds("conflict-keep").unwrap().center();
+    w.simulate_click(keep, Default::default());
+    until(w, |w| {
+        w.update(|_, c| !browser.read(c).busy && dest.join("note (2).txt").is_file())
+    });
+    assert_eq!(fs::read(dest.join("note.txt")).unwrap(), b"old");
+    assert_eq!(fs::read(dest.join("note (2).txt")).unwrap(), b"new");
+    // Pasting something without a clash goes straight through.
+    fs::write(root.path().join("fresh.txt"), b"fresh").unwrap();
+    let files = crate::file_clipboard::Files {
+        items: vec![(root.path().join("fresh.txt"), None)],
+        cut: false,
+    };
+    w.update(|_, c| c.write_to_clipboard(files.clipboard().unwrap()));
+    w.simulate_keystrokes("ctrl-v");
+    until(w, |w| {
+        w.update(|_, c| !browser.read(c).busy && dest.join("fresh.txt").is_file())
+    });
+    w.update(|_, c| assert!(browser.read(c).surface.is_none()));
+}
+#[skaera::test]
+fn file_clicks_survive_refresh_and_distinguish_rapid_targets(cx: &mut TestAppContext) {
+    use skaera::{MouseButton, MouseDownEvent, MouseUpEvent};
+    let root = tempfile::tempdir().unwrap();
+    write_ordered(root.path(), &["one.txt", "two.txt"], &[]);
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.update(|_, c| browser.update(c, |s, _| s.test_launches = Some(vec![])));
+    until(w, |w| w.debug_bounds("entry-two.txt").is_some());
+    for (name, count) in [("one.txt", 1), ("two.txt", 2), ("two.txt", 3)] {
+        let position = w
+            .debug_bounds(if name == "one.txt" {
+                "entry-one.txt"
+            } else {
+                "entry-two.txt"
+            })
+            .unwrap()
+            .center();
+        w.simulate_event(MouseDownEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: count,
+            ..Default::default()
+        });
+        w.simulate_event(MouseUpEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: count,
+            ..Default::default()
+        });
+    }
+    w.update(|_, c| assert_eq!(browser.read(c).test_launches.as_ref().unwrap().len(), 2));
+    let position = w.debug_bounds("entry-one.txt").unwrap().center();
+    w.simulate_event(MouseDownEvent {
+        position,
+        button: MouseButton::Left,
+        click_count: 1,
+        ..Default::default()
+    });
+    w.update(|_, c| browser.update(c, |s, _| s.reconcile(false)));
+    until(w, |w| w.update(|_, c| !browser.read(c).reconciling));
+    w.simulate_event(MouseUpEvent {
+        position,
+        button: MouseButton::Left,
+        click_count: 1,
+        ..Default::default()
+    });
+    w.update(|_, c| assert_eq!(browser.read(c).test_launches.as_ref().unwrap().len(), 3));
+}
+#[skaera::test]
+fn rapid_toolbar_sequence_toggles_overflow(cx: &mut TestAppContext) {
+    use skaera::{MouseButton, MouseDownEvent, MouseUpEvent};
+    let fixture = tempfile::tempdir().unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(fixture.path().to_owned(), w, c));
+    w.run_until_parked();
+    let pos = w.debug_bounds("actions").unwrap().center();
+    for count in 1..=6 {
+        w.simulate_event(MouseDownEvent {
+            position: pos,
+            button: MouseButton::Left,
+            click_count: count,
+            ..Default::default()
+        });
+        w.simulate_event(MouseUpEvent {
+            position: pos,
+            button: MouseButton::Left,
+            click_count: count,
+            ..Default::default()
+        });
+        w.run_until_parked();
+        w.update(|_, c| {
+            assert_eq!(
+                matches!(browser.read(c).surface, Some(Surface::Menu)),
+                count % 2 == 1
+            )
+        });
+    }
+}
+#[skaera::test]
+fn reconciliation_stages_removal_then_reflows_and_fades_additions(cx: &mut TestAppContext) {
+    use crate::ResultMsg;
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["a", "b", "c"] {
+        fs::write(dir.path().join(name), b"x").unwrap();
+    }
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(dir.path().to_owned(), w, c));
+    until(w, |w| w.update(|_, c| browser.read(c).entries.len() == 3));
+    w.update(|_, c| {
+        browser.update(c, |s, c| {
+            s.animations = true;
+            let remaining = s
+                .entries
+                .iter()
+                .filter(|e| e.name != "b")
+                .cloned()
+                .collect::<Vec<_>>();
+            s.reconciling = true;
+            s.receive(s.epoch, ResultMsg::Done(Ok(remaining.clone())), c);
+            assert_eq!(s.entries.len(), 3, "keep removed item until fade finishes");
+            assert!(
+                s.removing
+                    .as_ref()
+                    .unwrap()
+                    .3
+                    .contains(std::ffi::OsStr::new("b"))
+            );
+            let (epoch, entries, _, _) = s.removing.take().unwrap();
+            s.skip_remove_once = true;
+            s.receive(epoch, ResultMsg::Done(Ok(entries)), c);
+            assert_eq!(s.entries.len(), 2);
+            assert_eq!(
+                s.reflow.as_ref().unwrap().positions[std::ffi::OsStr::new("c")].1,
+                2
+            );
+            let mut added = remaining;
+            let mut new_entry = added[0].clone();
+            new_entry.name = "new".into();
+            added.push(new_entry);
+            s.reconciling = true;
+            s.receive(s.epoch, ResultMsg::Done(Ok(added)), c);
+            assert!(
+                !s.reflow
+                    .as_ref()
+                    .unwrap()
+                    .positions
+                    .contains_key(std::ffi::OsStr::new("new"))
+            );
+            s.animations = false;
+            s.reflow = None;
+            s.reconciling = true;
+            s.receive(s.epoch, ResultMsg::Done(Ok(Vec::new())), c);
+            assert!(s.entries.is_empty());
+            assert!(s.removing.is_none() && s.reflow.is_none());
+        })
+    });
+}
+#[skaera::test]
+fn mouse_history_and_file_activation(cx: &mut TestAppContext) {
+    use skaera::{Modifiers, MouseButton, NavigationDirection, point, px};
+    let fixture = tempfile::tempdir().unwrap();
+    let parent = fixture.path().to_owned();
+    let child = parent.join("child");
+    fs::create_dir(&child).unwrap();
+    fs::write(child.join("notes.txt"), b"hello").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(parent.clone(), w, c));
+    w.update(|_, c| browser.update(c, |s, _| s.test_launches = Some(vec![])));
+    until(w, |w| w.debug_bounds("entry-child").is_some());
+    let folder = w.debug_bounds("entry-child").unwrap().center();
+    w.simulate_click(folder, Modifiers::default());
+    w.update(|_, c| {
+        let s = browser.read(c);
+        assert_eq!(s.here().path, child);
+    });
+    until(w, |w| w.debug_bounds("entry-notes.txt").is_some());
+    let p = w.debug_bounds("entry-notes.txt").unwrap().center();
+    w.simulate_click(p, Modifiers::default());
+    w.update(|_, c| {
+        let s = browser.read(c);
+        assert!(s.surface.is_none());
+        assert_eq!(
+            s.test_launches.as_deref().unwrap(),
+            &[(child.join("notes.txt"), false)]
+        );
+    });
+    // Opening it by click doesn't highlight it.
+    w.update(|_, c| assert!(browser.read(c).here().selected.is_empty()));
+    w.simulate_click(
+        p,
+        Modifiers {
+            control: true,
+            ..Default::default()
+        },
+    );
+    w.simulate_keystrokes("alt-enter");
+    let side = |w: &mut VisualTestContext, dir| {
+        let b = MouseButton::Navigate(dir);
+        let pos = point(px(200.), px(200.));
+        w.simulate_mouse_down(pos, b, Modifiers::default());
+        w.simulate_mouse_up(pos, b, Modifiers::default());
+    };
+    side(w, NavigationDirection::Back);
+    w.update(|_, c| {
+        let s = browser.read(c);
+        assert!(matches!(s.surface, Some(Surface::Inspect(_))));
+        assert_eq!(s.here().path, child);
+        assert_eq!(s.here().selected.len(), 1);
+    });
+    w.simulate_keystrokes("escape enter");
+    w.update(|_, c| assert_eq!(browser.read(c).test_launches.as_ref().unwrap().len(), 2));
+    side(w, NavigationDirection::Back);
+    w.update(|_, c| {
+        assert_eq!(browser.read(c).here().path, parent);
+    });
+    side(w, NavigationDirection::Forward);
+    w.update(|_, c| {
+        assert_eq!(browser.read(c).here().path, child);
+    });
+    // The mouse's back button, with the menu open, only closes it; the
+    // menu closes at once, as GNOME's do.
+    w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::Menu, win, c)));
+    w.run_until_parked();
+    side(w, NavigationDirection::Back);
+    w.simulate_keystrokes("escape");
+    w.update(|_, c| {
+        let s = browser.read(c);
+        assert!(s.surface.is_none());
+        assert!(s.closing.is_none());
+        assert_eq!(s.here().path, child);
+    });
+}
+#[skaera::test]
+fn hidden_files_persist_and_feed_the_first_scan_of_a_new_session(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join(".secret"), b"x").unwrap();
+    let config = tempfile::tempdir().unwrap();
+    let path = config.path().join("preferences");
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.update(|w, c| {
+        browser.update(c, |s, c| {
+            s.settings_path = Some(path.clone());
+            s.dispatch(Cmd::Hidden, w, c);
+        })
+    });
+    until(w, |w| w.debug_bounds("entry-.secret").is_some());
+    let prefs = crate::preferences::load(&path).unwrap();
+    assert!(prefs.show_hidden);
+    let initial = crate::jobs::InitialScan::configured(
+        root.path(),
+        prefs.for_directory(root.path()),
+        prefs.show_hidden,
+    );
+    let (next, next_window) = cx.add_window_view(|w, c| {
+        let mut s = Browser::with_scan(root.path().into(), initial, w, c);
+        s.settings_path = Some(path.clone());
+        s.preferences = prefs;
+        s
+    });
+    until(next_window, |w| w.debug_bounds("entry-.secret").is_some());
+    next_window.update(|_, c| assert!(next.read(c).here().hidden));
+    next_window.update(|w, c| next.update(c, |s, c| s.dispatch(Cmd::Hidden, w, c)));
+    assert!(!crate::preferences::load(&path).unwrap().show_hidden);
+}
+/// Right-clicks at `at`, then opens the compositor popup the app would show
+/// there (UI-test builds otherwise use the in-window menu).
+pub(super) fn open_native_menu(
+    browser: &skaera::Entity<Browser>,
+    w: &mut VisualTestContext,
+    at: skaera::Point<skaera::Pixels>,
+) {
+    use skaera::MouseButton;
+    w.simulate_mouse_down(at, MouseButton::Right, Default::default());
+    w.simulate_mouse_up(at, MouseButton::Right, Default::default());
+    w.run_until_parked();
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            assert!(matches!(s.surface, Some(Surface::Context(..))));
+            {
+                let rows = s.menu_rows();
+                s.open_native_context(at, rows, win, c);
+            }
+            // As in the app, the window redraws without the in-window menu.
+            c.notify();
+        })
+    });
+    w.run_until_parked();
+    // Its handle is kept once the update that opened it is done.
+    w.update(|_, c| assert!(browser.read(c).native_context.is_some()));
+}
+/// Draws every window, including popups, at the current motion clock.
+pub(super) fn draw_all_windows(w: &mut VisualTestContext) {
+    w.cx.update(|c| {
+        for window in c.windows() {
+            let _ = window.update(c, |_, window, _| window.refresh());
+        }
+    });
+    w.run_until_parked();
+}
+#[skaera::test]
+fn double_click_to_open_selects_on_one_click(cx: &mut TestAppContext) {
+    use skaera::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
+    let root = tempfile::tempdir().unwrap();
+    let prefs = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("notes.txt"), b"hello").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            s.test_launches = Some(vec![]);
+            s.settings_path = Some(prefs.path().join("settings"));
+            s.dispatch(Cmd::SetDoubleClick(true), win, c);
+        })
+    });
+    assert!(
+        fs::read_to_string(prefs.path().join("settings"))
+            .unwrap()
+            .contains("\ndouble_click=true\n")
+    );
+    until(w, |w| w.debug_bounds("entry-notes.txt").is_some());
+    let p = w.debug_bounds("entry-notes.txt").unwrap().center();
+    w.simulate_mouse_move(p, None, Modifiers::default());
+    w.run_until_parked();
+    let click = |w: &mut VisualTestContext, count| {
+        w.simulate_event(MouseDownEvent {
+            position: p,
+            modifiers: Modifiers::default(),
+            button: MouseButton::Left,
+            click_count: count,
+            first_mouse: false,
+        });
+        w.simulate_event(MouseUpEvent {
+            position: p,
+            modifiers: Modifiers::default(),
+            button: MouseButton::Left,
+            click_count: count,
+        });
+        w.run_until_parked();
+    };
+    // One click selects it without opening it.
+    click(w, 1);
+    w.update(|_, c| {
+        let s = browser.read(c);
+        assert!(s.test_launches.as_deref().unwrap().is_empty());
+        assert!(
+            s.here()
+                .selected
+                .contains_key(std::ffi::OsStr::new("notes.txt"))
+        );
+    });
+    // The second click of a double click opens it.
+    click(w, 2);
+    w.update(|_, c| {
+        assert_eq!(
+            browser.read(c).test_launches.as_deref().unwrap(),
+            &[(root.path().join("notes.txt"), false)]
+        );
+    });
+}
+pub(super) fn fake_job(id: u64, title: &str, items: Vec<crate::progress::Item>) -> crate::Job {
+    let progress = crate::progress::Shared::default();
+    progress.lock().unwrap().items = items;
+    crate::Job {
+        subject: None,
+        id,
+        title: title.into(),
+        progress,
+        cancel: Default::default(),
+        visible: true,
+    }
+}
+pub(super) fn arriving(dir: &std::path::Path, name: &str, done: u64) -> crate::progress::Item {
+    crate::progress::Item {
+        dir: dir.into(),
+        name: name.into(),
+        directory: false,
+        total: 2_000_000,
+        done,
+        finished: false,
+        zip: None,
+    }
+}
+#[skaera::test]
+fn a_quick_click_opens_a_file_at_once_while_its_tap_plays(cx: &mut TestAppContext) {
+    use skaera::{Modifiers, MouseButton};
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("photo.png"), b"x").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.update(|_, c| browser.update(c, |s, _| s.test_launches = Some(vec![])));
+    until(w, |w| w.debug_bounds("entry-photo.png").is_some());
+    let at = w.debug_bounds("entry-photo.png").unwrap().center();
+    w.simulate_mouse_move(at, None, Modifiers::default());
+    w.run_until_parked();
+    w.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    w.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    // The file opens straight away, and its tap is still pressing in.
+    w.update(|_, c| {
+        let s = browser.read(c);
+        assert_eq!(
+            s.test_launches.as_deref().unwrap(),
+            &[(root.path().join("photo.png"), false)]
+        );
+        assert!(s.file_press.as_ref().is_some_and(|p| {
+            let (_, animating, finished) = p.sample();
+            p.tapped() && animating && !finished
+        }));
+    });
+}

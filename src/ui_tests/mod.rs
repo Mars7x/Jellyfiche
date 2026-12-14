@@ -1,0 +1,20 @@
+//! Skaera test-platform tests that drive the real browser window.
+//! Run with `cargo test --features ui-tests`.
+mod batch_rename;
+mod browser;
+mod drag;
+mod interaction;
+mod keyboard;
+mod menus;
+mod network;
+mod operations;
+mod recent;
+mod scrolling;
+mod search;
+mod select_mode;
+mod settings;
+mod sidebar;
+mod split;
+mod tiles;
+mod view_modes;
+mod window;
