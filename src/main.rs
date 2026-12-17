@@ -3536,7 +3536,6 @@ fn main() {
                 ))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Aera".into()),
-                    ..Default::default()
                 }),
                 ..Default::default()
             },

@@ -423,6 +423,13 @@ impl Browser {
         // Search results' keys work from the search field too: Aera's. A
         // dialog or menu takes the keys while it's open.
         let keys = !results && self.surface.is_none();
+        // Whether Escape has a selection to clear here; with none, Skaera
+        // lets it go on (going back, closing what's open).
+        let any_selected = if results {
+            !self.search_selected.is_empty()
+        } else {
+            !self.here().selected.is_empty()
+        };
         // The grid and the list take the same options.
         macro_rules! with_options {
             ($view:expr) => {
@@ -433,6 +440,7 @@ impl Browser {
                     .on_range(on_range)
                     .focus(&self.focus)
                     .cursor(cursor)
+                    .has_selection(any_selected)
                     .item_presses(false)
                     .keys(keys)
                     .rubber_band(band)

@@ -21,6 +21,8 @@ fn trash_requires_confirmation_and_cancel_is_safe(cx: &mut TestAppContext) {
     until(w, |w| w.update(|_, c| !browser.read(c).entries.is_empty()));
     w.update(|w, c| {
         browser.update(c, |s, c| {
+            // Clicked where its buttons are laid out: still, not growing in.
+            s.animations = false;
             s.trash_home = Some(home.clone());
             s.trash_view = Some(files.clone());
             s.dispatch(Cmd::EmptyTrash, w, c);

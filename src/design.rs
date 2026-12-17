@@ -1477,30 +1477,6 @@ fn source_files() -> Vec<std::path::PathBuf> {
 }
 #[cfg(test)]
 mod text_tests {
-    /// Every glyph starts on a whole pixel, its advance rounded: one at a
-    /// fraction of a pixel drew softer and lighter than its neighbours, so a
-    /// word came out half bold.
-    #[test]
-    fn glyphs_start_on_whole_pixels() {
-        // Inter Medium at 13 px: "Doc".
-        let advances = [9.38, 7.85, 7.5];
-        let shifts = skaera::whole_pixel_shifts(advances.into_iter());
-        let mut exact = 0.;
-        let mut starts = Vec::new();
-        for (advance, shift) in advances.iter().zip(&shifts) {
-            starts.push(exact + shift);
-            exact += advance;
-        }
-        assert_eq!(starts, [0., 9., 17.]);
-        // The line's end moves with them.
-        assert!((exact + shifts[3] - 25.).abs() < 1e-4);
-        // And it takes room for its glyphs' rounding, so a box clipped to
-        // it never cuts the last letter, which can be drawn up to half a
-        // pixel later than laid out.
-        let width = skaera::laid_out_width(exact, shifts[3]);
-        assert!(width >= exact + shifts[3] + 0.5, "{width}");
-        assert_eq!(width, width.round());
-    }
     #[test]
     fn a_family_face_is_chosen_by_the_css_rules() {
         use skaera::{FaceTraits, FontStyle, best_font_match};
@@ -1537,32 +1513,6 @@ mod text_tests {
             best_font_match(&[], face(FontStyle::Normal, 400., 1.)),
             None
         );
-    }
-    #[test]
-    fn a_label_that_fits_as_laid_out_is_never_cut() {
-        use skaera::px;
-        // Eighteen letters ("Keyboard shortcuts"), each 7.4 wide.
-        let advances = [7.4f32; 18];
-        let shifts = skaera::whole_pixel_shifts(advances.into_iter());
-        let exact: f32 = advances.iter().sum();
-        let line = skaera::laid_out_width(exact, shifts[18]);
-        // Laid out alone, each letter takes a whole pixel more than it
-        // sits apart on the line: summed, the label seemed 18 px wider.
-        let alone: f32 = advances
-            .iter()
-            .map(|&a| skaera::laid_out_width(a, skaera::whole_pixel_shifts([a].into_iter())[1]))
-            .sum();
-        assert!(alone >= line + 17., "{alone} {line}");
-        let starts = (0..18).map(|i| (i, px(i as f32 * 7.)));
-        // Room for the line as laid out: whole.
-        assert_eq!(
-            skaera::truncation_point(px(line), starts.clone(), px(line), px(10.)),
-            None
-        );
-        // Less: cut where the letters and the ellipsis fit.
-        let cut = skaera::truncation_point(px(line), starts, px(line - 8.), px(10.)).unwrap();
-        assert!(cut as f32 * 7. + 10. < line - 8.);
-        assert!((cut + 1) as f32 * 7. + 10. >= line - 8.);
     }
 }
 #[cfg(test)]

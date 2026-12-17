@@ -1279,6 +1279,21 @@ fn gvfs_preview(e: &Entry, key: &str) -> bool {
         )
 }
 
+/// A frame's fill under a picture fading in, `opacity` of the way: whole
+/// under an `opaque` one, which covers it; fading out under one with
+/// transparent parts, which would show it.
+fn fading_fill(fill: impl Into<Rgba>, opacity: f32, opaque: bool) -> Rgba {
+    let fill = fill.into();
+    if opaque {
+        fill
+    } else {
+        Rgba {
+            a: fill.a * (1. - opacity),
+            ..fill
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::gvfs_preview;
@@ -1304,20 +1319,5 @@ mod tests {
         assert!(shown("IMG_0019.MOV"));
         assert!(!shown("IMG_0022.DNG"));
         assert!(!shown("notes.pdf"));
-    }
-}
-
-/// A frame's fill under a picture fading in, `opacity` of the way: whole
-/// under an `opaque` one, which covers it; fading out under one with
-/// transparent parts, which would show it.
-fn fading_fill(fill: impl Into<Rgba>, opacity: f32, opaque: bool) -> Rgba {
-    let fill = fill.into();
-    if opaque {
-        fill
-    } else {
-        Rgba {
-            a: fill.a * (1. - opacity),
-            ..fill
-        }
     }
 }
