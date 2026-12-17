@@ -1,3 +1,7 @@
+# Video posters read with Aera's own MP4 reader
+
+- MP4, MOV and M4V posters read the movie with Aera's own reader (`aera-core/src/mp4.rs`): only what a poster needs (tracks, rotation, keyframes, H.264's parameter sets, cover art), nothing that writes. It replaces the `mp4` crate, unmaintained since 2023, which Aera had patched for three kinds of file it turned away; the reader skips what those were (sound descriptions, handler names, metadata types), so they can't make a file unreadable. Damaged files are refused, never a crash, and the movie's index is read once rather than twice.
+
 # Licence
 
 - Aera is free software under the MIT or Apache 2.0 licence, at your choice. About says so.

@@ -36,6 +36,7 @@ pub mod watch;
 
 mod embedded;
 mod exe_icon;
+mod mp4;
 mod poster;
 mod poster_av1;
 mod poster_choice;

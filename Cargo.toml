@@ -1,8 +1,7 @@
 [workspace]
-# The vendored mp4 is a member so its own tests run (`cargo test -p mp4`);
-# plain `cargo` commands cover Aera and its core. Skaera, the UI toolkit,
-# comes from the checkout beside this one, where its tests run.
-members = [".", "crates/aera-core", "vendor/mp4"]
+# Skaera, the UI toolkit, comes from the checkout beside this one, where its
+# tests run.
+members = [".", "crates/aera-core"]
 default-members = [".", "crates/aera-core"]
 resolver = "2"
 
@@ -58,7 +57,4 @@ codegen-units = 1
 # debug build of the dependencies takes about two minutes longer.
 [profile.dev.package."*"]
 opt-level = 2
-
-[patch.crates-io]
-mp4 = { path = "vendor/mp4" }
 

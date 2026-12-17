@@ -276,38 +276,34 @@ fn mp4_frame(
     let poster_time = moov.and_then(|bounds| poster_seconds(input.get_mut(), bounds));
     budget.set(header_budget(moov));
     input.rewind()?;
-    let movie = mp4::Mp4Reader::read_header(&mut input, header_end).map_err(io::Error::other)?;
+    let movie = crate::mp4::Movie::read(&mut input, header_end)?;
     // Cover art the author chose takes precedence over any frame.
+    if let Some(art) = movie.cover_art()
+        && let Ok(image) = crate::media::decode_still(art.to_vec())
     {
-        use mp4::Metadata;
-        if let Some(art) = movie.metadata().poster()
-            && let Ok(image) = crate::media::decode_still(art.to_vec())
-        {
-            return Ok(image);
-        }
+        return Ok(image);
     }
     let (id, track) = movie
         .tracks()
         .iter()
-        .filter(|(_, t)| matches!(t.track_type(), Ok(mp4::TrackType::Video)))
-        .min_by_key(|(id, t)| (t.trak.mdia.minf.stbl.stsd.avc1.is_none(), **id))
+        .filter(|(_, t)| t.video)
+        .min_by_key(|(id, t)| (t.avc.is_none(), **id))
         .ok_or(io::ErrorKind::Unsupported)?;
     let mut sets = Vec::new();
     let mut len = 0;
-    if let Some(avc) = &track.trak.mdia.minf.stbl.stsd.avc1 {
-        let avcc = &avc.avcc;
-        len = usize::from(avcc.length_size_minus_one) + 1;
-        for nal in avcc
-            .sequence_parameter_sets
-            .iter()
-            .chain(&avcc.picture_parameter_sets)
-        {
+    if let Some(avc) = &track.avc {
+        len = usize::from(avc.length_size);
+        for nal in &avc.parameter_sets {
             sets.extend([0, 0, 0, 1]);
-            sets.extend_from_slice(&nal.bytes);
+            sets.extend_from_slice(nal);
         }
     }
-    let matrix = &track.trak.tkhd.matrix;
-    let rot = match (matrix.a, matrix.b, matrix.c, matrix.d) {
+    let rot = match (
+        track.matrix[0],
+        track.matrix[1],
+        track.matrix[2],
+        track.matrix[3],
+    ) {
         (65536, 0, 0, 65536) => 0,
         (0, 65536, -65536, 0) => 90,
         (-65536, 0, 0, -65536) => 180,
@@ -316,34 +312,26 @@ fn mp4_frame(
     };
     let id = *id;
     // Fragments after `moov` are not parsed; `mvex` declares them.
-    let fragmented = movie.is_fragmented() || movie.moov.mvex.is_some();
+    let fragmented = movie.is_fragmented();
     // Candidate sync samples: the poster time, positions through the
     // duration, then the first keyframe; duplicates removed in order.
     let mut samples: Vec<u32> = Vec::new();
     if !fragmented {
-        let mdhd = &track.trak.mdia.mdhd;
-        let stbl = &track.trak.mdia.minf.stbl;
-        let deltas: Vec<(u32, u32)> = stbl
-            .stts
-            .entries
-            .iter()
-            .map(|e| (e.sample_count, e.sample_delta))
-            .collect();
-        let sync = stbl.stss.as_ref().map_or(&[][..], |s| &s.entries[..]);
-        let scale = f64::from(mdhd.timescale);
+        let deltas = &track.stts;
+        let sync = track.stss.as_deref().unwrap_or(&[]);
+        let scale = f64::from(track.timescale);
         let times = poster_time
             .map(|seconds| seconds * scale)
             .into_iter()
-            .chain(POSITIONS.map(|f| mdhd.duration as f64 * f))
-            .map(|t| keyframe_at(&deltas, sync, t as u64))
-            .chain([keyframe_at(&deltas, sync, 0)]);
+            .chain(POSITIONS.map(|f| track.duration as f64 * f))
+            .map(|t| keyframe_at(deltas, sync, t as u64))
+            .chain([keyframe_at(deltas, sync, 0)]);
         for sample in times {
             if sample != 0 && !samples.contains(&sample) {
                 samples.push(sample);
             }
         }
     }
-    drop(movie);
     let codec = if len == 0 {
         budget.set(header_budget(moov));
         Some(crate::poster_mov::description(&mut input, size, id)?)
@@ -388,15 +376,11 @@ fn mp4_frame(
             )?)
         }))?
     } else {
-        budget.set(header_budget(moov));
-        input.rewind()?;
-        let mut movie =
-            mp4::Mp4Reader::read_header(&mut input, header_end).map_err(io::Error::other)?;
+        // The index read at first says where each sample is.
         pick(samples.into_iter().map(|n| {
             budget.set(BUDGET);
             let sample = movie
-                .read_sample(id, n)
-                .map_err(io::Error::other)?
+                .read_sample(&mut input, id, n)?
                 .ok_or_else(|| io::Error::other("No sync sample in poster budget"))?;
             if !sample.is_sync {
                 return Err(io::ErrorKind::Unsupported.into());

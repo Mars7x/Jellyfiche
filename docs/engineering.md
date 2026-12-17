@@ -16,7 +16,7 @@ verified. User-facing behaviour is in [usage.md](usage.md); interface rules in
 | `assets/` | Interface icons (Lucide) |
 | `scripts/` | The installer, the check for hand-drawn controls, and fixture generators |
 | `bench/` | Measurement scripts; `bench/README.md` has the results |
-| `vendor/` | The patched `mp4` crate and its patch |
+| `vendor/` | Drafted reports for upstream projects |
 | `notices/`, `docs/licenses/` | Third-party licences |
 
 Aera builds against [Skaera](https://github.com/Mars7x/skaera), the UI toolkit,
@@ -156,7 +156,7 @@ with a worker argument (see Command-line modes below):
 | JPEG, PNG, WebP, GIF, JPEG XL | `skaera-decode` (Skaera's decoders: `image`, jxl-rs; colour profiles to sRGB with moxcms, scaled in linear light; an animation's first frame) |
 | ICO, and pictures inside other files | `image` |
 | HEIC, HEVC (8- and 10-bit; HLG/PQ tone-mapped to SDR) | `heic-rs` |
-| H.264 in MP4, MOV, MKV and MPEG-TS | `rust_h264` with `mp4` / `matroska-demuxer` |
+| H.264 in MP4, MOV, MKV and MPEG-TS | `rust_h264` with Aera's own MP4 reader (`aera-core/src/mp4.rs`) / `matroska-demuxer` |
 | AV1 | `rav1d` (Rust port of dav1d, no assembly, one thread); its C API calls are in `poster_av1.rs` |
 | VP8, VP9 | `image-webp`, `rusty_vp9` |
 | Motion JPEG MOV | `image` |
@@ -239,10 +239,9 @@ Skaera (started from GPUI 0.2.2) comes from `../skaera`, a repository shared wit
 Skiff, with blade-graphics, blade-util, blade-macros, kbvm and taffy in its `vendor/`,
 each with a `PATCHES.md` of its changes; change them there, as a commit of their own. Aera depends
 on its `skaera` crate: the core at `skaera::...`, the widgets at
-`skaera::widgets::...`. mp4 0.14.0 is vendored here;
-[vendor/README.md](../vendor/README.md) lists its changes and how to reapply them.
-After changing it, regenerate its patch (`diff -ruN` against the pristine crate from
-`~/.cargo/registry/cache`) so the patch still reproduces the vendored tree.
+`skaera::widgets::...`. Nothing is vendored or patched here: MP4 and QuickTime
+posters read the movie with Aera's own reader (`aera-core/src/mp4.rs`), only the
+boxes a poster needs, where the unmaintained `mp4` crate was patched before.
 
 ## Command-line modes
 
@@ -269,7 +268,7 @@ scripts/check-nothing-custom.sh          # no control drawn by hand
 `scripts/install-desktop.sh` clones Skaera beside the checkout if `../skaera` is
 missing, puts the binary in `~/.local/bin` and adds the desktop entry and icon; `--auto-update` adds a user timer that rebuilds from the checkout,
 `--no-build` installs what's built, and `--remove` takes it all out. Format with plain
-`cargo fmt`. `cargo test --locked -p mp4` runs the vendored mp4's tests.
+`cargo fmt`.
 
 The UI tests drive the actual `Browser`, its layout and input, but not a GPU, a
 compositor or physical input. To check behaviour on a compositor without touching
