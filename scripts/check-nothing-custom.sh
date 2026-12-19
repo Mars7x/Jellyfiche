@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fails when Aera's views draw a control of their own rather than composing
 # Skaera's widgets (`skaera::widgets`), which carry the look, the keyboard
-# and what screen readers hear. Run in CI beside clippy:
+# and what screen readers hear. Run it beside clippy:
 #
 #     scripts/check-nothing-custom.sh
 #
