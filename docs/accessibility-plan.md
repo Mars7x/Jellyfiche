@@ -1,178 +1,104 @@
-# Screen reader support: plan
+# Screen reader support
 
-Goal: Aera usable with Orca on GNOME (Wayland only; Aera doesn't support X11). Every control has a name and
-role, the file view reads as a list of named items with their state, focus and
-selection are announced as they move, dialogs and menus read as dialogs and menus,
-and progress is announced without stealing focus.
+**Goal:** Aera is fully usable with Orca, GNOME's screen reader, on GNOME
+Wayland. (Aera doesn't run on X11.) That means:
+
+- every control has a name and a role (what kind of control it is);
+- the file view reads as a list of named items, with their state;
+- focus and selection are announced as they move;
+- dialogs and menus read as dialogs and menus;
+- progress is announced without taking the focus.
+
+How it works: Skaera, Aera's UI toolkit, builds a tree of what's in the window
+with AccessKit, a library for accessibility. AccessKit hands that tree to Orca
+over AT-SPI, the Linux desktop's accessibility bus. `SKAERA_NO_A11Y=1` turns it
+off, so a broken adapter can be switched off without a rebuild.
 
 ## Where things stand
 
-- **Stage 0 is done** (below): GPUI's AccessKit support is backported into what is
-  now Skaera, and `SKAERA_NO_A11Y=1` turns it off.
-- **Stage 1 is done**: every control has a name, a role and its state.
-- **Stages 2 to 4 are mostly done**, because every control is now one of Skaera's
-  widgets, which carry their own roles (`../skaera/docs/widgets.md` lists what each
-  one tells a screen reader):
-  - The file view is Skaera's `GridView` (a Grid named "Files", each item a GridCell
-    named after its file, selected or not) or `ListView`, and the view holds the focus
-    with the keyboard's item as its active descendant, so each move is announced.
-  - Text fields are Skaera's `Entry` and `PasswordEntry`, named ("Name" in Rename); a
-    password field gives dots as its value.
-  - Dialogs are `Dialog`, `AlertDialog`, `PreferencesDialog`, `AboutDialog` and
-    `ShortcutsDialog`, each a modal dialog named by its title; menus are
-    `PopoverMenu`, with check and radio items and each item's shortcut.
-  - Job cards are Skaera's toasts, told to screen readers as they come without taking
-    the focus (stage 5).
-- **What's left**: an item's kind and size in its description, split view's panes as
-  named regions, the window's own name, and the manual pass with Orca (stage 6).
-- **How elements are exposed:** a node is reported when an element has an id and a
-  role (`div().id(..).role(Role::Button)`); properties come from `write_a11y_info`,
-  actions back through `on_a11y_action`, and `on_click` registers Click by itself. The
-  tree is rebuilt each frame, in prepaint, keyed by each element's global id.
-- **Known upstream gaps** (from Zed's issues when this began; not rechecked since):
-  static text has no AT-SPI Text interface, so Orca's say-all skips plain text
-  (zed#67305); elements scrolled out of view still report as visible (zed#66730).
-  Neither blocks Aera, whose content is named items (see stage 6).
-
-## Stage 0 — AccessKit in the toolkit (done)
-
-The toolkit was then a patched GPUI 0.2.2. Two routes were weighed: backporting Zed's
-AccessKit change (#56065 and its follow-ups) onto 0.2.2, or rebasing onto GPUI from
-Zed main. The backport was smaller and was taken.
-
-- **Backported** #56065, its focus-ID fix (#57885) and the switch-off (#57954), Wayland
-  only. The switch-off is `Application::new().inaccessible()`, used when
-  `SKAERA_NO_A11Y` is set.
-- **Dependencies:** `accesskit` and `accesskit_unix`, sharing Aera's zbus 5.12.
-- **Proven end to end:** in a headless sway session with the AT-SPI bus enabled, Aera
-  registers as an application with a frame, and every sidebar place and header
-  control is a push button with its name, including the icon-only ones. The same
-  tree is what Orca reads.
-- The change now lives in Skaera's history, at `../skaera`.
-
-## Stage 1 — Names and roles for every control (done)
-
-What landed:
-
-- Icon-only buttons are named: Back, Forward, Sort, Search, Menu, the window buttons
-  (Close, Minimize, Maximize or Restore) and the dialogs' Close.
-- Search says whether it's on; Sort and Menu whether their menu is open. AccessKit has
-  no ToggleButton role: a Button with a toggled state is one.
-- Settings' switches are Switches with their state; segmented choices ("Open items
-  with", batch rename's) are a RadioGroup of RadioButtons; the archive formats are
-  RadioButtons. The default sort order row is a button named with the order.
-- The sidebar is a Navigation landmark ("Places"), its headings are Heading nodes,
-  and each place says whether it's the one shown. Breadcrumbs are named buttons.
-- Settings' and Shortcuts' page lists and sheet tabs, and the phone layout's Recent
-  and Browse, are a TabList of Tabs with selected state.
-- Skaera's test platform keeps the last tree it was sent
-  (`VisualTestContext::a11y_nodes`, and `a11y_tree` for the whole tree), and a UI test checks that every Button, Tab,
-  Switch, RadioButton and Heading has a name and that the states above are right.
-
-Since then the sidebar is Skaera's `Sidebar`: a Navigation landmark ("Places"), a
-list per section named by its heading, each place a list item. An unmounted drive
-says "Not mounted" at phone width. Left for later: the window's own name.
-
-The plan as written:
-
-Every control is one of Skaera's widgets now, which carry their roles and names;
-the plan was to give each a role and an accessible name:
-
-- **Icon-only buttons get names:** Back, Forward, Sort, Menu (the ellipsis), Search,
-  Eject, the phone layout's Back, and the window buttons (Close, Minimise, Maximise).
-- **Roles from what the control is:** Button; ToggleButton for Search and the switches
-  in Settings (with checked state); RadioButton for exclusive choices (archive
-  format, folder colour, "Open items with"); the toggle groups as a RadioGroup.
-- **Places:** the sidebar is a Navigation landmark holding a List; each place is a
-  ListItem or Link, named and marked current where the pane in use is. Headings
-  ("Folders", "Storage", "Drives", "Network") are Heading nodes. An unmounted drive
-  says so in its description.
-- **Header:** the location reads as a Link or Button named with the path. At phone
-  width, Recent and Browse are a TabList, each a Tab with selected state.
-
-## Stage 2 — The file view (mostly done)
-
-Done: the grid and list, items named after their files, selection, and the
-keyboard's item as the active descendant. Left: the descriptions below, and split
-view's panes as named regions. The plan as written:
-
-
-- **Container:** the grid is a Grid or ListBox (list view: a Table with column
-  headers for Name, Size and Modified), named after the folder. Multi-selectable.
-- **Items:** each tile or row is a ListItem/Cell named with the file name, and
-  described with its kind ("Folder, 12 items", "JPEG image, 2.4 MB"). The cut, hidden
-  and incoming states go in the description.
-- **Selection** is the node's selected state. **Focus:** Aera tracks the focused item
-  itself (the browser's `focus`), not with a focus handle per tile, so the container
-  reports it as the active descendant. Every keyboard move then announces the item.
-- **Virtualised list:** Skaera's views render only the visible items. Each item gets
-  its position and the set size ("3 of 240"), so the count is right even though
-  off-screen items have no node. Scrolled-out items must be hidden (#66730).
-- **Activation:** Click and Default actions open or activate, and Focus moves focus,
-  so a screen reader's "activate" works without a pointer.
-- **Search results, Recent and split view** reuse the same item description. Recent's
-  cards and rows add "in Pictures, opened today at 14:05". In split view each pane is
-  a named region ("Left pane: Lisbon"), and the pane in use is marked.
-
-## Stage 3 — Text fields (done)
-
-The plan as written:
-
-
-Aera's text fields are Skaera's shared `skaera::widgets::TextInput`, framed by
-`src/fields.rs`; the work is in Skaera, for Skiff's fields too. It needs to become
-a TextInput node: its value, caret and selection (via AccessKit text runs, as
-upstream's own editor does), its label from the dialog or row ("Rename", "Find",
-"Password"), and `protected` for the masked passphrase and password fields so Orca
-never reads them.
-
-## Stage 4 — Dialogs and menus (done)
-
-Done through Skaera's widgets; Quick look's position ("4 of 30") is left. The plan
-as written:
-
-
-- **Dialogs** (Rename, Properties, Settings, the conflict, login and server-question
-  dialogs, Empty Trash, Compress, Rename items): a Dialog node, modal, named by its
-  title and described by its message. Focus moves into it and returns afterwards.
-  Errors such as "already exists" are read as an alert.
-- **Menus** are Skaera's `PopoverMenu` (native popup windows where they can open,
-  each with its own tree): a Menu with MenuItems, radio items for sort order and
-  the place you're in, a check item for Reverse order, each with its shortcut.
-- **Quick look:** a Dialog naming the item, with its position ("4 of 30").
-
-## Stage 5 — Announcements (partly done)
-
-Job cards are announced as Skaera's toasts. The plan as written:
-
-
-Operation progress and the short flash messages ("Moved 3 items to Pictures",
-"Undone", "Connecting to …", "Disconnected") go in a polite live region. Progress
-cards report as ProgressIndicators with their value. Errors use an assertive region.
-
-## Stage 6 — Upstream gaps and testing
-
-- **Fixes for the upstream gaps:**
-  - Mark scrolled-out nodes hidden in prepaint (the fix proposed in #66730), in
-    Skaera.
-  - Give static text a Text interface only if testing shows a need. Aera's content is
-    named items, which Orca reads through their names.
-- **Automated tests:** the test platform keeps the AccessKit tree
-  (`a11y_nodes`, added in stage 1); extend the UI test that walks it to the file
-  view, dialogs and menus as they land.
-- **Manual pass** with Orca and Accerciser on GNOME Wayland: browse, select,
-  rename, copy and paste, Trash and undo, search, settings, split view, network login.
-- **Switch-off:** keep `Application::inaccessible()` behind an environment variable,
-  so a broken adapter can be turned off without a rebuild.
-
-## Order and size
-
 | Stage | What | State |
-|---|---|---|
-| 0 | Spike and the GPUI backport | done |
-| 1 | Control names and roles | done |
-| 2 | File view | mostly done |
-| 3 | Text fields | done |
-| 4 | Dialogs and menus | done |
-| 5 | Announcements | partly done |
-| 6 | Gap fixes, tests, Orca pass | to do |
+| --- | --- | --- |
+| 0 | AccessKit in the toolkit | Done |
+| 1 | Names and roles for every control | Done |
+| 2 | The file view | Mostly done |
+| 3 | Text fields | Done |
+| 4 | Dialogs and menus | Mostly done |
+| 5 | Announcements | Partly done |
+| 6 | Upstream gaps, tests and a pass with Orca | To do |
+
+Almost every control in Aera is one of Skaera's widgets. Each widget carries
+its own role, name and state, so most of this work lives in Skaera.
+`../skaera/docs/widgets.md` says what each widget tells a screen reader.
+
+## What's done
+
+- **The toolkit (stage 0).** GPUI's AccessKit support (Zed's change #56065,
+  with its fixes #57885 and #57954) was backported into what is now Skaera.
+  In a headless sway session with the accessibility bus on, Aera shows up as an
+  application, and every sidebar place and header button is a named button.
+- **Controls (stage 1).**
+  - Icon-only buttons are named: Back, Forward, Sort, Search, Menu, the window
+    buttons (Close, Minimize, Maximize or Restore) and the dialogs' Close.
+  - Search says whether it's on. Sort and Menu say whether their menu is open.
+  - Settings' switches are switches with their state. Choices such as "Open
+    items with" and the archive formats are radio buttons in a group.
+  - The sidebar is a landmark named "Places". Each section is a list named by
+    its heading, and each place is a list item that says whether it's shown.
+    An unmounted drive says "Not mounted" at phone width.
+  - The path's folders are named buttons.
+  - Page lists in Settings and Keyboard shortcuts, sheet tabs, and the phone
+    layout's Recent and Browse tabs are tab lists with the chosen tab marked.
+- **The file view (stage 2).** It's Skaera's `GridView` (a grid named "Files",
+  each item a cell named after its file, selected or not) or `ListView`. The
+  view keeps the focus and reports the keyboard's item as its *active
+  descendant*, so each move is announced.
+- **Text fields (stage 3).** They're Skaera's `Entry` and `PasswordEntry`,
+  named ("Name" in Rename). They give a screen reader their text, caret and
+  selection, so Orca follows the caret, reads by character and word, and
+  announces what's selected. A password field gives dots instead of its text.
+- **Dialogs and menus (stage 4).** Dialogs are Skaera's `Dialog`,
+  `AlertDialog`, `PreferencesDialog`, `AboutDialog` and `ShortcutsDialog`, each
+  a modal dialog named by its title. Menus are Skaera's `PopoverMenu`, with
+  check and radio items, and each item's shortcut.
+- **Announcements (stage 5).** A job's card is one of Skaera's toasts. It's
+  announced when it appears, without taking the focus.
+- **Tests.** Skaera's test platform keeps the last tree it was sent
+  (`VisualTestContext::a11y_nodes`, and `a11y_tree` for the whole tree). A UI
+  test checks that every button, tab, switch, radio button and heading has a
+  name, and that their states are right.
+
+## What's left
+
+- **Item descriptions.** Each item should say its kind and size, such as
+  "Folder, 12 items" or "JPEG image, 2.4 MB", and whether it's cut, hidden or
+  still coming in. Recent's items should add where and when, such as "in
+  Pictures, opened today at 14:05".
+- **Position in the list.** Each item should give its position and the total
+  ("3 of 240"), since only the items on screen exist in the tree.
+- **Split view.** Each pane should be a named region ("Left pane: Lisbon"),
+  with the pane in use marked.
+- **The window's own name.**
+- **Quick look** should say its position ("4 of 30").
+- **Short messages** such as "Undone" or "Connecting to …" should be read out
+  politely (a *live region*), and errors at once. Progress cards should report
+  their value as progress bars.
+- **Upstream gaps.** These come from Zed's issues when this work began and
+  haven't been checked since:
+  - Items scrolled out of view still report as visible (zed#66730). The fix is
+    to mark them hidden while laying out, in Skaera.
+  - Plain text has no AT-SPI text interface, so Orca's "say all" skips it
+    (zed#67305). Aera's content is named items, which Orca reads by name, so
+    this only needs fixing if testing shows it matters.
+- **Tests.** Extend the UI test that walks the tree to the file view, dialogs
+  and menus.
+- **A pass with Orca** and Accerciser (a tool that shows the tree) on GNOME
+  Wayland: browse, select, rename, copy and paste, Trash and undo, search,
+  Settings, split view and a network login.
+
+## For developers
+
+An element shows up in the tree when it has an id and a role, for example
+`div().id(..).role(Role::Button)`. Its other properties come from
+`write_a11y_info`, and actions come back through `on_a11y_action`. `on_click`
+registers the Click action by itself. The tree is built in each frame's
+prepaint, keyed by each element's global id, and only what changed is sent on.

@@ -1,10 +1,25 @@
 # Aera's design
 
-The rules Aera's interface is built to, and why. The values live in `src/design.rs`
-and `src/motion.rs` (and, for what Skaera's widgets draw, in Skaera); this page says
-what they're for. A value off
-these scales, or a surface built by hand where a shared piece exists, is a bug to fix,
-not a variant.
+The rules Aera's interface is built to, and why. This page is for anyone
+changing how Aera looks or moves. How to use Aera is in [usage.md](usage.md).
+
+- The values live in `src/design.rs` and `src/motion.rs`. What Skaera's widgets
+  draw is set in Skaera itself.
+- The rules shared by every app on Skaera are in Skaera's own guide,
+  `../skaera/docs/hig.md`. This page covers what Aera adds, and how the shared
+  rules apply to a file manager.
+- A value off these scales, or something drawn by hand where a shared piece
+  exists, is a bug to fix, not a variant.
+
+A few words used below:
+
+- **point**: the unit of size. One point is one pixel at 100% scale.
+- **token**: a named value, such as a colour or a spacing, used instead of a
+  raw number.
+- **surface**: a raised area, such as a dialog, a menu or a sheet.
+- **sheet**: a dialog that rises from the bottom of the window, at phone width.
+- **scrim**: the dimming laid over the page behind a dialog.
+- **toast**: a small card in a corner that reports a job.
 
 ## Principles
 
@@ -34,8 +49,8 @@ The choices that shape Aera most, and the reason for each.
 | --- | --- |
 | Wayland only, and its own look on any desktop. It follows GNOME's conventions (button order, header double-click, colour scheme and accent from the XDG portal) but not GNOME's appearance settings. | One rendering everywhere: text, corners and spacing don't change with the desktop's theme or font settings. |
 | Controls are Skaera's rounded rectangles, as GNOME's are, rather than pills; surfaces are rounder, and rows inside them follow their curve. | One set of corners shared with Skiff and every app on Skaera; a ring or fill follows its control's own corners. |
-| Tab and Shift+Tab move between the window's sections (the sidebar's header, the places, the header bar, the files); the arrows move within one. | One key press reaches each part of the window, rather than Tab stepping through every button and file on the way. |
-| The arrow pointer everywhere, the text beam only in text fields, resize arrows only on the window's edge. | Aera is an app, not a web page: GNOME's apps keep the arrow over buttons and links. |
+| Tab and Shift+Tab move between the window's sections (the sidebar's header, the places, the header bar, the files); the arrows move within one. The files and the sidebar move by their own order; anywhere else an arrow goes to the nearest control that way on screen (Skaera's spatial focus, `Window::focus_toward`). | One key press reaches each part of the window, rather than Tab stepping through every button and file on the way. Moving by where things are on screen is what a controller's d-pad will need too. |
+| The arrow pointer over everything you can click, buttons, rows, files and headers alike. Only a link shows the pointing hand (Skaera's `LinkButton`). The text beam is for text fields only, and the resize arrows for the window's edge. | Aera is an app, not a web page: GNOME's apps keep the arrow over their controls. A link is the one thing that leaves the app (a web page, say), so it's the one thing that looks like one. |
 | Hover shows and clears at once; selecting, deselecting and pressing fade (160 ms). | A hover that faded in trailed behind the pointer and felt laggy. A click's change fading shows what changed. |
 | A row with a control at its end (Settings) doesn't light up as a whole. Its button lights up itself; a switch takes a faint tint while the pointer is anywhere on its row, the whole row being what you click. | A whole-row highlight was heavy and hid the control. Lighting the control shows exactly what will act, and nothing lights up that can't be clicked. |
 | Shortcut hints in menus are muted key caps (Skaera's `ShortcutLabel`), as the Keyboard shortcuts dialog's keys are (Skaera's `ShortcutsDialog`). Both write each key the same way, and a test holds menus to the dialog's list. | The user's pick for the widget set (key caps); one way of writing a key everywhere. |
@@ -176,7 +191,7 @@ Build from these; don't restyle by hand.
   (`Tag::over_picture`), a folder's spring-loaded countdown (`spring_fill`). Aera draws
   only what's file content: folder and archive pictures, glyphs and the play mark on a
   picture, a dragged picture's backing, Quick Look's preview area and a loading
-  folder's empty frames. `scripts/check-nothing-custom.sh`, run in CI beside clippy,
+  folder's empty frames. `scripts/check-nothing-custom.sh`, run beside clippy,
   fails on anything else drawn by hand (a shadow placed by hand among it:
   `header_shadow(`, `footer_shadow(`, `scroll_shadow(` or a gradient of its own), and
   lists what's allowed and why.

@@ -1,8 +1,32 @@
 # Engineering
 
-How Aera's code is organised, what it guarantees, and what has and hasn't been
-verified. User-facing behaviour is in [usage.md](usage.md); interface rules in
-[design.md](design.md); changes over time in the [changelog](../CHANGELOG.md).
+How Aera's code is organised, how to build and test it, what it guarantees,
+and what has and hasn't been checked. What Aera does for its user is in
+[usage.md](usage.md), the interface rules are in [design.md](design.md), and
+changes over time are in the [changelog](../CHANGELOG.md).
+
+## Building and testing
+
+Aera builds against [Skaera](https://github.com/Mars7x/skaera), its UI toolkit,
+checked out beside it as `../skaera`. Clone it there first (or run
+`scripts/install-desktop.sh` once, which does). Then:
+
+```sh
+cargo build --release --locked           # the app: target/release/aera
+cargo test --locked                      # filesystem, archives, decoders in real sandboxes
+cargo test --locked --features ui-tests  # the real window, on Skaera's headless test platform
+cargo test --locked -p aera-core         # the library alone
+cargo clippy --locked --all-targets --no-deps -- -D warnings
+scripts/check-nothing-custom.sh          # no control drawn by hand (see design.md)
+cargo fmt                                # format Aera's own code
+```
+
+Rust's version is pinned in `rust-toolchain.toml`, and rustup fetches it.
+To install what you built for your user, see the [README](../README.md#install).
+
+Debug builds optimise their dependencies, so a debug window starts and scrolls
+quickly. Release builds are optimised as one program (fat LTO, one codegen
+unit), which makes them slower to build. `Cargo.toml` gives the measured costs.
 
 ## Repository layout
 
@@ -19,10 +43,11 @@ verified. User-facing behaviour is in [usage.md](usage.md); interface rules in
 | `vendor/` | Drafted reports for upstream projects |
 | `notices/`, `docs/licenses/` | Third-party licences |
 
-Aera builds against [Skaera](https://github.com/Mars7x/skaera), the UI toolkit,
-checked out beside it as `../skaera`.
-
 ## Frontend boundary
+
+Aera is split in two. A *frontend* draws the window and takes input; Aera's is
+the `aera` crate in `src/`, on Skaera. The work that doesn't need a window is in
+a library, `aera-core`, that another frontend could use too.
 
 `crates/aera-core` is a Linux library with no GUI dependencies. It owns
 directory enumeration, native filenames, search, directory watching, metadata
@@ -154,7 +179,7 @@ with a worker argument (see Command-line modes below):
 | Input | Decoder |
 | --- | --- |
 | JPEG, PNG, WebP, GIF, JPEG XL | `skaera-decode` (Skaera's decoders: `image`, jxl-rs; colour profiles to sRGB with moxcms, scaled in linear light; an animation's first frame) |
-| ICO, and pictures inside other files | `image` |
+| Icons inside Windows programs (ICO), and pictures inside other files | `image` |
 | HEIC, HEVC (8- and 10-bit; HLG/PQ tone-mapped to SDR) | `heic-rs` |
 | H.264 in MP4, MOV, MKV and MPEG-TS | `rust_h264` with Aera's own MP4 reader (`aera-core/src/mp4.rs`) / `matroska-demuxer` |
 | AV1 | `rav1d` (Rust port of dav1d, no assembly, one thread); its C API calls are in `poster_av1.rs` |
@@ -235,13 +260,17 @@ source must never be removed on that acknowledgement; Aera's own result is what 
 
 ## Vendored crates
 
-Skaera (started from GPUI 0.2.2) comes from `../skaera`, a repository shared with
-Skiff, with blade-graphics, blade-util, blade-macros, kbvm and taffy in its `vendor/`,
-each with a `PATCHES.md` of its changes; change them there, as a commit of their own. Aera depends
-on its `skaera` crate: the core at `skaera::...`, the widgets at
-`skaera::widgets::...`. Nothing is vendored or patched here: MP4 and QuickTime
-posters read the movie with Aera's own reader (`aera-core/src/mp4.rs`), only the
-boxes a poster needs, where the unmaintained `mp4` crate was patched before.
+Nothing is vendored or patched in this repository.
+
+- **Skaera** (started from GPUI 0.2.2, Zed's UI toolkit) is the checkout beside
+  Aera, `../skaera`, shared with Skiff and Luma. Aera depends on its `skaera`
+  crate: the core at `skaera::...`, the widgets at `skaera::widgets::...`.
+- Skaera keeps blade-graphics, blade-util, blade-macros, kbvm and taffy in its
+  own `vendor/`, each with a `PATCHES.md` listing its changes. Change them
+  there, each change as a commit of its own.
+- **MP4 and QuickTime posters** are read by Aera's own reader
+  (`crates/aera-core/src/mp4.rs`), which reads only the boxes a poster needs.
+  It replaced the unmaintained `mp4` crate, which Aera had patched.
 
 ## Command-line modes
 
@@ -252,23 +281,7 @@ Skaera's (the parent runs these), and `--measure`, `--measure-search`,
 `--measure-preview`, `--measure-tile` and `--measure-folder-preview` print timings for
 the scripts in `bench/`.
 
-## Tests and verification
-
-Aera needs Skaera checked out beside it as `../skaera`. Then:
-
-```sh
-cargo build --release --locked           # target/release/aera
-scripts/install-desktop.sh               # build and install for your user
-cargo test --locked                      # filesystem, archives, decoders in real sandboxes
-cargo test --locked --features ui-tests  # the real window on Skaera's headless platform
-cargo clippy --locked --all-targets --no-deps -- -D warnings
-scripts/check-nothing-custom.sh          # no control drawn by hand
-```
-
-`scripts/install-desktop.sh` clones Skaera beside the checkout if `../skaera` is
-missing, puts the binary in `~/.local/bin` and adds the desktop entry and icon; `--auto-update` adds a user timer that rebuilds from the checkout,
-`--no-build` installs what's built, and `--remove` takes it all out. Format with plain
-`cargo fmt`.
+## What the tests reach
 
 The UI tests drive the actual `Browser`, its layout and input, but not a GPU, a
 compositor or physical input. To check behaviour on a compositor without touching
