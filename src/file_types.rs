@@ -29,7 +29,7 @@ mod tests {
             ("movie.srt", "SRT", "subtitles"),
             ("unknown.key", "KEY", "file"),
             // Numbers and random tokens aren't types.
-            (".claude.json.tmp.288024.863d94833cdb", "FILE", "file"),
+            (".settings.json.tmp.288024.863d94833cdb", "FILE", "file"),
             ("backup.20241103", "FILE", "file"),
             ("notes.tmp.a1b2c3d4", "FILE", "file"),
             ("photo.jpeg", "JPEG", "image"),
