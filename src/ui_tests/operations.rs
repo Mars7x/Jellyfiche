@@ -396,7 +396,12 @@ fn archives_draw_as_closed_folders_with_their_pill(cx: &mut TestAppContext) {
     let art = w.debug_bounds("archive-art").expect("drawn as an archive");
     let tile = w.debug_bounds("entry-photos.zip").unwrap();
     assert!(tile.contains(&art.center()));
-    assert_eq!(art.size, skaera::size(skaera::px(144.), skaera::px(117.)));
+    // A folder's 144 x 117, at the default zoom (design::BASE_ZOOM).
+    let zoom = crate::design::BASE_ZOOM;
+    assert_eq!(
+        art.size,
+        skaera::size(skaera::px((144. * zoom).round()), skaera::px((117. * zoom).round()))
+    );
 }
 #[skaera::test]
 fn compress_selection_uses_chosen_format_and_keeps_sources(cx: &mut TestAppContext) {

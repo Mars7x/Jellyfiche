@@ -210,11 +210,11 @@ fn wheel_and_reconciliation_preserve_view(cx: &mut TestAppContext) {
 #[skaera::test]
 fn back_recovers_scrolled_folder_and_focus(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
-    for i in 0..80 {
-        fs::create_dir(root.path().join(format!("folder-{i:02}"))).unwrap();
+    for i in 0..200 {
+        fs::create_dir(root.path().join(format!("folder-{i:03}"))).unwrap();
     }
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
-    until(w, |w| w.update(|_, c| browser.read(c).entries.len() == 80));
+    until(w, |w| w.update(|_, c| browser.read(c).entries.len() == 200));
     w.simulate_keystrokes("end");
     w.run_until_parked();
     let offset = w.update(|_, c| {
@@ -235,7 +235,7 @@ fn back_recovers_scrolled_folder_and_focus(cx: &mut TestAppContext) {
     w.simulate_keystrokes("alt-left");
     until(w, |w| {
         w.update(|_, c| {
-            browser.read(c).entries.len() == 80 && browser.read(c).here().restore_offset.is_none()
+            browser.read(c).entries.len() == 200 && browser.read(c).here().restore_offset.is_none()
         })
     });
     w.run_until_parked();
@@ -243,7 +243,7 @@ fn back_recovers_scrolled_folder_and_focus(cx: &mut TestAppContext) {
         let tab = browser.read(c).here();
         assert_eq!(
             tab.focus.as_deref(),
-            Some(std::ffi::OsStr::new("folder-79"))
+            Some(std::ffi::OsStr::new("folder-199"))
         );
         assert_eq!(tab.scroll.0.borrow().base_handle.offset(), offset);
     });

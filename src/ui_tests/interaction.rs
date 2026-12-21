@@ -75,13 +75,15 @@ fn modal_shortcuts_and_virtual_layout(cx: &mut TestAppContext) {
             let first = window.debug_bounds("entry-a.txt").unwrap();
             let second = window.debug_bounds("entry-b.txt").unwrap();
 
-            assert_eq!(first.size.width, px(crate::design::TILE));
+            // Tiles are drawn at the default zoom (design::BASE_ZOOM).
+            let tile = crate::design::TILE * crate::design::BASE_ZOOM;
+            assert_eq!(first.size.width, px(tile));
             let left = if width >= 600. {
                 crate::design::SIDEBAR_W
             } else {
                 0.
             };
-            let cols = crate::design::window_cols(width, crate::design::TILE);
+            let cols = crate::design::window_cols(width, tile);
             // The columns share out the room beside the sidebar, each tile
             // on a whole pixel.
             let step =
@@ -118,7 +120,7 @@ fn modal_shortcuts_and_virtual_layout(cx: &mut TestAppContext) {
             window.update(|_, c| {
                 assert_eq!(
                     browser.read(c).cols,
-                    crate::design::cols(width, width >= 600., crate::design::TILE)
+                    crate::design::cols(width, width >= 600., tile)
                 )
             });
         }

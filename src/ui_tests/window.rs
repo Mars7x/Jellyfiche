@@ -125,13 +125,16 @@ fn list_view_zooms_and_keeps_the_header_edge_below_titles(cx: &mut TestAppContex
     until(w, |w| w.debug_bounds("entry-item-000.txt").is_some());
     let height =
         |w: &mut VisualTestContext| w.debug_bounds("entry-item-000.txt").unwrap().size.height;
-    assert_eq!(height(w), px(56.));
+    // A 56 px row, drawn at the default zoom (design::BASE_ZOOM); a zoom
+    // step up makes it 70 at that scale.
+    let row = |height: f32| px(height * crate::design::BASE_ZOOM);
+    assert_eq!(height(w), row(56.));
     w.simulate_keystrokes("ctrl-=");
     w.run_until_parked();
-    assert_eq!(height(w), px(70.));
+    assert_eq!(height(w), row(70.));
     w.simulate_keystrokes("ctrl-0");
     w.run_until_parked();
-    assert_eq!(height(w), px(56.));
+    assert_eq!(height(w), row(56.));
     // Scrolled, the header's edge falls under the column titles, not over them.
     w.update(|_, c| {
         let s = browser.read(c);

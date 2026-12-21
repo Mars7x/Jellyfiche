@@ -18,8 +18,12 @@ fn folder_tab_stays_inside_grid_and_list_frames(cx: &mut TestAppContext) {
         });
         w.run_until_parked();
         let shape = w.debug_bounds("folder-silhouette").unwrap();
-        assert_eq!(shape.size.width, skaera::px(if list { 42. } else { 144. }));
-        assert_eq!(shape.size.height, skaera::px(if list { 34. } else { 117. }));
+        // At the default zoom, drawn at design::BASE_ZOOM of its size, in
+        // whole pixels: 144 x 117 in a tile, 42 x 34 in a list row.
+        let zoom = crate::design::BASE_ZOOM;
+        let (width, height) = if list { (42., 34.) } else { (144., 117.) };
+        assert_eq!(shape.size.width, skaera::px((width * zoom).round()));
+        assert_eq!(shape.size.height, skaera::px((height * zoom).round()));
         assert!(w.debug_bounds("folder-tab").is_none());
         assert!(w.debug_bounds("folder-body").is_none());
     }
@@ -55,12 +59,14 @@ fn folder_tray_holds_only_the_contents_there_are(cx: &mut TestAppContext) {
     });
     let few = w.debug_bounds("folder-tray-few").unwrap();
     let many = w.debug_bounds("folder-tray-many").unwrap();
-    // Two larger miniatures in one row: 2 x 36 + 6, padded by 6.
-    assert_eq!(few.size.width, skaera::px(90.));
-    assert_eq!(few.size.height, skaera::px(48.));
-    // Five fill two rows of three: 3 x 26 + 2 x 5, padded by 6.
-    assert_eq!(many.size.width, skaera::px(100.));
-    assert_eq!(many.size.height, skaera::px(69.));
+    // At 100% zoom, two larger miniatures in one row are 2 x 36 + 6,
+    // padded by 6 (90 x 48), and five fill two rows of three, 3 x 26 + 2 x 5
+    // padded by 6 (100 x 69). The default zoom (design::BASE_ZOOM) draws
+    // them at three quarters, each miniature and gap on whole pixels.
+    assert_eq!(few.size.width, skaera::px(69.));
+    assert_eq!(few.size.height, skaera::px(37.));
+    assert_eq!(many.size.width, skaera::px(78.));
+    assert_eq!(many.size.height, skaera::px(54.));
     // The folder sits on whole device pixels, wherever the grid puts its
     // tile: an edge across a pixel drew as a faint dark line. A width that
     // splits into fractional columns puts tiles between pixels.

@@ -753,14 +753,15 @@ fn completed_self_drop_glides_back_from_the_drawn_card(cx: &mut TestAppContext) 
         // this already-completed drop, unlike the native Escape callback.
         w.update(|_, c| browser.update(c, |s, _| s.drag_visual.as_mut().unwrap().native = true));
         // Over its own window Aera draws the drag. Just picked up, it is
-        // still about its tile's size, easing down to the drag size.
+        // still about its tile's size (108 px at the default zoom), easing
+        // down to the drag size.
         w.update(|win, _| win.refresh());
         w.run_until_parked();
         let lifting = w
             .debug_bounds("native-drag-card")
             .expect("Aera draws the drag");
         assert!(
-            lifting.size.width > skaera::px(crate::design::DRAG_SIZE.0 + 20.),
+            lifting.size.width > skaera::px(crate::design::DRAG_SIZE.0 + 8.),
             "{lifting:?}"
         );
         // Lifted, it is the drag size, centred on the pointer where the

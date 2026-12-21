@@ -70,7 +70,8 @@ fn recent_shows_the_newest_as_cards_and_the_rest_listed(cx: &mut TestAppContext)
     // room between them, so chosen ones next to each other stay apart.
     let row = w.debug_bounds("recent-row-3").unwrap();
     let next = w.debug_bounds("recent-row-4").unwrap();
-    assert_eq!(row.size.height, skaera::px(56.));
+    // 56 px at the default zoom (design::BASE_ZOOM).
+    assert_eq!(row.size.height, skaera::px((56. * crate::design::BASE_ZOOM).round()));
     assert!(
         next.top() - row.bottom() >= skaera::px(4.),
         "{row:?} {next:?}"
@@ -308,15 +309,17 @@ fn recent_fits_a_narrow_window(cx: &mut TestAppContext) {
     // Narrow, only the cards that fit at full size show; the rest join the
     // list, whose names keep their room.
     // (Wider than phone width, where Recent is a grid of cards.)
-    w.cx.simulate_window_resize(handle, size(px(640.), px(700.)));
+    // At the default zoom (design::BASE_ZOOM) three cards fit at 640 px,
+    // so narrower still, at the sidebar's narrowest window.
+    w.cx.simulate_window_resize(handle, size(px(600.), px(700.)));
     until(w, |w| w.debug_bounds("recent-card-2").is_none());
     let card = w.debug_bounds("recent-card-0").unwrap();
-    let frame = crate::design::frame_size(false, 1.).0;
+    let frame = crate::design::frame_size(false, crate::design::BASE_ZOOM).0;
     assert!(card.size.width >= px(frame + 24.), "a full-size card");
     let row = w
         .debug_bounds("recent-row-2")
         .expect("the third joins the list");
-    assert!(row.right() <= px(640.));
+    assert!(row.right() <= px(600.));
     w.update(|_, c| assert!(browser.read(c).recent_cards() < 3));
 }
 
@@ -435,7 +438,8 @@ fn recent_items_drag_like_tiles(cx: &mut TestAppContext) {
         let s = browser.read(c);
         let bounds = s.frame_bounds.borrow();
         let picture = bounds.get(files[0].as_os_str()).expect("drawn");
-        assert_eq!(picture.size.width, px(52.));
+        // 52 px at the default zoom (design::BASE_ZOOM).
+        assert_eq!(picture.size.width, px((52. * crate::design::BASE_ZOOM).round()));
     });
     let from = w.debug_bounds("recent-row-4").unwrap().center();
     let to = from + point(px(40.), px(0.));
@@ -1026,7 +1030,10 @@ fn a_long_recent_builds_only_the_rows_in_view(cx: &mut TestAppContext) {
             .is_some_and(|(last, page)| last.bottom() <= page.bottom() + px(1.))
     });
     assert!(w.debug_bounds("recent-row-3").is_none());
-    assert!(built(w) < 20);
+    // The rows are smaller at the default zoom, so more fit, but still only
+    // a fraction of the 57 listed.
+    let last = built(w);
+    assert!(last < 27, "{last} rows built of 57");
 }
 
 /// A folder in Recent shows its miniatures as it does in the file view:
