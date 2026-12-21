@@ -130,7 +130,7 @@ impl Browser {
             Cmd::Zoom(steps) => {
                 let mut prefs = self.preferences.clone();
                 prefs.step_zoom(steps);
-                if prefs.zoom() != self.zoom() {
+                if prefs.zoom() != self.preferences.zoom() {
                     self.zoom_anchor = self.zoom_anchor();
                     let percent = (prefs.zoom() * 100.).round();
                     self.save_preferences(prefs, w, cx);

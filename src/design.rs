@@ -172,6 +172,9 @@ pub fn header_height(touch: bool) -> f32 {
 }
 pub const SIDEBAR_W: f32 = 200.;
 pub const TILE: f32 = 176.;
+/// The size the view draws at when the zoom reads 100%: 3/4 of the old
+/// 100%, so every zoom level is a step smaller than before.
+pub const BASE_ZOOM: f32 = 0.75;
 /// Every dragged item's size, in points: two thirds of the grid's frame, so
 /// it lifts away from its tile a little smaller.
 pub const DRAG_SIZE: (f32, f32) = (96., 78.);

@@ -2849,7 +2849,7 @@ impl Browser {
         self.receive(self.epoch, ResultMsg::Done(Ok(remaining)), cx);
     }
     fn zoom(&self) -> f32 {
-        self.preferences.zoom()
+        self.preferences.zoom() * design::BASE_ZOOM
     }
     /// List icons at the current zoom: 7/6 of their base size, so a 56 px
     /// row at 100% sits as comfortably as a grid tile does.
