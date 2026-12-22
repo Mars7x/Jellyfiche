@@ -44,6 +44,9 @@ pub(crate) mod select_mode;
 mod sidebar;
 mod split;
 
+use header::HeaderRoom;
+use transition::page_layer;
+
 use super::*;
 use design::*;
 use skaera::widgets::{
@@ -69,23 +72,30 @@ impl Browser {
     /// put over it. Laid in the page's margins, it runs out over them.
     fn page_view(&mut self, over: Div, page: Div, results: bool, w: &mut Window) -> Stateful<Div> {
         let folder = !self.here().recent && !(self.phone && self.browse_root);
-        let mut view = toolbar_view("page-view")
-            .top_bar(over.px(px(MARGIN)))
-            .content(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .px(px(MARGIN))
-                    .child(page),
-            )
-            .top_shadow(EdgeShadow::Strength(self.page_edge(w)));
-        if folder && self.here().list && !results {
-            view = view.content_top(LIST_HEADER_H);
-        }
-        out_over_margins(view)
+        let edge = self.page_edge(w);
+        page_frame(over, page, edge, folder && self.here().list && !results)
     }
+}
+
+/// A page's frame (`Browser::page_view`): `edge`, how strong the header's
+/// edge is, and whether column `titles` stay put over the page.
+fn page_frame(over: Div, page: Div, edge: f32, titles: bool) -> Stateful<Div> {
+    let mut view = toolbar_view("page-view")
+        .top_bar(over.px(px(MARGIN)))
+        .content(
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .px(px(MARGIN))
+                .child(page),
+        )
+        .top_shadow(EdgeShadow::Strength(edge));
+    if titles {
+        view = view.content_top(LIST_HEADER_H);
+    }
+    out_over_margins(view)
 }
 
 /// A toolbar view laid in the page's margins, running out over them as the
@@ -694,12 +704,6 @@ impl Render for Browser {
                 .overflow_hidden()
                 .child(self.sidebar(window_corner, w, cx))
         });
-        // Out over the page's side margins, so the bar meets the sidebar's
-        // and a drag anywhere along the top moves the window.
-        let mut bar = self
-            .header_bar("navigation-live")
-            .mx(px(-MARGIN))
-            .gap(px(4.));
         let caps = w.window_controls();
         let layout = controls::window_buttons(cx);
         let button_count = layout
@@ -723,59 +727,20 @@ impl Render for Browser {
             && !is_pane
             && compact
             && width < 140. + (2 + button_count) as f32 * if self.touch { 52. } else { 40. };
-        if phone {
-            bar = self.phone_bar(bar, &caps, csd, slide_alpha, w, cx);
-        }
-        if csd && !split_chrome && !is_pane && !phone {
-            bar = bar.children(self.csd_buttons(false, &caps, w, cx));
-        }
-        if !phone {
-            bar = bar.child(self.control("back", "arrow-left", None, Cmd::Back, cx));
-        }
-        // Up is the location's own folder before the last, and Alt+Up.
-        if !compact && !phone {
-            bar = bar.child(self.control("forward", "arrow-right", None, Cmd::Forward, cx))
-        }
+        let room = HeaderRoom {
+            csd,
+            compact,
+            split_chrome,
+            ends_window: pane_w.is_none(),
+        };
         let pane_width = width - side_w - 2. * MARGIN;
         // Admit optional actions only when the path retains useful reading space.
         self.toolbar_shortcuts = pane_width >= if self.touch { 700. } else { 620. };
         let editing_location = matches!(self.surface, Some(Surface::Location));
-        // Split, the pane not in use dims its location.
-        let mut path =
-            Some(
-                self.location_stack(w, cx)
-                    .opacity(if self.pane_in_use(cx) { 1. } else { 0.5 }),
-            );
         // At phone width the location shows only while it's being typed, in
         // place of the page's title.
-        // In selection mode the header counts what's picked, in the
-        // location's place.
-        if !phone && self.select {
-            path = None;
-            bar = bar.child(self.selection_header(cx));
-        }
-        if !phone && let Some(path) = path.take() {
-            bar = bar
-                .child(path)
-                // Recent has no folder to sort or search.
-                .when(!self.here().recent, |bar| {
-                    bar.child(self.control("sort", "arrow-down-up", None, Cmd::SortMenu, cx))
-                })
-                .child(
-                    div()
-                        .debug_selector(|| "main-drag".into())
-                        .w(px(if compact { 16. } else { 24. }))
-                        .flex_none()
-                        .h_full(),
-                );
-        }
-        if self.toolbar_shortcuts && !self.here().recent && !phone {
-            bar = bar.child(self.control("search", "search", None, Cmd::ToggleSearch, cx))
-        }
-        if csd && !split_chrome && pane_w.is_none() && !phone {
-            let buttons = self.csd_buttons(true, &caps, w, cx);
-            bar = bar.children(buttons);
-        }
+        let mut path = phone.then(|| self.location_stack(w, cx));
+        let header = self.header(room, slide_alpha, w, cx);
         let shell = div()
             .flex_1()
             .min_w_0()
@@ -800,11 +765,7 @@ impl Render for Browser {
             });
         // What's over the page: the header, and under it the location, the
         // search field and what the folder says (`page_view`).
-        let mut main = div().flex_none().flex().flex_col();
-        if split_chrome {
-            main = main.child(self.split_chrome_row(&caps, w, cx));
-        }
-        main = main.child(bar);
+        let mut main = header;
         // At phone width, what's under the header is a page, which comes
         // and goes as a whole.
         let phone_outer =
@@ -890,17 +851,7 @@ impl Render for Browser {
         } else {
             self.directory_pages(content, corner)
         };
-        if self.trash_view.as_ref() == Some(&self.here().path) {
-            main = main.child(div().flex().items_center().justify_end().pb(px(8.)).child(
-                self.control(
-                    "empty-trash-action",
-                    "trash-2",
-                    Some("Empty Trash…".into()),
-                    Cmd::EmptyTrash,
-                    cx,
-                ),
-            ));
-        }
+        main = main.children(self.empty_trash_row(cx));
         let view = self.page_view(main, pages, results, w);
         // At phone width, the page view is a page of the stack, which
         // comes and goes as a whole under the header.
@@ -909,7 +860,11 @@ impl Render for Browser {
                 div().flex_1().min_h_0().flex().flex_col().child(view),
                 Some(shell),
             ),
-            None => (shell.child(view), None),
+            // Wider, the header goes with its folder.
+            None => {
+                let page = page_layer().child(view);
+                (shell.child(self.swiped(page, room, corner, w, cx)), None)
+            }
         };
         // What's picked in selection mode can be acted on from a bar rising
         // from the bottom.
@@ -921,14 +876,16 @@ impl Render for Browser {
         }
         if let Some((outer, shell)) = phone_outer.zip(shell) {
             // At phone width, the header over the pages, which slide under
-            // it, and the tabs along the foot, with the edge every tab bar
-            // has while the page runs on beneath.
+            // it (a swipe takes both), and the tabs along the foot, with the
+            // edge every tab bar has while the page runs on beneath.
             let edge = self.tab_bar_edge(w);
-            let page = self.page_stack(main, progress, w, cx);
+            let page = page_layer()
+                .child(outer)
+                .child(self.page_stack(main, progress, w, cx));
+            let page = self.swiped(page, room, window_corner, w, cx);
             let tabs = self.tab_bar(window_corner, cx);
             main = shell.child(out_over_margins(
                 toolbar_view("phone-view")
-                    .top_bar(outer.px(px(MARGIN)))
                     .content(
                         div()
                             .flex_1()

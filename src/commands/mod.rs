@@ -163,6 +163,7 @@ impl Browser {
                 self.close(w);
                 self.slide_page(-1.);
                 self.browse_root = true;
+                self.list_over = true;
                 self.focus.focus(w);
                 cx.notify();
             }
@@ -177,6 +178,7 @@ impl Browser {
                 } else {
                     // On its own tab, Browse goes back to its list.
                     self.browse_root = true;
+                    self.list_over = false;
                 }
                 self.slide_page(0.);
                 self.focus.focus(w);
@@ -530,6 +532,16 @@ impl Browser {
                     self.here_mut().focus = p.restore.focus;
                     self.here_mut().restore_offset = Some(p.restore.offset);
                 }
+            }
+            // Forward from Browse's list, to the folder it was gone back to
+            // from.
+            Cmd::Forward if self.phone && self.browse_root && self.list_over => {
+                self.close(w);
+                self.slide_page(1.);
+                self.browse_root = false;
+                self.list_over = false;
+                self.focus.focus(w);
+                cx.notify();
             }
             Cmd::Forward => {
                 if let Some(p) = self.here_mut().history.take_forward() {

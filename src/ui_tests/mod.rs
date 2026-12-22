@@ -15,6 +15,7 @@ mod select_mode;
 mod settings;
 mod sidebar;
 mod split;
+mod swipe;
 mod tiles;
 mod view_modes;
 mod window;

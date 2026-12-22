@@ -171,8 +171,9 @@ impl Browser {
             return;
         }
         let over_list = self.browse_root;
+        let page = self.page_left();
         let tab = self.here_mut();
-        let old = tab.visit(false);
+        let old = tab.visit(false, page);
         tab.history.record(old, navigation);
         self.enter_recent(over_list, cx);
     }
@@ -188,8 +189,9 @@ impl Browser {
         if visit.location.path != self.here().path || self.here().recent {
             self.go(visit.location.path, navigation, cx);
         } else {
+            let page = self.page_left();
             let tab = self.here_mut();
-            let old = tab.visit(false);
+            let old = tab.visit(false, page);
             tab.history.record(old, navigation);
         }
         let tab = self.here_mut();
@@ -202,6 +204,7 @@ impl Browser {
         self.recent_over_list = over_list;
         self.browse_root = false;
         self.at_start = false;
+        self.list_over = false;
         let tab = self.here_mut();
         tab.recent = true;
         tab.selected.clear();

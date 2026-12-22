@@ -1,3 +1,9 @@
+# Swiping back and forward
+
+- Two fingers across a touchpad, or one across a touchscreen, go back (right) and forward (left). Going back, the folder follows the fingers, header and all, and uncovers the one before it; going forward, the next one comes in over it the same way. Each is as it was left: the same files at the same place, under the list's column titles if it's a list. Let go past half way or with a flick, it goes; otherwise it comes back. It's Skaera's page swipe. Each pane of a split view swipes on its own; in a narrow window the whole page does, as far as Browse's list.
+- Going forward from Browse's list leads to the folder it was gone back to from.
+- In a narrow window, the folder sliding away is drawn as it was: its pictures at the tile size chosen rather than at 100%, and a list with its column titles, sizes and dates.
+
 # Video posters read with Aera's own MP4 reader
 
 - MP4, MOV and M4V posters read the movie with Aera's own reader (`aera-core/src/mp4.rs`): only what a poster needs (tracks, rotation, keyframes, H.264's parameter sets, cover art), nothing that writes. It replaces the `mp4` crate, unmaintained since 2023, which Aera had patched for three kinds of file it turned away; the reader skips what those were (sound descriptions, handler names, metadata types), so they can't make a file unreadable. Damaged files are refused, never a crash, and the movie's index is read once rather than twice.

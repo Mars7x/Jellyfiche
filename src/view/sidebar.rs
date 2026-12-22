@@ -327,7 +327,7 @@ impl Browser {
         };
         // Browse's list at phone width is where a place is chosen: none is
         // marked as the one you're in.
-        let choosing = self.phone && self.browse_root;
+        let choosing = self.phone && (self.browse_root || self.swipe.uncovered() > 0.);
         let selected = !choosing
             && match &cmd {
                 Cmd::Drive(id) => self

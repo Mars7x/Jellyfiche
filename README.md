@@ -67,7 +67,8 @@ To build and test without installing, see
   iPhones, cameras, disk images and network shares (SMB, SFTP, FTP, WebDAV).
 - **Recent**: files you opened, downloaded or captured lately, in any app.
 - **Keyboard and touch.** Everything works from the keyboard. Tap, swipe and
-  hold work on a touchscreen.
+  hold work on a touchscreen. Swipe across a folder to go back or forward, on
+  a touchpad too.
 - **Phone layout.** In a narrow window, Aera works like a phone's file app.
 - **Screen readers.** Orca, GNOME's screen reader, can name every control.
 

@@ -247,7 +247,12 @@ impl Browser {
             } else if self.loading_feedback.is_some() {
                 // Still being listed (going back, say): nothing yet, rather
                 // than the empty folder's page flashing up before its items.
-                content = content.child(empty.child(view));
+                // One a swipe uncovered stays as it was drawn.
+                let arriving = self.arriving.clone().map(|left| {
+                    let left = self.directory_returning(&left);
+                    self.departing_page(&left, w, cx).size_full()
+                });
+                content = content.child(empty.children(arriving).child(view));
             } else {
                 let (fade, rise) = match self.emptied {
                     Some(start) => {
@@ -276,7 +281,8 @@ impl Browser {
         } else {
             // The list's column titles sit above it; the rows fill the rest,
             // their scrollbar in the margin beside them.
-            let header = (list && !results).then(|| self.list_header(cx));
+            let header = (list && !results)
+                .then(|| self.list_header((self.here().sort, self.here().reversed), cx));
             let view = self.file_view(results, lane, directory_focused, n, w, cx);
             let scrollbar = self
                 .file_scrollbar(results)

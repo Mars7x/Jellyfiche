@@ -152,9 +152,28 @@ On a touchscreen:
 
 - Tap to click. Tap twice quickly to double-click.
 - Drag a finger to scroll. Let go mid-swipe and the list keeps gliding.
+- Swipe right to go back and left to go forward (see
+  [Swiping back and forward](#swiping-back-and-forward)).
 - Hold a finger still for half a second to open the item's menu.
 - Aera follows one finger at a time. There's no pinch to zoom, and you can't
   drag items by touch yet.
+
+## Swiping back and forward
+
+Swipe across the files with two fingers on a touchpad, or one on a touchscreen:
+
+- **Right** goes back. The folder and its header follow your fingers and
+  uncover the one before it, as you left it.
+- **Left** goes forward again. The next folder comes in over this one with your
+  fingers.
+
+Let go past half way, or flick, and you're there. Let go sooner and nothing
+changes.
+
+In a split view, the pane under your fingers is the one that moves. In a narrow
+window the whole page moves, and swiping right from the first folder leads to
+Browse. While you're searching, selecting or have a dialog open, swipes do
+nothing.
 
 ## Browsing
 

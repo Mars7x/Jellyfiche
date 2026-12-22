@@ -15,7 +15,7 @@ pub(crate) enum OldPage {
     Browse,
     /// A folder: its title and the files that were in view.
     Folder {
-        snapshot: crate::DepartingDirectory,
+        snapshot: Box<crate::DepartingDirectory>,
         title: String,
     },
 }
@@ -80,7 +80,11 @@ impl Browser {
         if self.browse_root {
             return "Browse".into();
         }
-        let path = &self.here().path;
+        self.folder_title(&self.here().path)
+    }
+
+    /// A folder's name as a page's title.
+    pub(super) fn folder_title(&self, path: &Path) -> String {
         if *path == self.home {
             return "Home".into();
         }
@@ -90,7 +94,7 @@ impl Browser {
         if let Some(d) = self
             .drives
             .iter()
-            .find(|d| d.mount.as_deref() == Some(path.as_path()))
+            .find(|d| d.mount.as_deref() == Some(path))
         {
             return d.name.clone();
         }
@@ -192,14 +196,21 @@ impl Browser {
 
     /// The page a slide leaves, as it was: its search field and what it
     /// showed. Its title is the header's, which doesn't move.
-    fn old_page(&self, old: &OldPage, w: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn old_page(&self, old: &OldPage, w: &mut Window, cx: &mut Context<Self>) -> Div {
         match old {
             OldPage::Browse => div()
                 .flex_1()
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(self.browse_sections(cx)),
+                .overflow_hidden()
+                .child(
+                    // Scrolled to where it was.
+                    self.browse_sections(cx)
+                        .flex_none()
+                        .relative()
+                        .top(self.browse_scroll.handle.offset().y),
+                ),
             OldPage::Folder { snapshot, title } => div()
                 .flex_1()
                 .min_h_0()
@@ -211,13 +222,7 @@ impl Browser {
                         .mb(px(SPACE_S))
                         .child(self.search_look(title, true, cx)),
                 )
-                .child(
-                    div()
-                        .relative()
-                        .flex_1()
-                        .min_h_0()
-                        .child(self.departing_directory_view(snapshot, w, cx)),
-                ),
+                .child(self.departing_page(snapshot, w, cx)),
         }
     }
 
@@ -509,7 +514,11 @@ impl Browser {
     /// how far it has scrolled under it, as every header's edge does.
     /// Browse keeps its own fade.
     pub(super) fn page_edge(&mut self, w: &mut Window) -> f32 {
-        let depth = -f32::from(self.page_scroll().offset().y);
+        // A folder a swipe brought is where it was left before it's listed.
+        let depth = match &self.arriving {
+            Some(left) if self.listing && self.entries.is_empty() => left.depth,
+            _ => -f32::from(self.page_scroll().offset().y),
+        };
         let browse = self.phone && self.browse_root && !self.here().recent;
         let mut browse_edge = self.browse_edge.borrow_mut();
         let fade = if browse {

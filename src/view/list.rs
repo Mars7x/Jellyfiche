@@ -70,7 +70,30 @@ impl Browser {
         None
     }
 
-    /// The list view's size, modified and type cells for `e`.
+    /// What the size and modified cells say of `e`, from what's been read of
+    /// it already.
+    pub(super) fn cell_texts(&self, e: &Entry) -> (String, String) {
+        let key = (e.name.clone(), e.inode, e.version);
+        let (size, mtime) = self.row_meta.get(&key).copied().unwrap_or_default();
+        let size = if e.directory && !e.link {
+            match self.folder_counts.get(&(key, self.here().hidden)) {
+                Some(Some(Some(1))) => "1 item".into(),
+                Some(Some(Some(n))) => format!("{} items", crate::properties::grouped(*n)),
+                Some(Some(None)) => "—".into(),
+                _ => String::new(),
+            }
+        } else {
+            size.map_or_else(|| "—".into(), crate::properties::human_size)
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let date = mtime.map_or_else(String::new, |t| crate::properties::short_date(t, now));
+        (size, date)
+    }
+
+    /// The list view's size, modified and type cells for `e`, read as
+    /// needed.
     pub(super) fn list_cells(
         &mut self,
         e: &Entry,
@@ -78,11 +101,22 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let (show_size, show_date) = self.list_columns();
-        let (size, mtime) = if show_size || show_date {
-            self.row_meta(e)
-        } else {
-            (None, None)
-        };
+        if show_size || show_date {
+            self.row_meta(e);
+        }
+        if show_size && e.directory && !e.link {
+            self.folder_count(e, cx);
+        }
+        Self::cells((show_size, show_date), self.cell_texts(e), format)
+    }
+
+    /// A row's cells: those of size and modified the list has room for, and
+    /// the type.
+    pub(super) fn cells(
+        (show_size, show_date): (bool, bool),
+        (size, date): (String, String),
+        format: Option<String>,
+    ) -> Vec<AnyElement> {
         let cell = |width: f32, text: String, id: &'static str| {
             div()
                 .w(px(width))
@@ -98,24 +132,10 @@ impl Browser {
         };
         let mut cells = Vec::new();
         if show_size {
-            let text = if e.directory && !e.link {
-                match self.folder_count(e, cx) {
-                    Some(Some(1)) => "1 item".into(),
-                    Some(Some(n)) => format!("{} items", crate::properties::grouped(n)),
-                    Some(None) => "—".into(),
-                    None => String::new(),
-                }
-            } else {
-                size.map_or_else(|| "—".into(), crate::properties::human_size)
-            };
-            cells.push(cell(LIST_SIZE_W, text, "list-size"));
+            cells.push(cell(LIST_SIZE_W, size, "list-size"));
         }
         if show_date {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs() as i64);
-            let text = mtime.map_or_else(String::new, |t| crate::properties::short_date(t, now));
-            cells.push(cell(LIST_DATE_W, text, "list-date"));
+            cells.push(cell(LIST_DATE_W, date, "list-date"));
         }
         cells.push(
             div()
@@ -144,7 +164,11 @@ impl Browser {
     /// by its column, and the sorted one reverses. They line up with the
     /// rows' cells: the name's after a row's picture, the rest at their
     /// cells' ends.
-    pub(crate) fn list_header(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn list_header(
+        &self,
+        (sort, reversed): (crate::sorting::Sort, bool),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         use crate::sorting::Sort;
         use skaera::widgets::{Column, ColumnViewHeader, SortOrder};
         let (show_size, show_date) = self.list_columns();
@@ -162,7 +186,6 @@ impl Browser {
         let kind = Column::new("column-type", "Type").width(LIST_TYPE_W).end();
         columns.push((Sort::Type, kind));
         let keys: Vec<Sort> = columns.iter().map(|(key, _)| *key).collect();
-        let (sort, reversed) = (self.here().sort, self.here().reversed);
         // Names and types go A to Z unless reversed; dates and sizes, newest
         // and largest first.
         let order = match (sort, reversed) {

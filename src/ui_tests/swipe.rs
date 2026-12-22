@@ -1,0 +1,297 @@
+//! Swiping between folders, back and forward.
+use super::browser::{TestClock, until};
+use crate::{Browser, Cmd};
+use skaera::{
+    Entity, Pixels, Point, ScrollDelta, ScrollWheelEvent, Size, TestAppContext, TouchPhase,
+    VisualTestContext, point, px, size,
+};
+use std::fs;
+
+/// A window of `size` on a folder of forty files and the folder `child`,
+/// which holds `inside`, gone into from there, scrolled down by `down`.
+fn inside_child<'a>(
+    cx: &'a mut TestAppContext,
+    root: &std::path::Path,
+    size: Size<Pixels>,
+    down: f32,
+) -> (Entity<Browser>, &'a mut VisualTestContext) {
+    let child = root.join("child");
+    fs::create_dir(&child).unwrap();
+    fs::write(child.join("inside"), b"").unwrap();
+    for i in 0..40 {
+        fs::write(root.join(format!("file-{i:02}")), b"").unwrap();
+    }
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.into(), w, c));
+    // The test window runs no frames for a page let go to settle in: it
+    // arrives at once. (Skaera tests how it settles.)
+    w.update(|_, c| {
+        c.set_animations_enabled(false);
+        browser.update(c, |s, _| s.at_start = false)
+    });
+    let handle = w.cx.windows()[0];
+    w.cx.simulate_window_resize(handle, size);
+    until(w, |w| {
+        w.update(|_, c| browser.read(c).entries.len() == 41)
+            && w.debug_bounds("entry-child").is_some()
+    });
+    w.update(|_, c| {
+        browser.update(c, |s, c| {
+            let handle = s.here().scroll.0.borrow().base_handle.clone();
+            handle.set_offset(point(px(0.), px(-down)));
+            c.notify()
+        })
+    });
+    w.run_until_parked();
+    (browser, w)
+}
+
+fn go(w: &mut VisualTestContext, browser: &Entity<Browser>, to: std::path::PathBuf) {
+    w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::Go(to), win, c)));
+    until(w, |w| w.debug_bounds("entry-inside").is_some());
+    // Past the slide it came in on.
+    w.update(|_, c| browser.update(c, |s, _| s.page_slide = None));
+    draw(w);
+}
+
+fn draw(w: &mut VisualTestContext) {
+    w.update(|window, _| window.refresh());
+    w.run_until_parked();
+}
+
+/// Moves two fingers over `at` by each of `by`, and leaves them there.
+fn fingers(w: &mut VisualTestContext, clock: &mut TestClock, at: Point<Pixels>, by: &[(f32, f32)]) {
+    for (x, y) in by {
+        clock.advance(16);
+        w.simulate_event(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(*x), px(*y))),
+            touch_phase: TouchPhase::Moved,
+            ..Default::default()
+        });
+        w.run_until_parked();
+    }
+}
+
+/// Lifts them, having held still a moment, and lets what's moving arrive.
+fn lift(w: &mut VisualTestContext, clock: &mut TestClock, at: Point<Pixels>) {
+    clock.advance(300);
+    w.simulate_event(ScrollWheelEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(Point::default()),
+        touch_phase: TouchPhase::Ended,
+        ..Default::default()
+    });
+    for _ in 0..60 {
+        clock.advance(16);
+        draw(w);
+    }
+}
+
+fn path(w: &mut VisualTestContext, browser: &Entity<Browser>) -> std::path::PathBuf {
+    w.update(|_, c| browser.read(c).here().path.clone())
+}
+
+/// The folder follows the fingers, the one before it under it where it was
+/// left, and left again comes back to it; as a grid and as a list.
+#[skaera::test]
+fn a_swipe_goes_back_to_a_folder_as_it_was_and_forward(cx: &mut TestAppContext) {
+    for list in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let (browser, w) = inside_child(cx, root.path(), size(px(1000.), px(500.)), 0.);
+        let child = root.path().join("child");
+        w.update(|_, c| {
+            browser.update(c, |s, c| {
+                s.here_mut().list = list;
+                c.notify()
+            })
+        });
+        draw(w);
+        w.update(|_, c| {
+            let handle = browser.read(c).here().scroll.0.borrow().base_handle.clone();
+            handle.set_offset(point(px(0.), px(-90.)));
+        });
+        draw(w);
+        let shown = |w: &mut VisualTestContext| w.debug_bounds("entry-file-12");
+        let before = shown(w).expect("in view");
+        go(w, &browser, child.clone());
+        let mut clock = TestClock::freeze();
+        let pages = w.debug_bounds("swiped-page").unwrap();
+        let at = pages.center();
+        let step = f32::from(pages.size.width) / 10.;
+        let inside = w.debug_bounds("entry-inside").unwrap();
+        let header = w.debug_bounds("location").unwrap();
+        // A third of the way: followed, and it comes back.
+        fingers(w, &mut clock, at, &[(step, 0.); 3]);
+        let moved = w.debug_bounds("entry-inside").unwrap();
+        assert!((f32::from(moved.left() - inside.left()) - step * 3.).abs() < 1.5);
+        assert!(w.debug_bounds("departing-file-12").is_some());
+        // The header goes with its folder.
+        let along = w.debug_bounds("location").unwrap();
+        assert_eq!(along.left() - header.left(), moved.left() - inside.left());
+        lift(w, &mut clock, at);
+        assert_eq!(path(w, &browser), child);
+        assert_eq!(w.debug_bounds("entry-inside").unwrap(), inside);
+        assert!(w.debug_bounds("departing-file-12").is_none());
+        // All the way: uncovered just where it was, and where it stays.
+        fingers(w, &mut clock, at, &[(step, 0.); 10]);
+        let under = w.debug_bounds("departing-file-12").unwrap();
+        assert!(
+            (f32::from(under.top() - before.top())).abs() < 1.,
+            "{under:?} {before:?}"
+        );
+        // Its picture the size it is there, not at 100%.
+        let zoom = w.update(|_, c| {
+            let s = browser.read(c);
+            if list { s.list_zoom() } else { s.zoom() }
+        });
+        let (width, height, _) = crate::design::frame_size(list, zoom);
+        let frame = w.debug_bounds("departing-frame-file-12").unwrap();
+        assert_eq!(frame.size, size(px(width), px(height)));
+        lift(w, &mut clock, at);
+        assert_eq!(path(w, &browser), root.path());
+        until(w, |w| shown(w).is_some());
+        assert_eq!(shown(w).unwrap(), before);
+        // There's nothing further back.
+        fingers(w, &mut clock, at, &[(step, 0.); 8]);
+        lift(w, &mut clock, at);
+        assert_eq!(path(w, &browser), root.path());
+        // And forward: the folder comes in with the fingers, header and all.
+        fingers(w, &mut clock, at, &[(-step, 0.); 3]);
+        let coming = w.debug_bounds("departing-inside").unwrap();
+        assert!((f32::from(coming.left() - inside.left()) - step * 7.).abs() < 1.5);
+        let along = w.debug_bounds("location").unwrap();
+        assert!((f32::from(along.left() - header.left()) - step * 7.).abs() < 1.5);
+        lift(w, &mut clock, at);
+        assert_eq!(path(w, &browser), root.path());
+        assert!(w.debug_bounds("departing-inside").is_none());
+        fingers(w, &mut clock, at, &[(-step, 0.); 7]);
+        lift(w, &mut clock, at);
+        assert_eq!(path(w, &browser), child);
+    }
+}
+
+/// Scrolling down a folder, however crookedly, isn't a swipe, and one that
+/// is doesn't scroll it.
+#[skaera::test]
+fn a_folder_scrolls_or_swipes_never_both(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let (browser, w) = inside_child(cx, root.path(), size(px(1000.), px(500.)), 0.);
+    let child = root.path().join("child");
+    go(w, &browser, child);
+    w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::Go(root.path().into()), win, c)));
+    until(w, |w| w.debug_bounds("entry-file-00").is_some());
+    let mut clock = TestClock::freeze();
+    let at = w.debug_bounds("swiped-page").unwrap().center();
+    let offset = |w: &mut VisualTestContext| {
+        w.update(|_, c| {
+            let tab = browser.read(c).here();
+            tab.scroll.0.borrow().base_handle.offset().y
+        })
+    };
+    fingers(w, &mut clock, at, &[(10., -30.), (60., -20.), (60., -20.)]);
+    let scrolled = offset(w);
+    assert!(scrolled < px(0.));
+    assert_eq!(w.update(|_, c| browser.read(c).swipe.uncovered()), 0.);
+    lift(w, &mut clock, at);
+    let scrolled = offset(w);
+    fingers(w, &mut clock, at, &[(60., 0.), (30., -60.)]);
+    assert!(w.update(|_, c| browser.read(c).swipe.uncovered()) > 0.);
+    assert_eq!(offset(w), scrolled);
+    lift(w, &mut clock, at);
+    assert_eq!(path(w, &browser), root.path());
+}
+
+/// With a dialog open, or files being chosen, the folder stays.
+#[skaera::test]
+fn a_swipe_under_a_dialog_or_in_selection_mode_does_nothing(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let (browser, w) = inside_child(cx, root.path(), size(px(1000.), px(500.)), 0.);
+    let child = root.path().join("child");
+    go(w, &browser, child.clone());
+    let at = w.debug_bounds("swiped-page").unwrap().center();
+    let mut clock = TestClock::freeze();
+    w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::Shortcuts, win, c)));
+    draw(w);
+    fingers(w, &mut clock, at, &[(200., 0.); 4]);
+    lift(w, &mut clock, at);
+    assert_eq!(path(w, &browser), child);
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            s.close(win);
+            s.select = true;
+            c.notify()
+        })
+    });
+    draw(w);
+    fingers(w, &mut clock, at, &[(200., 0.); 4]);
+    lift(w, &mut clock, at);
+    assert_eq!(path(w, &browser), child);
+}
+
+/// At phone width the whole page goes: to the folder before, then to
+/// Browse's list, and forward again from each, sliding no second time.
+#[skaera::test]
+fn at_phone_width_a_swipe_goes_back_as_far_as_browse(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let (browser, w) = inside_child(cx, root.path(), size(px(390.), px(800.)), 0.);
+    let child = root.path().join("child");
+    let before = w.debug_bounds("entry-file-00").unwrap();
+    go(w, &browser, child.clone());
+    let mut clock = TestClock::freeze();
+    let at = w.debug_bounds("swiped-page").unwrap().center();
+    fingers(w, &mut clock, at, &[(39., 0.); 10]);
+    let under = w.debug_bounds("departing-file-00").unwrap();
+    assert!(
+        (f32::from(under.top() - before.top())).abs() < 1.,
+        "{under:?} {before:?}"
+    );
+    lift(w, &mut clock, at);
+    assert_eq!(path(w, &browser), root.path());
+    w.update(|_, c| assert!(browser.read(c).page_slide.is_none()));
+    until(w, |w| w.debug_bounds("entry-file-00").is_some());
+    let list = |w: &mut VisualTestContext| w.update(|_, c| browser.read(c).browse_root);
+    // Browse's list is under the first folder.
+    fingers(w, &mut clock, at, &[(39., 0.); 7]);
+    assert!(!list(w));
+    lift(w, &mut clock, at);
+    assert!(list(w));
+    assert!(w.debug_bounds("browse-page").is_some());
+    // Nothing's before the list.
+    fingers(w, &mut clock, at, &[(39., 0.); 7]);
+    lift(w, &mut clock, at);
+    assert!(list(w));
+    for folder in [root.path().to_path_buf(), child] {
+        fingers(w, &mut clock, at, &[(-39., 0.); 7]);
+        lift(w, &mut clock, at);
+        assert!(!list(w));
+        assert_eq!(path(w, &browser), folder);
+    }
+}
+
+/// In a split view, a swipe goes back in the pane under it alone.
+#[skaera::test]
+fn a_swipe_goes_back_in_its_own_pane(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let (browser, w) = inside_child(cx, root.path(), size(px(1300.), px(600.)), 0.);
+    let child = root.path().join("child");
+    go(w, &browser, child.clone());
+    w.update(|win, c| browser.update(c, |s, c| s.toggle_split(win, c)));
+    draw(w);
+    let pane = w.update(|_, c| browser.read(c).pane.clone().unwrap());
+    let there = path(w, &pane);
+    let mut clock = TestClock::freeze();
+    let content = w.update(|_, c| {
+        let tab = browser.read(c).here();
+        tab.scroll.0.borrow().base_handle.bounds()
+    });
+    let at = content.center();
+    fingers(
+        w,
+        &mut clock,
+        at,
+        &[(f32::from(content.size.width) / 10., 0.); 8],
+    );
+    lift(w, &mut clock, at);
+    assert_eq!(path(w, &browser), root.path());
+    assert_eq!(path(w, &pane), there);
+}

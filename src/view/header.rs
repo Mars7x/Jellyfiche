@@ -1,6 +1,18 @@
 //! Header pieces: the location stack, split title buttons and menu placement.
 use super::*;
 
+/// What the header has room for, and which of the window's buttons.
+#[derive(Clone, Copy)]
+pub(super) struct HeaderRoom {
+    /// The window draws its own buttons.
+    pub csd: bool,
+    pub compact: bool,
+    /// They have a row to themselves.
+    pub split_chrome: bool,
+    /// The header reaches the window's end, with the buttons there.
+    pub ends_window: bool,
+}
+
 impl Browser {
     pub(super) fn location_stack(
         &mut self,
@@ -98,6 +110,92 @@ impl Browser {
             .px(px(skaera::widgets::header_bar::padding(self.touch)))
             .flex()
             .items_center()
+    }
+
+    /// The header over the page shown: the window's buttons on a row of
+    /// their own where there's no room beside it, and the bar. `alpha`, how
+    /// far a page sliding in at phone width has come.
+    pub(super) fn header(
+        &mut self,
+        room: HeaderRoom,
+        alpha: f32,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let HeaderRoom {
+            csd,
+            compact,
+            split_chrome,
+            ends_window,
+        } = room;
+        let caps = w.window_controls();
+        // Out over the page's side margins, so the bar meets the sidebar's
+        // and a drag anywhere along the top moves the window.
+        let mut bar = self
+            .header_bar("navigation-live")
+            .mx(px(-MARGIN))
+            .gap(px(4.));
+        let header = div().flex_none().flex().flex_col();
+        if self.phone {
+            return header.child(self.phone_bar(bar, &caps, csd, alpha, w, cx));
+        }
+        if csd && !split_chrome && !self.is_pane() {
+            bar = bar.children(self.csd_buttons(false, &caps, w, cx));
+        }
+        bar = bar.child(self.control("back", "arrow-left", None, Cmd::Back, cx));
+        // Up is the location's own folder before the last, and Alt+Up.
+        if !compact {
+            bar = bar.child(self.control("forward", "arrow-right", None, Cmd::Forward, cx))
+        }
+        // Split, the pane not in use dims its location.
+        let path = self
+            .location_stack(w, cx)
+            .opacity(if self.pane_in_use(cx) { 1. } else { 0.5 });
+        // In selection mode the header counts what's picked, in the
+        // location's place.
+        bar = if self.select {
+            bar.child(self.selection_header(cx))
+        } else {
+            bar.child(path)
+                // Recent has no folder to sort or search.
+                .when(!self.here().recent, |bar| {
+                    bar.child(self.control("sort", "arrow-down-up", None, Cmd::SortMenu, cx))
+                })
+                .child(
+                    div()
+                        .debug_selector(|| "main-drag".into())
+                        .w(px(if compact { 16. } else { 24. }))
+                        .flex_none()
+                        .h_full(),
+                )
+        };
+        if self.toolbar_shortcuts && !self.here().recent {
+            bar = bar.child(self.control("search", "search", None, Cmd::ToggleSearch, cx))
+        }
+        if csd && !split_chrome && ends_window {
+            bar = bar.children(self.csd_buttons(true, &caps, w, cx));
+        }
+        header
+            .children(split_chrome.then(|| self.split_chrome_row(&caps, w, cx)))
+            .child(bar)
+    }
+
+    /// The Trash's own row under the header: emptying it.
+    pub(super) fn empty_trash_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        (self.trash_view.as_ref() == Some(&self.here().path)).then(|| {
+            div()
+                .flex()
+                .items_center()
+                .justify_end()
+                .pb(px(8.))
+                .child(self.control(
+                    "empty-trash-action",
+                    "trash-2",
+                    Some("Empty Trash…".into()),
+                    Cmd::EmptyTrash,
+                    cx,
+                ))
+        })
     }
 
     pub(super) fn split_chrome_row(

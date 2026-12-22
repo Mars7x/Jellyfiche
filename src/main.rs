@@ -43,6 +43,8 @@ struct ViewRestore {
     focus: Option<OsString>,
     offset: Point<Pixels>,
     recent_over_list: bool,
+    /// The files that were in view, for a swipe back to uncover.
+    page: Option<std::rc::Rc<DepartingDirectory>>,
 }
 /// What the view is browsing: the folder, its history, and how it's shown.
 #[derive(Clone)]
@@ -102,7 +104,11 @@ impl Browsing {
         }
     }
 
-    fn visit(&mut self, recent_over_list: bool) -> Visit<ViewRestore> {
+    fn visit(
+        &mut self,
+        recent_over_list: bool,
+        page: Option<std::rc::Rc<DepartingDirectory>>,
+    ) -> Visit<ViewRestore> {
         Visit {
             location: HistoryLocation {
                 path: self.path.clone(),
@@ -111,6 +117,7 @@ impl Browsing {
             restore: ViewRestore {
                 focus: self.focus.clone(),
                 recent_over_list,
+                page,
                 offset: self
                     .restore_offset
                     .take()
@@ -480,6 +487,7 @@ pub(crate) struct Crumb {
     pub(crate) icon: Option<&'static str>,
     pub(crate) path: PathBuf,
 }
+#[derive(Clone)]
 struct DepartingDirectory {
     /// The folder it shows.
     path: PathBuf,
@@ -487,8 +495,14 @@ struct DepartingDirectory {
     previews: HashMap<OsString, Preview>,
     cols: usize,
     list: bool,
+    /// What it's sorted by, and whether reversed.
+    order: (crate::sorting::Sort, bool),
+    /// Each item's size and date, as a list's cells say them.
+    cells: Vec<(String, String)>,
     width: f32,
     top: f32,
+    /// How far down it was scrolled.
+    depth: f32,
     selected: std::collections::HashSet<OsString>,
 }
 struct Resident {
@@ -926,6 +940,13 @@ struct Browser {
     page_slide: Option<view::PageSlide>,
     /// While Browse's list opens a place, the slide it started stands.
     slide_held: bool,
+    /// Swiping between pages, back and forward.
+    swipe: skaera::widgets::navigation::SwipeState,
+    /// The folder a swipe uncovered, shown as it was until it's listed.
+    arriving: Option<std::rc::Rc<DepartingDirectory>>,
+    /// Browse's list was gone back to from the folder shown before it, so
+    /// forward leads there again.
+    list_over: bool,
     /// The page of Settings chosen last, shown when it opens again.
     settings_page: view::SettingsPage,
     /// Counts the dialogs opened, so each is drawn under an id of its own
@@ -1388,6 +1409,9 @@ impl Browser {
             phone: false,
             page_slide: None,
             slide_held: false,
+            swipe: Default::default(),
+            arriving: None,
+            list_over: false,
             settings_page: Default::default(),
             dialog_serial: 0,
             conflict_files: None,
@@ -2275,7 +2299,7 @@ impl Browser {
                 None
             } else {
                 Some(view::OldPage::Folder {
-                    snapshot: self.capture_directory(),
+                    snapshot: Box::new(self.capture_directory()),
                     title: self.page_title(),
                 })
             };
@@ -2286,6 +2310,8 @@ impl Browser {
         // Going anywhere leaves Browse's list of places, and the start.
         let from_list = std::mem::replace(&mut self.browse_root, false);
         self.at_start = false;
+        self.list_over = false;
+        self.arriving = None;
         if path == self.here().path && !self.here().recent {
             return;
         }
@@ -2299,10 +2325,11 @@ impl Browser {
             self.stop_recent_updates();
         }
         let recent_over_list = self.recent_over_list;
+        let page = self.page_left();
         let tab = self.here_mut();
         tab.sort = order.key;
         tab.reversed = order.reversed;
-        let old = tab.visit(recent_over_list);
+        let old = tab.visit(recent_over_list, page);
         tab.recent = false;
         let child = tab
             .path
