@@ -203,7 +203,7 @@ Build from these; don't restyle by hand.
   look for a job running (picture, title, detail, bar, Cancel), done (picture,
   message, Undo) and failed (what failed, Details). A failure stays until closed, where a dialog stopped everything
   for an error the job had already reported.
-- `icon()`: every icon by name, from Aera's own Lucide-based set, one stroke weight.
+- `icon()`: every icon by name, from Skaera's shared set, one stroke weight; the systems' logos are Aera's own.
 - The overlay scrollbar (Skaera's `ScrollBar`, through `view::Scroll` and the file
   view's): a 4-point thumb, 4 points inside the edge, widening to 8 under the pointer
   over a faint track, shown 800 ms after scrolling and lingering 1.5 s after the

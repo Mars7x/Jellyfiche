@@ -3,12 +3,104 @@
 //! and browsed through the folder GVfs shows it at, under
 //! /run/user/<id>/gvfs.
 use std::{
-    io::{self, Read, Write},
+    io::{self, BufRead, Read, Write},
     path::PathBuf,
-    process::{Command, Stdio},
-    sync::mpsc,
+    process::{Child, Command, Stdio},
+    sync::{Arc, Mutex, PoisonError, mpsc},
     time::{Duration, Instant},
 };
+/// `gio mount -o`, which prints a line whenever a volume or mount comes or
+/// goes and otherwise runs until it's stopped: dropping this stops it, and
+/// so does Aera ending, however it ends.
+pub struct DeviceWatch {
+    running: Arc<Mutex<Option<Child>>>,
+    /// Closed on drop, which wakes the thread between two tries.
+    stop: Option<mpsc::Sender<()>>,
+}
+impl DeviceWatch {
+    /// Calls `changed` for each line. Without `gio`, or once it stops by
+    /// itself, tries again a minute later.
+    pub fn start(gio: String, changed: impl Fn() + Send + 'static) -> Self {
+        let running = Arc::new(Mutex::new(None));
+        let (stop, stopped) = mpsc::channel::<()>();
+        let ours = running.clone();
+        std::thread::spawn(move || {
+            let locked = || ours.lock().unwrap_or_else(PoisonError::into_inner);
+            loop {
+                let mut child = locked();
+                // Dropped before or while it started: under the lock, so
+                // either this sees it or the drop sees the child.
+                if stopped.try_recv() == Err(mpsc::TryRecvError::Disconnected) {
+                    return;
+                }
+                let out = match spawn_watch(&gio) {
+                    Ok(mut started) => {
+                        let out = started.stdout.take();
+                        *child = Some(started);
+                        out
+                    }
+                    Err(_) => None,
+                };
+                drop(child);
+                if let Some(out) = out {
+                    for _ in io::BufReader::new(out).lines().map_while(Result::ok) {
+                        changed();
+                    }
+                }
+                end(&mut locked());
+                let wait = stopped.recv_timeout(Duration::from_secs(60));
+                if wait == Err(mpsc::RecvTimeoutError::Disconnected) {
+                    return;
+                }
+            }
+        });
+        DeviceWatch {
+            running,
+            stop: Some(stop),
+        }
+    }
+}
+impl Drop for DeviceWatch {
+    fn drop(&mut self) {
+        self.stop = None;
+        end(&mut self.running.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+}
+/// Stops `child` and reaps it.
+fn end(child: &mut Option<Child>) {
+    if let Some(mut child) = child.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+/// Starts `gio mount -o`, to be ended by the kernel along with the thread
+/// that starts it, which reads it for as long as it runs: so when Aera
+/// quits, crashes or is killed, it isn't left behind.
+#[allow(unsafe_code)]
+fn spawn_watch(gio: &str) -> io::Result<Child> {
+    use std::os::unix::process::CommandExt;
+    let aera = std::process::id();
+    let mut command = Command::new(gio);
+    command
+        .args(["mount", "-o"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    // Only async-signal-safe calls between fork and exec: prctl, getppid.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            // Aera went before that was set: nothing would end it.
+            if libc::getppid() as u32 != aera {
+                return Err(io::Error::from_raw_os_error(libc::ESRCH));
+            }
+            Ok(())
+        });
+    }
+    command.spawn()
+}
 /// A mounted network location.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Share {

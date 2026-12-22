@@ -752,6 +752,8 @@ struct Browser {
     shares: Vec<network::Share>,
     /// Phones and cameras plugged in now, mounted or not.
     devices: Vec<network::Device>,
+    /// Hears of them coming and going, for as long as the window's open.
+    device_watch: Option<network::DeviceWatch>,
     gio: Option<String>,
     /// The login a server asked for.
     login: Option<LoginForm>,
@@ -1299,6 +1301,7 @@ impl Browser {
             batch: None,
             shares: Vec::new(),
             devices: Vec::new(),
+            device_watch: None,
             gio: None,
             login: None,
             drag_card_shown: false,

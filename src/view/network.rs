@@ -49,42 +49,16 @@ impl Browser {
 
     /// Reads the phones and cameras now, and again whenever GVfs says a
     /// volume or mount came or went (`gio mount -o`, which prints a line for
-    /// each), so one plugged in shows at once. Without `gio`, or once it
-    /// stops, tries again a minute later.
+    /// each), so one plugged in shows at once. It ends with the window.
     pub(crate) fn watch_devices(&mut self, cx: &mut Context<Self>) {
         // Those found last, still mounted, at once; GVfs is asked meanwhile.
         self.devices = crate::network::remembered_devices();
         self.refresh_devices(cx);
         let Some(gio) = self.gio.clone() else { return };
         let (tx, rx) = async_channel::bounded::<()>(1);
-        std::thread::spawn(move || {
-            use std::io::BufRead;
-            loop {
-                let child = std::process::Command::new(&gio)
-                    .args(["mount", "-o"])
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::piped())
-                    .stderr(std::process::Stdio::null())
-                    .spawn();
-                if let Ok(mut child) = child {
-                    if let Some(out) = child.stdout.take() {
-                        for _ in std::io::BufReader::new(out).lines() {
-                            if tx.is_closed() {
-                                let _ = child.kill();
-                                let _ = child.wait();
-                                return;
-                            }
-                            let _ = tx.try_send(());
-                        }
-                    }
-                    let _ = child.wait();
-                }
-                if tx.is_closed() {
-                    return;
-                }
-                std::thread::sleep(std::time::Duration::from_secs(60));
-            }
-        });
+        self.device_watch = Some(net::DeviceWatch::start(gio, move || {
+            let _ = tx.try_send(());
+        }));
         cx.spawn(async move |this, cx| {
             while rx.recv().await.is_ok() {
                 // A phone comes as several events in a burst (its volumes,

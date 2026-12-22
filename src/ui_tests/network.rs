@@ -2,6 +2,7 @@
 use super::browser::until;
 use crate::{Browser, Cmd, Surface};
 use skaera::{EntityInputHandler, TestAppContext};
+use std::path::Path;
 
 #[skaera::test]
 fn servers_connect_after_a_login_and_disconnect(cx: &mut TestAppContext) {
@@ -79,4 +80,44 @@ fn servers_connect_after_a_login_and_disconnect(cx: &mut TestAppContext) {
     let args = std::fs::read_to_string(tools.path().join("args")).unwrap();
     assert!(args.contains("-u"), "unmounted");
     assert!(!args.contains("secret"), "never in gio's arguments");
+}
+
+/// `gio mount -o` runs until it's stopped, and only prints when something is
+/// plugged in: each window used to leave one behind for good.
+#[skaera::test]
+fn closing_a_window_ends_its_watch_for_devices(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let (gio, started) = (tools.path().join("gio"), tools.path().join("started"));
+    let script = format!(
+        "#!/bin/sh\n[ \"$1 $2\" = \"mount -o\" ] || exit 1\necho $$ > {0}.new\nmv {0}.new {0}\nexec sleep 60\n",
+        started.display()
+    );
+    // Written by a shell, so no other test's fork holds it open for writing,
+    // which would keep it from running.
+    let written = std::process::Command::new("sh")
+        .args(["-c", "printf %s \"$1\" > \"$0\" && chmod 700 \"$0\""])
+        .args([gio.as_os_str(), script.as_ref()])
+        .status()
+        .unwrap();
+    assert!(written.success());
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().to_owned(), w, c));
+    w.update(|_, c| {
+        browser.update(c, |s, c| {
+            s.gio = Some(gio.to_string_lossy().into_owned());
+            s.watch_devices(c);
+        })
+    });
+    until(w, |_| started.exists());
+    let id = std::fs::read_to_string(&started).unwrap();
+    let process = Path::new("/proc").join(id.trim());
+    assert!(process.exists());
+    drop(browser);
+    w.update(|w, _| w.remove_window());
+    w.run_until_parked();
+    let closed = std::time::Instant::now();
+    while process.exists() {
+        assert!(closed.elapsed().as_secs() < 3, "gio is still running");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }

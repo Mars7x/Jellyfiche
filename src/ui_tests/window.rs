@@ -424,6 +424,10 @@ fn at_phone_width_pages_slide_in_and_the_tabs_edge_shows_over_content(cx: &mut T
     let coming = w.debug_bounds("page-coming").unwrap();
     assert!(leaving.left() > px(0.), "{leaving:?}");
     assert!(coming.left() < px(0.), "{coming:?}");
+    // The folder is read again on the way back: its edge shows once its
+    // files are there.
+    clock.advance(600);
+    until(w, |w| w.debug_bounds("entry-file-00").is_some());
     // Scrolled to its end, the edge along the tabs fades out, as the
     // header's does, rather than going at once.
     for _ in 0..2 {

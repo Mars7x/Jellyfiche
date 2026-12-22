@@ -406,8 +406,9 @@ fn list_scrollbar_track_matches_the_rows(cx: &mut TestAppContext) {
     until(w, |w| {
         w.debug_bounds("list-header").is_some() && w.debug_bounds("file-scrollbar").is_some()
     });
-    // The track runs from the rows' top to their bottom, inset 12 px each end,
-    // so the thumb reaches the end when the list does.
+    // The track runs from the rows' top to their bottom, inset the same at each
+    // end, so the thumb reaches the end when the list does.
+    let inset = px(skaera::widgets::collections::scrollbar::TRACK_INSET);
     let track = w.debug_bounds("file-scrollbar").unwrap();
     let rows = w.update(|_, c| {
         browser
@@ -420,11 +421,11 @@ fn list_scrollbar_track_matches_the_rows(cx: &mut TestAppContext) {
             .bounds()
     });
     assert!(
-        (track.top() - (rows.top() + px(12.))).abs() < px(1.),
+        (track.top() - (rows.top() + inset)).abs() < px(1.),
         "{track:?} {rows:?}"
     );
     assert!(
-        (track.bottom() - (rows.bottom() - px(12.))).abs() < px(1.),
+        (track.bottom() - (rows.bottom() - inset)).abs() < px(1.),
         "{track:?} {rows:?}"
     );
 }

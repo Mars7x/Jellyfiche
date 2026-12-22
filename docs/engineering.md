@@ -37,7 +37,7 @@ unit), which makes them slower to build. `Cargo.toml` gives the measured costs.
 | `crates/aera-core/` | The library with no GUI: listing, search, file operations, archives, previews |
 | `tests/` | Preview worker tests in real sandboxes, and their fixtures |
 | `data/` | The desktop entry, the app icon, and the file type colours |
-| `assets/` | Interface icons (Lucide) |
+| `assets/` | Operating systems' logos |
 | `scripts/` | The installer, the check for hand-drawn controls, and fixture generators |
 | `bench/` | Measurement scripts; `bench/README.md` has the results |
 | `vendor/` | Drafted reports for upstream projects |
@@ -342,6 +342,6 @@ C logging shim behind its `log` feature, which is off).
 
 `Cargo.lock` pins everything; the toolchain is pinned in `rust-toolchain.toml`. All
 decoders and archive formats are Rust (RAR through `unrar-rs` with its Rust crypto; its
-licence is in `docs/licenses/`). Interface icons are Lucide (ISC, `assets/LICENSE`);
-Inter comes with Skaera's widgets, under the OFL (`notices/`). Before a release: `cargo audit`, a licence
+licence is in `docs/licenses/`). Interface icons (Lucide-based, ISC)
+and Inter (OFL) come with Skaera's widgets (`notices/`); the systems' logos are in `assets/LICENSE`. Before a release: `cargo audit`, a licence
 review, and `readelf -d target/release/aera` to confirm the linked libraries.

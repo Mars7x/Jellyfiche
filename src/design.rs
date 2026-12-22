@@ -407,90 +407,52 @@ fn icon_drawn(name: &'static str, edge: f32, press: f32, frame: Option<FrameCent
             .size_full(),
         )
 }
+/// What Skaera's set calls an icon Aera has its own name for.
+fn shared_icon(name: &str) -> &str {
+    match name {
+        "arrow-down-up" => "sort",
+        "check" => "object-select",
+        "chevron-left" => "go-previous",
+        "circle-alert" => "dialog-warning",
+        "clock" => "document-open-recent",
+        "copy" => "edit-copy",
+        "ellipsis" => "view-more",
+        "eye" => "view-reveal",
+        "eye-off" => "view-conceal",
+        "gamepad" => "input-gaming",
+        "grid-2x2" => "grid",
+        "hard-drive" => "drive",
+        "info" => "help-about",
+        "menu" => "open-menu",
+        "minus" => "list-remove",
+        "panel-left" => "sidebar",
+        "plus" => "list-add",
+        "refresh-cw" => "view-refresh",
+        "search" => "system-search",
+        "smartphone" => "phone",
+        "trash-2" => "trash",
+        "users" => "system-users",
+        "x" => "edit-clear",
+        name => name,
+    }
+}
 pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
         let bytes: &'static [u8] = match path {
             "aera.svg" => include_bytes!("../data/icons/hicolor/scalable/apps/aera.svg"),
-            "arrow-left" => include_bytes!("../assets/arrow-left.svg"),
-            "arrow-right" => include_bytes!("../assets/arrow-right.svg"),
-            "arrow-down-up" => include_bytes!("../assets/arrow-down-up.svg"),
-            "minus" => include_bytes!("../assets/minus.svg"),
-            "terminal" => include_bytes!("../assets/terminal.svg"),
-            "trash-2" => include_bytes!("../assets/trash-2.svg"),
-            "clock" => include_bytes!("../assets/clock.svg"),
-            "eye-off" => include_bytes!("../assets/eye-off.svg"),
-            "server" => include_bytes!("../assets/server.svg"),
-            "smartphone" => include_bytes!("../assets/smartphone.svg"),
-            "camera" => include_bytes!("../assets/camera.svg"),
-            "copy" => include_bytes!("../assets/copy.svg"),
-            "scissors" => include_bytes!("../assets/scissors.svg"),
-            "chevron-left" => include_bytes!("../assets/chevron-left.svg"),
-            "check" => include_bytes!("../assets/check.svg"),
-            "circle-check" => include_bytes!("../assets/circle-check.svg"),
-            "eject" => include_bytes!("../assets/eject.svg"),
-            "ellipsis" => include_bytes!("../assets/ellipsis.svg"),
-            "eye" => include_bytes!("../assets/eye.svg"),
-            "file-text" => include_bytes!("../assets/file-text.svg"),
-            "flatpak" => include_bytes!("../assets/flatpak.svg"),
-            "package" => include_bytes!("../assets/package.svg"),
-            "file-code" => include_bytes!("../assets/file-code.svg"),
-            "file-font" => include_bytes!("../assets/file-font.svg"),
-            "table" => include_bytes!("../assets/table.svg"),
-            "database" => include_bytes!("../assets/database.svg"),
-            "disc" => include_bytes!("../assets/disc.svg"),
-            "disk-image" => include_bytes!("../assets/disk-image.svg"),
             "apple" => include_bytes!("../assets/apple.svg"),
             "freebsd" => include_bytes!("../assets/freebsd.svg"),
             "linux" => include_bytes!("../assets/linux.svg"),
             "archlinux" => include_bytes!("../assets/archlinux.svg"),
-            "bsd" => include_bytes!("../assets/bsd.svg"),
             "debian" => include_bytes!("../assets/debian.svg"),
             "fedora" => include_bytes!("../assets/fedora.svg"),
             "opensuse" => include_bytes!("../assets/opensuse.svg"),
             "redhat" => include_bytes!("../assets/redhat.svg"),
             "ubuntu" => include_bytes!("../assets/ubuntu.svg"),
-            "sd-card" => include_bytes!("../assets/sd-card.svg"),
             "windows" => include_bytes!("../assets/windows.svg"),
-            "ssd" => include_bytes!("../assets/ssd.svg"),
-            "usb-stick" => include_bytes!("../assets/usb-stick.svg"),
-            "application" => include_bytes!("../assets/application.svg"),
-            "cube" => include_bytes!("../assets/cube.svg"),
-            "gamepad" => include_bytes!("../assets/gamepad.svg"),
-            "presentation" => include_bytes!("../assets/presentation.svg"),
-            "certificate" => include_bytes!("../assets/certificate.svg"),
-            "subtitles" => include_bytes!("../assets/subtitles.svg"),
-            "sliders" => include_bytes!("../assets/sliders.svg"),
-            "file-archive" => include_bytes!("../assets/file-archive.svg"),
-            "file" => include_bytes!("../assets/file.svg"),
-            "monitor" => include_bytes!("../assets/monitor.svg"),
-            "users" => include_bytes!("../assets/users.svg"),
-            "layout-template" => include_bytes!("../assets/layout-template.svg"),
-            "download" => include_bytes!("../assets/download.svg"),
-            "code" => include_bytes!("../assets/code.svg"),
-            "bookmark" => include_bytes!("../assets/bookmark.svg"),
-            "pencil" => include_bytes!("../assets/pencil.svg"),
-            "info" => include_bytes!("../assets/info.svg"),
-            "circle-alert" => include_bytes!("../assets/circle-alert.svg"),
-            "folder" => include_bytes!("../assets/folder.svg"),
-            "grid-2x2" => include_bytes!("../assets/grid-2x2.svg"),
-            "hard-drive" => include_bytes!("../assets/hard-drive.svg"),
-            "house" => include_bytes!("../assets/house.svg"),
-            "image" => include_bytes!("../assets/image.svg"),
-            "link" => include_bytes!("../assets/link.svg"),
-            "list" => include_bytes!("../assets/list.svg"),
-            "lock" => include_bytes!("../assets/lock.svg"),
-            "menu" => include_bytes!("../assets/menu.svg"),
-            "panel-left" => include_bytes!("../assets/panel-left.svg"),
-            "video" => include_bytes!("../assets/video.svg"),
-            "music" => include_bytes!("../assets/music.svg"),
-            "plus" => include_bytes!("../assets/plus.svg"),
-            "refresh-cw" => include_bytes!("../assets/refresh-cw.svg"),
-            "search" => include_bytes!("../assets/search.svg"),
-            "settings" => include_bytes!("../assets/settings.svg"),
-            "x" => include_bytes!("../assets/x.svg"),
-            // The icons both apps have, by freedesktop's names.
-            _ => return skaera::widgets::icons::Assets.load(path),
+            // The rest are Skaera's.
+            _ => return skaera::widgets::icons::Assets.load(shared_icon(path)),
         };
         Ok(Some(bytes.into()))
     }
@@ -742,33 +704,6 @@ mod archive_tests {
     }
 }
 #[cfg(test)]
-mod icon_tests {
-    /// Outline icons share one stroke weight, so the toolbar, sidebar, menus
-    /// and folders read alike; the window buttons follow GNOME's own on their
-    /// 16-point grid.
-    #[test]
-    fn outline_icons_share_one_stroke_weight() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-        let mut checked = 0;
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            if !name.ends_with(".svg") {
-                continue;
-            }
-            let svg = std::fs::read_to_string(&path).unwrap();
-            for width in svg.split("stroke-width=\"").skip(1) {
-                assert!(
-                    width.starts_with("2.25\""),
-                    "{name}: stroke-width={width:.8}"
-                );
-                checked += 1;
-            }
-        }
-        assert!(checked > 50, "{checked} strokes");
-    }
-}
-#[cfg(test)]
 mod accent_tests {
     fn luminance(c: u32) -> f32 {
         let lin = |v: u32| {
@@ -871,7 +806,7 @@ mod accent_tests {
         // an indigo to Cornflower, an orchid to Lavender, a pink to Rose, a
         // coral to Coral, a goldenrod to Amber, a yellow-green to Lime, a
         // green to Jade, an aqua to Turquoise, a grey to Graphite. (GNOME's
-        // own swatches go to their pairs, `style::GNOME_ACCENTS`.)
+        // own swatches go to their pairs, `style::SYSTEM_ACCENTS`.)
         for (accent, family) in [
             (0x007aff, 0),
             (0x2828a0, 1),
@@ -896,12 +831,20 @@ mod accent_tests {
             let colours = |light| skaera::widgets::style::Colours::of(light);
             for (palette, light) in [(&family.dark, false), (&family.light, true)] {
                 let (background, selected) = (colours(light).main, colours(light).selected);
-                assert!(contrast(palette.front, background) >= 3., "{:06x}", palette.front);
+                assert!(
+                    contrast(palette.front, background) >= 3.,
+                    "{:06x}",
+                    palette.front
+                );
                 // Amber's light shade turns brown past ochre: it keeps 3:1
                 // against the page, not a selected tile.
                 let amber = light && palette.front == skaera::widgets::style::ACCENTS[5].light;
                 if !amber {
-                    assert!(contrast(palette.front, selected) >= 3., "{:06x}", palette.front);
+                    assert!(
+                        contrast(palette.front, selected) >= 3.,
+                        "{:06x}",
+                        palette.front
+                    );
                 }
                 assert_ne!(palette.band_emblem, 0xffffff);
                 assert!(contrast(palette.band, palette.band_emblem) >= 3.);

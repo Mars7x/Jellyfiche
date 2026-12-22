@@ -1,3 +1,11 @@
+# Icons from Skaera's shared set
+
+- Aera's icons are Skaera Icons, the set its other apps use: the same familiar shapes, 1.5 points thick, drawn to stay sharp. Only the systems' logos are still Aera's own.
+
+# Nothing left running
+
+- Closing a window or quitting ends the `gio mount -o` that tells Aera of phones and cameras coming and going. Each used to stay behind for good, until so many held file watches that Recent and folders could stop noticing changes.
+
 # Swiping back and forward
 
 - Two fingers across a touchpad, or one across a touchscreen, go back (right) and forward (left). Going back, the folder follows the fingers, header and all, and uncovers the one before it; going forward, the next one comes in over it the same way. Each is as it was left: the same files at the same place, under the list's column titles if it's a list. Let go past half way or with a flick, it goes; otherwise it comes back. It's Skaera's page swipe. Each pane of a split view swipes on its own; in a narrow window the whole page does, as far as Browse's list.
