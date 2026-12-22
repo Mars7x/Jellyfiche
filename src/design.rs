@@ -60,6 +60,11 @@ fn edge_shadow() -> f32 {
 pub fn edge_shadow_colour() -> Hsla {
     Hsla::black().opacity(edge_shadow())
 }
+/// The palette for what goes in a dialog: Skaera's for its contents, as a
+/// dialog is a step lighter than the page, and its fields and cards with it.
+pub fn dialog_style() -> skaera::widgets::Style {
+    skaera::widgets::dialog::content_palette(&skaera::widgets::Style::current())
+}
 /// A colour with a dark and a light value, read for the current theme.
 macro_rules! themed {
     ($(#[$doc:meta])* $name:ident, $dark:expr, $light:expr) => {

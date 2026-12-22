@@ -15,7 +15,7 @@ impl Browser {
         field: Entity<TextInput>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let style = cx.global::<skaera::widgets::Style>().clone();
+        let style = dialog_style();
         skaera::widgets::Entry::new(id, field)
             .label(label)
             .touch(self.touch)
@@ -31,7 +31,7 @@ impl Browser {
         piece: &'static str,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let style = cx.global::<skaera::widgets::Style>().clone();
+        let style = dialog_style();
         let button = skaera::widgets::Button::new(id)
             .size(skaera::widgets::ButtonSize::Small)
             .icon("plus")
@@ -178,7 +178,7 @@ impl Browser {
                     .into_any_element(),
             );
         }
-        let style = cx.global::<skaera::widgets::Style>().clone();
+        let style = dialog_style();
         let preview = div().debug_selector(|| "batch-preview".into()).child(
             skaera::widgets::PreferencesGroup::new()
                 .rows(rows)

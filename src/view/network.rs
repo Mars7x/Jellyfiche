@@ -422,7 +422,7 @@ impl Browser {
         let Some(form) = &self.login else {
             return div();
         };
-        let style = cx.global::<skaera::widgets::Style>().clone();
+        let style = dialog_style();
         let user = skaera::widgets::Entry::new("login-user", form.user.clone())
             .label("User")
             .touch(self.touch)

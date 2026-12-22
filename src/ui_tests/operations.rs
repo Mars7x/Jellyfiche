@@ -723,3 +723,26 @@ fn jobs_run_side_by_side_and_cancel_one_at_a_time(cx: &mut TestAppContext) {
         )
     });
 }
+
+/// A long path wraps under its name in Properties, inside the dialog, and
+/// leaves the name its room: it was once squeezed to a letter a line.
+#[skaera::test]
+fn a_long_path_in_properties_wraps_under_its_name(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let deep = root.path().join("a-folder-with-a-long-name/".repeat(5));
+    fs::create_dir_all(&deep).unwrap();
+    fs::write(deep.join("sample.txt"), "x").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(deep, w, c));
+    until(w, |w| w.debug_bounds("entry-sample.txt").is_some());
+    w.simulate_keystrokes("ctrl-a alt-enter");
+    until(w, |w| w.update(|_, c| browser.read(c).details.is_some()));
+    w.run_until_parked();
+    let body = w.debug_bounds("properties-content").unwrap();
+    let path = w.debug_bounds("property-row-Location").unwrap();
+    let kind = w.debug_bounds("property-row-Kind").unwrap();
+    assert!(path.left() >= body.left() && path.right() <= body.right());
+    // Taller than a row of one line, for the path's lines under the name,
+    // but nowhere near the name's eight letters each on a line.
+    let more = path.size.height - kind.size.height;
+    assert!(more > skaera::px(0.) && more < skaera::px(90.), "{more:?}");
+}

@@ -256,7 +256,7 @@ impl Browser {
             skaera::widgets::ActionRow::new("Open items with")
                 .id("open-items-row")
                 .suffix(self.click_choice(w, cx))
-                .build(&skaera::widgets::Style::current()),
+                .build(&dialog_style()),
         );
         let custom = prefs.folder_orders();
         let mut sorting = PreferencesGroup::new().row(self.menu_row(cx));
@@ -302,7 +302,7 @@ impl Browser {
             SettingsPage::Sidebar => vec![sidebar],
             SettingsPage::Privacy => self.privacy_groups(cx),
         };
-        let style = skaera::widgets::Style::current();
+        let style = dialog_style();
         let scroll = self
             .dialog_scroll
             .attach(div().id("settings-content"))
@@ -426,7 +426,7 @@ impl Browser {
                     s.dispatch(cmd.clone(), w, cx)
                 }
             }))
-            .build(&skaera::widgets::Style::current());
+            .build(&dialog_style());
         self.ring
             .control(row, id.into(), RADIUS_CONTROL, cx)
             .into_any_element()
@@ -447,7 +447,7 @@ impl Browser {
                     s.dispatch(Cmd::DefaultSortMenu, w, cx)
                 }
             }))
-            .build(&skaera::widgets::Style::current());
+            .build(&dialog_style());
         self.ring
             .control(row, id.into(), RADIUS_CONTROL, cx)
             .into_any_element()
@@ -501,7 +501,7 @@ impl Browser {
         let fit = ((room - (N - 1) as f32 * GAP - 2. * PAD) / N as f32).floor();
         let segment = (if N > 2 { 84f32 } else { 104. }).min(fit).max(48.);
         let exiting = self.closing.is_some() && self.surface_motion.is_none();
-        let style = cx.global::<skaera::widgets::Style>().clone();
+        let style = dialog_style();
         let control = choices
             .iter()
             .fold(
@@ -567,7 +567,7 @@ impl Browser {
                 s.dispatch(cmd.clone(), w, cx)
             }
         }))
-        .build_with(&skaera::widgets::Style::current(), |button| {
+        .build_with(&dialog_style(), |button| {
             ring.control(button, id.into(), RADIUS_BUTTON, cx)
         })
         .into_any_element()

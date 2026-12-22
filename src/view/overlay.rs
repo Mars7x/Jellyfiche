@@ -19,7 +19,7 @@ impl Browser {
             .items_center()
             .justify_center()
             .rounded(px(RADIUS_CONTROL))
-            .bg(rgb(INSET()))
+            .bg(dialog_style().inset)
             .overflow_hidden();
         let quick = self.quick.as_ref();
         if let Some(image) = quick.and_then(|q| q.image.clone()) {
@@ -227,7 +227,7 @@ impl Browser {
         }
         let phase = self.dialog_phase(w);
         let (title, msg) = self.dialog_copy(&s);
-        let style = cx.global::<skaera::widgets::Style>().clone();
+        let style = dialog_style();
         let close = self.act(Cmd::Close, cx);
         let dialog = match &s {
             Surface::Settings => self.settings_dialog(phase, w, cx),
@@ -363,7 +363,7 @@ impl Browser {
                             .error(self.name_error.clone())
                             .touch(self.touch)
                             .focus_ring(&self.ring)
-                            .build(&skaera::widgets::Style::current(), w, cx),
+                            .build(&dialog_style(), w, cx),
                     );
                 }
             }
@@ -535,7 +535,7 @@ impl Browser {
         let inset = w.client_inset().map(f32::from).unwrap_or(0.);
         let width = f32::from(w.viewport_size().width) - 2. * inset;
         let height = f32::from(w.viewport_size().height) - 2. * inset;
-        let style = cx.global::<skaera::widgets::Style>().clone();
+        let style = dialog_style();
         let mut dialog = Dialog::new("dialog-surface")
             .title(title)
             .close_button(true)
@@ -578,7 +578,7 @@ impl Browser {
 
     /// A file's Open with and Open, along a dialog's foot.
     fn file_actions(&self, open_with: Option<Cmd>, open: Cmd, cx: &mut Context<Self>) -> Div {
-        let style = cx.global::<skaera::widgets::Style>().clone();
+        let style = dialog_style();
         let mut button = |id: &'static str, label: &'static str, role: ButtonRole, cmd: Cmd| {
             let act = self.act(cmd, cx);
             let element = Button::new(id)
@@ -665,15 +665,7 @@ impl Browser {
                 if let Some(size) = size {
                     rows.insert(rows.len().min(2), size);
                 }
-                body.child(property_rows(rows.into_iter().map(|(name, value)| {
-                    let value = match (name, details.1) {
-                        // The drive's room: its size, and a bar filled to
-                        // how much is used.
-                        ("Space", Some(space)) => space_value(space).into_any_element(),
-                        _ => row_value(value, name),
-                    };
-                    (name, value)
-                })))
+                body.child(property_rows(rows, details.1))
             }
         }
     }
@@ -714,29 +706,33 @@ impl Browser {
             if let Some(size) = &self.folder_size {
                 rows.insert(1, ("Size", size.describe()));
             }
-            body = body.child(property_rows(
-                rows.into_iter()
-                    .map(|(name, value)| (name, row_value(value, name))),
-            ));
+            body = body.child(property_rows(rows, None));
         }
         body
     }
 }
 
 /// Properties' facts as rows of a group (Skaera's `PreferencesGroup` of
-/// `ActionRow`s): each its name, and its value at its end.
-fn property_rows<'a>(rows: impl Iterator<Item = (&'a str, AnyElement)>) -> Div {
-    let style = skaera::widgets::Style::current();
+/// `ActionRow`s): each its name, and its value at its end. A path, which can
+/// be any length, goes on the line under its name and wraps there. A drive's
+/// Space is a bar filled to how much of `space` is used.
+fn property_rows(rows: Vec<(&str, String)>, space: Option<crate::properties::Space>) -> Div {
+    let style = dialog_style();
     skaera::widgets::PreferencesGroup::new()
         .rows(
-            rows.map(|(name, value)| {
-                skaera::widgets::ActionRow::new(name.to_string())
-                    .id(format!("property-row-{name}"))
-                    .suffix(value)
+            rows.into_iter()
+                .map(|(name, value)| {
+                    let row = skaera::widgets::ActionRow::new(name.to_string())
+                        .id(format!("property-row-{name}"));
+                    match (name, space) {
+                        ("Location" | "Link target", _) => row.subtitle(value),
+                        ("Space", Some(space)) => row.suffix(space_value(space)),
+                        _ => row.suffix(row_value(value, name)),
+                    }
                     .build(&style)
                     .into_any_element()
-            })
-            .collect::<Vec<_>>(),
+                })
+                .collect::<Vec<_>>(),
         )
         .build(&style)
 }
@@ -771,7 +767,5 @@ fn space_value(space: crate::properties::Space) -> Div {
         .gap(px(SPACE_XS))
         .text_size(skaera::widgets::text::BODY.px())
         .child(space.describe())
-        .child(
-            skaera::widgets::ProgressBar::new(fraction).build(&skaera::widgets::Style::current()),
-        )
+        .child(skaera::widgets::ProgressBar::new(fraction).build(&dialog_style()))
 }
