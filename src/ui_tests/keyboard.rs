@@ -191,7 +191,7 @@ fn tab_goes_round_the_sections(cx: &mut TestAppContext) {
     }
     assert_eq!(
         seen[..4],
-        ["Main Menu", "Home", "Back", "Files"].map(str::to_owned),
+        ["Menu", "Home", "Back", "Files"].map(str::to_owned),
         "{seen:?}"
     );
     assert_eq!(seen[..4], seen[4..]);

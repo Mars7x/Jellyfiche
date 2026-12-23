@@ -564,3 +564,93 @@ fn a_quick_click_opens_a_file_at_once_while_its_tap_plays(cx: &mut TestAppContex
         }));
     });
 }
+
+/// Resting on a file says its whole name and size at the page's foot; on a
+/// folder, how much is in it; on nothing, nothing.
+#[skaera::test]
+fn whats_under_the_pointer_is_said_with_its_size(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("beach.jpg.bin"), vec![0; 131_700]).unwrap();
+    fs::create_dir(root.path().join("album")).unwrap();
+    for name in ["one", "two"] {
+        fs::write(root.path().join("album").join(name), []).unwrap();
+    }
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    until(w, |w| w.debug_bounds("entry-album").is_some());
+    let rest = |w: &mut VisualTestContext, at| {
+        w.simulate_mouse_move(at, None, skaera::Modifiers::default());
+        w.run_until_parked();
+        w.executor()
+            .advance_clock(skaera::widgets::feedback::tooltip::DELAY * 2);
+        w.run_until_parked();
+    };
+    assert!(w.debug_bounds("hover-status").is_none());
+    let file = w.debug_bounds("entry-beach.jpg.bin").unwrap().center();
+    rest(w, file);
+    let pill = w.debug_bounds("hover-status").expect("the pill");
+    let page = w.debug_bounds("page-view").unwrap();
+    assert!(page.contains(&pill.center()) && pill.center().x > page.center().x);
+    let says = |w: &mut VisualTestContext| {
+        w.update(|_, c| {
+            browser.update(c, |s, _| {
+                let entry = s.pointed_entry()?;
+                Some((entry.name.clone(), s.cell_texts(&entry).0))
+            })
+        })
+    };
+    assert_eq!(says(w), Some(("beach.jpg.bin".into(), "131.7 kB".into())));
+    let folder = w.debug_bounds("entry-album").unwrap().center();
+    rest(w, folder);
+    until(w, |w| says(w) == Some(("album".into(), "2 items".into())));
+    // Onto nothing.
+    rest(w, pill.center());
+    until(w, |w| w.debug_bounds("hover-status").is_none());
+    // The keyboard's file is said too, wherever the pointer is.
+    w.simulate_keystrokes("end");
+    until(w, |w| {
+        says(w) == Some(("beach.jpg.bin".into(), "131.7 kB".into()))
+    });
+    // Not while the keyboard is on a button.
+    w.simulate_keystrokes("tab");
+    until(w, |w| w.debug_bounds("hover-status").is_none());
+    w.update(|w, c| w.focus(&browser.read(c).focus.clone()));
+    // And the pointer's again as it moves, then the keyboard's.
+    rest(w, folder);
+    until(w, |w| says(w) == Some(("album".into(), "2 items".into())));
+    w.simulate_keystrokes("home");
+    w.simulate_keystrokes("end");
+    until(w, |w| {
+        says(w) == Some(("beach.jpg.bin".into(), "131.7 kB".into()))
+    });
+}
+/// Files scrolling under a still pointer: it's always the one there now
+/// that's lit and spoken of, never one that has gone.
+#[skaera::test]
+fn whats_under_a_still_pointer_follows_the_scroll(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    for i in 0..200 {
+        fs::write(root.path().join(format!("f-{i:03}")), []).unwrap();
+    }
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    until(w, |w| w.debug_bounds("entry-f-000").is_some());
+    let at = w.debug_bounds("entry-f-000").unwrap().center();
+    w.simulate_mouse_move(at, None, skaera::Modifiers::default());
+    w.run_until_parked();
+    let hovered = |w: &mut VisualTestContext| w.update(|_, c| browser.read(c).hovered.clone());
+    assert_eq!(hovered(w), Some("f-000".into()));
+    for to in [-300., -1500., -1540., 0.] {
+        w.update(|_, c| {
+            browser.update(c, |s, c| {
+                let scroll = s.here().scroll.0.borrow().base_handle.clone();
+                scroll.set_offset(skaera::point(skaera::px(0.), skaera::px(to)));
+                c.notify();
+            })
+        });
+        w.run_until_parked();
+        let there = (0..200).map(|i| format!("f-{i:03}")).find(|name| {
+            let selector: &'static str = format!("entry-{name}").leak();
+            w.debug_bounds(selector).is_some_and(|b| b.contains(&at))
+        });
+        assert_eq!(hovered(w), there.map(Into::into), "scrolled to {to}");
+    }
+}

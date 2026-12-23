@@ -58,7 +58,7 @@ impl SettingsPage {
     pub(crate) fn title(self) -> &'static str {
         match self {
             Self::Display => "Display",
-            Self::Behavior => "Behavior",
+            Self::Behavior => "Behaviour",
             Self::Sorting => "Sorting",
             Self::Sidebar => "Sidebar",
             Self::Privacy => "Privacy",
@@ -255,6 +255,8 @@ impl Browser {
         let behavior = PreferencesGroup::new().row(
             skaera::widgets::ActionRow::new("Open items with")
                 .id("open-items-row")
+                // No room for the choice beside its title there.
+                .stacked(self.phone)
                 .suffix(self.click_choice(w, cx))
                 .build(&dialog_style()),
         );
@@ -479,15 +481,17 @@ impl Browser {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        self.segmented(id, usize::from(second), choices, w, cx)
+        self.segmented(id, usize::from(second), choices, self.phone, w, cx)
     }
     /// A row of `N` choices called `id`, the chosen one filled where it is
-    /// (the shared `skaera::widgets::ToggleGroup`).
+    /// (the shared `skaera::widgets::ToggleGroup`), sharing the page's
+    /// width where they `fill` it.
     pub(super) fn segmented<const N: usize>(
         &self,
         id: &'static str,
         chosen: usize,
         choices: [(&'static str, &'static str, Cmd); N],
+        fill: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -521,15 +525,21 @@ impl Browser {
             })
             .build_with(&style, |i, el| {
                 let id = choices[i].0;
-                let el = el
-                    .debug_selector(move || id.into())
-                    .flex_none()
-                    .w(px(segment));
+                let el = el.debug_selector(move || id.into()).map(|el| match fill {
+                    true => el.flex_1().min_w_0(),
+                    false => el.flex_none().w(px(segment)),
+                });
                 // Concentric with the toggle group's track, inside its 3
                 // points.
                 ring.control(el, id.into(), RADIUS_BUTTON - 3., cx)
             })
-            .flex_none()
+            .map(|group| {
+                if fill {
+                    group.w_full()
+                } else {
+                    group.flex_none()
+                }
+            })
             .into_any_element()
     }
     /// How wide a row's control may be: the page's width inside its margins.

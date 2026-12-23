@@ -178,7 +178,7 @@ nothing.
 ## Browsing
 
 Click a folder to open it, or a file to open it in its default app. To open
-with a double click instead, choose **Settings → Behavior → Open items with →
+with a double click instead, choose **Settings → Behaviour → Open items with →
 Double click**. A single click then selects.
 
 - **Grid or list.** Choose from the main menu. The list has Name, Size,
@@ -538,7 +538,7 @@ again on the page you last used.
 | Page | Settings |
 | --- | --- |
 | Display | Thumbnails; File extensions (hidden by default); Hidden files (also Ctrl+H) |
-| Behavior | Open items with a single click (the default) or a double click |
+| Behaviour | Open items with a single click (the default) or a double click |
 | Sorting | Default sort order; Custom folder orders, with Reset |
 | Sidebar | A switch for each standard folder found. Desktop, Public and Templates start off. Turning one off only hides it |
 | Privacy | File history (GNOME's setting); places hidden from Recent |

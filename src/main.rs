@@ -31,6 +31,7 @@ use std::{
     collections::HashMap,
     ffi::OsString,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::Arc,
 };
 thread_local! {
@@ -744,6 +745,16 @@ struct Browser {
     returning_drag: Option<DragReturn>,
     frame_bounds: std::rc::Rc<std::cell::RefCell<HashMap<OsString, Bounds<Pixels>>>>,
     hovered: Option<OsString>,
+    /// Whether an item drawn this frame is under the pointer
+    /// (`pointer_over`): none, and `hovered` is let go.
+    pointer_on_item: Rc<std::cell::Cell<bool>>,
+    /// The keyboard's item the pointer has moved over another since: the
+    /// pill speaks for whichever moved last.
+    pointed_past: Option<OsString>,
+    /// Whether the files have the focus, as last drawn: not a button.
+    files_focused: bool,
+    /// What `hovered` names, once it's been looked up (`pointed_entry`).
+    pointed: Option<Entry>,
     /// A drag of Aera's own files is over the places list, where a drop pins.
     drop_on_places: bool,
     /// The rename of several items being set up.
@@ -1297,6 +1308,10 @@ impl Browser {
             returning_drag: None,
             frame_bounds: Default::default(),
             hovered: None,
+            pointer_on_item: Rc::default(),
+            pointed_past: None,
+            files_focused: false,
+            pointed: None,
             drop_on_places: false,
             batch: None,
             shares: Vec::new(),
@@ -1705,6 +1720,7 @@ impl Browser {
         self.reflow = None;
         self.skip_remove_once = false;
         self.hovered = None;
+        self.pointed = None;
         self.reconciling = false;
         self.clear_previews(cx);
         self.invalidate_on_done = false;
@@ -2028,6 +2044,8 @@ impl Browser {
                     Vec::new()
                 };
                 self.entries = v;
+                // Its size may have changed, or it may have gone.
+                self.pointed = None;
                 for e in &changed {
                     self.refresh_folder_now(e);
                 }
@@ -2098,6 +2116,7 @@ impl Browser {
                 self.loading_feedback = None;
                 if self.reconciling {
                     self.entries.clear();
+                    self.pointed = None;
                     self.search_match_cache.clear();
                     self.order.clear();
                 }

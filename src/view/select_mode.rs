@@ -336,7 +336,7 @@ impl Browser {
             .touch(self.touch)
             .map(|button| match text {
                 Some(text) => button.label(text),
-                None => button.label(label).tooltip(label),
+                None => button.label(label),
             })
             .when_some(cmd, |button, cmd| {
                 button.on_click(cx.listener(move |s, _: &ClickEvent, w, cx| {

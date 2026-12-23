@@ -19,6 +19,7 @@ mod list;
 mod menus;
 mod network;
 mod overlay;
+mod pointed;
 mod pointer;
 mod recent;
 mod root;
@@ -51,7 +52,7 @@ use super::*;
 use design::*;
 use skaera::widgets::{
     EdgeShadow, NavigationPage, NavigationSplitView, PasswordEntry, RadioRow, SearchBar,
-    SearchEntry, StatusPage, ToolbarView, Tooltip,
+    SearchEntry, StatusPage, ToolbarView,
 };
 
 /// Skaera's toolbar view in Aera's look: its shadows Aera's header edge
@@ -852,7 +853,12 @@ impl Render for Browser {
             self.directory_pages(content, corner)
         };
         main = main.children(self.empty_trash_row(cx));
-        let view = self.page_view(main, pages, results, w);
+        let status = self.hover_status(w, cx);
+        let left = self.pointer_left(cx);
+        let view = self
+            .page_view(main, pages, results, w)
+            .child(left)
+            .child(status);
         // At phone width, the page view is a page of the stack, which
         // comes and goes as a whole under the header.
         let (mut main, shell) = match &phone_outer {

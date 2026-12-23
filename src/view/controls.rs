@@ -250,6 +250,13 @@ impl Browser {
         let role = (id == "empty-trash-action").then_some(ButtonRole::Neutral);
         let selected =
             matches!(cmd, Cmd::ToggleSearch) && matches!(self.surface, Some(Surface::Search));
+        // A menu button is lit, and says so, while its menu is open, its
+        // tooltip kept from under it.
+        let menu_open = match cmd {
+            Cmd::SortMenu => Some(matches!(self.surface, Some(Surface::Sort))),
+            Cmd::Menu => Some(matches!(self.surface, Some(Surface::Menu))),
+            _ => None,
+        };
         let keyboard_cmd = cmd.clone();
         let keep_open = matches!(cmd, Cmd::ToggleSearch | Cmd::Apply);
         let is_overlay = self.surface.is_some() && !keep_open;
@@ -272,12 +279,17 @@ impl Browser {
                 })
                 .icon(name)
                 .chosen(selected)
+                .when_some(menu_open, |button, open| {
+                    button.popup(skaera::HasPopup::Menu, open)
+                })
                 .touch(self.touch)
                 .map(|button| match label {
                     Some(label) => button.label(label),
                     // An icon alone says what it does, and its keys, on hover
                     // and focus.
-                    None => button.tooltip(icon_tooltip(id)),
+                    None => button
+                        .label(icon_label(id))
+                        .when_some(icon_keys(id), Button::shortcut),
                 })
                 .build(style),
         }
@@ -291,13 +303,6 @@ impl Browser {
                 skaera::Toggled::True
             } else {
                 skaera::Toggled::False
-            })
-        })
-        // A menu button says whether its menu is open.
-        .when(menu_button, |el| {
-            el.aria_expanded(match cmd {
-                Cmd::SortMenu => matches!(self.surface, Some(Surface::Sort)),
-                _ => matches!(self.surface, Some(Surface::Menu)),
             })
         })
         .aria_label(text.clone().unwrap_or_else(|| icon_label(id).to_owned()))
@@ -378,20 +383,18 @@ fn icon_label(id: &'static str) -> &'static str {
         "back" => "Back",
         "forward" => "Forward",
         "sort" => "Sort",
-        "actions" => "Main Menu",
+        "actions" => "Menu",
         "search" => "Search",
         other => other,
     }
 }
 
-/// The tooltip of a header button showing an icon alone, with the keys that
-/// do the same.
-fn icon_tooltip(id: &'static str) -> Tooltip {
-    let tooltip = Tooltip::new(icon_label(id));
+/// The keys that do what a header button showing an icon alone does.
+fn icon_keys(id: &'static str) -> Option<&'static str> {
     match id {
-        "back" => tooltip.shortcut("alt-left"),
-        "forward" => tooltip.shortcut("alt-right"),
-        "search" => tooltip.shortcut("ctrl-f"),
-        _ => tooltip,
+        "back" => Some("alt-left"),
+        "forward" => Some("alt-right"),
+        "search" => Some("ctrl-f"),
+        _ => None,
     }
 }

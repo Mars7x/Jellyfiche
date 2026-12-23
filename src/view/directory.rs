@@ -1,6 +1,6 @@
 //! Search row, directory grid/list, feedback, page transitions and drag return.
 use super::*;
-use skaera::widgets::collections::dnd;
+use skaera::widgets::collections::{REVEAL_ROOM, dnd};
 
 /// How long a cancelled drag takes to glide back to its tile.
 pub(super) const DRAG_RETURN_SECONDS: f32 = aera_core::drag_motion::RETURN_SECONDS;
@@ -409,8 +409,9 @@ impl Browser {
             });
         };
         let label = if results { "Search Results" } else { "Files" };
-        // Room under the last item for selection mode's bar.
-        let room = self.selection_bar_room();
+        // Room under the last item for selection mode's bar, or for the
+        // focus ring.
+        let room = self.selection_bar_room().max(REVEAL_ROOM);
         let style = skaera::widgets::Style::current();
         // The keyboard's item, for screen readers (and the view's keys).
         let cursor = if results {

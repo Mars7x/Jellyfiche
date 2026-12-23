@@ -826,12 +826,15 @@ fn about_pages_slide_under_a_stationary_close_button(cx: &mut TestAppContext) {
         );
         assert!(forward.left() > home.left() && forward.left() < bounds.right());
         assert!(w.debug_bounds("about-main").unwrap().left() < home.left());
-        assert_eq!(close, w.debug_bounds("about-close").unwrap());
+        // The page's own close button comes with it.
+        assert!(w.debug_bounds("about-close").unwrap().left() > close.left());
         dispatch(w, Cmd::AboutPage(None));
         assert_eq!(forward, w.debug_bounds("about-page-Credits").unwrap());
-        tick(w, &mut clock, 65);
+        // It turns round, rather than jumping back.
+        tick(w, &mut clock, 130);
         assert!(w.debug_bounds("about-page-Credits").unwrap().left() > forward.left());
-        tick(w, &mut clock, 300);
+        tick(w, &mut clock, 600);
+        assert_eq!(close, w.debug_bounds("about-close").unwrap());
         assert_eq!(Some(home), w.debug_bounds("about-main"));
         assert!(w.debug_bounds("about-page-Credits").is_none());
         dispatch(w, Cmd::Close);

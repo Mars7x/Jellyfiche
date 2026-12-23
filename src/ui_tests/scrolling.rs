@@ -429,3 +429,48 @@ fn list_scrollbar_track_matches_the_rows(cx: &mut TestAppContext) {
         "{track:?} {rows:?}"
     );
 }
+
+/// However far down the keyboard goes, the focused file has room for its
+/// ring above the window's foot, and coming back up, below the header.
+#[skaera::test]
+fn the_focus_ring_has_room_as_the_keyboard_scrolls(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    for i in 0..60 {
+        fs::write(root.path().join(format!("f-{i:02}")), []).unwrap();
+    }
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    until(w, |w| w.debug_bounds("entry-f-00").is_some());
+    for list in [false, true] {
+        w.update(|_, c| {
+            c.set_animations_enabled(false);
+            browser.update(c, |s, c| {
+                s.animations = false;
+                s.here_mut().list = list;
+                c.notify();
+            })
+        });
+        w.run_until_parked();
+        w.simulate_keystrokes("home");
+        let mut keys = vec!["down"; 70];
+        keys.push("end");
+        keys.extend(["up"; 70]);
+        for key in keys {
+            w.simulate_keystrokes(key);
+            w.run_until_parked();
+            let (name, view) = w.update(|_, c| {
+                let s = browser.read(c);
+                let scroll = s.here().scroll.0.borrow().base_handle.clone();
+                let name = s.here().focus.clone().expect("a file is focused");
+                (name.into_string().unwrap(), scroll.bounds())
+            });
+            let selector: &'static str = format!("entry-{name}").leak();
+            let file = w.debug_bounds(selector).expect("in view");
+            assert!(
+                file.bottom() + skaera::px(3.) <= view.bottom(),
+                "{name}, list {list}, {key}: {file:?} in {view:?}"
+            );
+            let first = f32::from(file.top() - view.top());
+            assert!(first >= 0., "{name}, list {list}, {key}: {first}");
+        }
+    }
+}

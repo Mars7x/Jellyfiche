@@ -72,7 +72,7 @@ impl Browser {
 
     /// What the size and modified cells say of `e`, from what's been read of
     /// it already.
-    pub(super) fn cell_texts(&self, e: &Entry) -> (String, String) {
+    pub(crate) fn cell_texts(&self, e: &Entry) -> (String, String) {
         let key = (e.name.clone(), e.inode, e.version);
         let (size, mtime) = self.row_meta.get(&key).copied().unwrap_or_default();
         let size = if e.directory && !e.link {

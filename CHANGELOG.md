@@ -1,3 +1,20 @@
+# What's under the pointer
+
+- Resting the pointer on a file says its whole name and its size in a pill at the page's foot, and on a folder how many items are in it. It moves to the other side when the pointer comes down to it. With the keyboard it says the focused file. It's frosted, as the messages at the window's foot are.
+- The menu button's and Sort's tooltips stay away while their menus are open.
+- The focus ring is always whole: going down a folder with the keyboard leaves room for it above the window's foot, where it ran past the window or was cut off by the screen.
+- The menu button's tooltip is "Menu", as in Skaera's other apps.
+
+- A tooltip waits its half second again when the pointer comes back to the button it was just on, rather than showing at once.
+
+- In a narrow window's Settings, "Open items with" has its choices on a line of their own. They squeezed its words down to a letter a line.
+
+- Folders sliding by, with a swipe or in a narrow window, slide as pages do in About and in Skaera's other apps: on a spring, with a soft shadow at their edge.
+
+# About, tidied
+
+- About Aera has a larger icon and no longer writes "About Aera" over it. A page slides in whole, its title with it, and two fingers (or one on a touchscreen) take it back, following them. System details has Report a problem beside Copy.
+
 # Icons from Skaera's shared set
 
 - Aera's icons are Skaera Icons, the set its other apps use: the same familiar shapes, 1.5 points thick, drawn to stay sharp. Only the systems' logos are still Aera's own.

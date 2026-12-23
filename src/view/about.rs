@@ -44,8 +44,8 @@ impl Browser {
         skaera::widgets::about::system_details(format!("Aera {}", env!("CARGO_PKG_VERSION")), w, cx)
     }
 
-    /// About Aera, over the dimmed window. Only the pages move: the
-    /// heading, the close button and the card keep their places.
+    /// About Aera, over the dimmed window. The pages move
+    /// whole, titles and close buttons and all.
     pub(super) fn about_dialog(
         &mut self,
         title: &'static str,
@@ -70,6 +70,7 @@ impl Browser {
             .version(env!("CARGO_PKG_VERSION"))
             .tagline("A file browser for Linux")
             .developer("Mars7x (Andrew Slaiman)")
+            .report_problems_at("https://github.com/Mars7x/Aera/issues")
             .legal("Aera is free software under the MIT or Apache 2.0 licence, at your choice.")
             .release_notes(recent_changes(include_str!("../../CHANGELOG.md"), 8, 1))
             .system_details(self.about_details.clone())

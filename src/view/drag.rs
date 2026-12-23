@@ -785,17 +785,7 @@ impl Browser {
                     );
                 },
             ))
-            .on_hover(cx.listener(move |s, inside: &bool, _, cx| {
-                if cx.has_active_drag() {
-                    return;
-                }
-                if *inside {
-                    s.hovered = Some(hover_name.clone());
-                } else if s.hovered.as_ref() == Some(&hover_name) {
-                    s.hovered = None;
-                }
-                cx.notify();
-            }))
+            .child(self.pointer_over(hover_name, cx))
     }
 
     /// What a drag from `entry` carries, by full path: every chosen item

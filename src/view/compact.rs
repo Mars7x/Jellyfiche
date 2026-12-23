@@ -6,9 +6,6 @@ use super::*;
 use skaera::widgets::navigation::{PageTransition, back_button, page_title};
 use skaera::widgets::{NavigationPage, NavigationView, ViewSwitcherBar, ViewSwitcherItem};
 
-/// How long a page takes to come in.
-const PAGE_SLIDE_SECONDS: f32 = crate::motion::PAGE_SECONDS;
-
 /// The page a slide leaves: drawn from what it showed, as it was.
 pub(crate) enum OldPage {
     /// Browse's list of places.
@@ -133,13 +130,13 @@ impl Browser {
     /// How far the page coming in has come, eased, or None once it's in.
     pub(super) fn page_progress(&mut self, w: &mut Window) -> Option<f32> {
         let slide = self.page_slide.as_ref().filter(|_| self.phone)?;
-        let t = crate::motion::elapsed(slide.start).as_secs_f32() / PAGE_SLIDE_SECONDS;
-        if t >= 1. {
+        let (progress, moving) = skaera::widgets::motion::page_progress(slide.start);
+        if !moving {
             self.page_slide = None;
             return None;
         }
         w.request_animation_frame();
-        Some(crate::motion::ease(t))
+        Some(progress)
     }
 
     /// The pages under the header, on the shared navigation view: the one

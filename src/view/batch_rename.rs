@@ -86,6 +86,7 @@ impl Browser {
                     ("batch-replace", "Replace", Cmd::BatchMode(false)),
                     ("batch-pattern", "Pattern", Cmd::BatchMode(true)),
                 ],
+                false,
                 w,
                 cx,
             ));
@@ -117,6 +118,7 @@ impl Browser {
                                 Cmd::BatchOrder(Order::Modified),
                             ),
                         ],
+                        false,
                         w,
                         cx,
                     ),

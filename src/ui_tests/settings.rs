@@ -280,6 +280,16 @@ fn settings_rows_align_and_menu_separators_reserve_space(cx: &mut TestAppContext
                 single.right() <= double.left() && double.right() <= skaera::px(width - 12.),
                 "{width} {single:?} {double:?} {row:?}"
             );
+            // At phone width they're under their words, sharing the row.
+            let row = w.debug_bounds("open-items-row").unwrap();
+            if width < 400. {
+                assert!(
+                    single.top() > row.center().y - skaera::px(8.),
+                    "{single:?} {row:?}"
+                );
+                assert!(double.right() > row.right() - skaera::px(8.));
+                assert!(row.size.height < skaera::px(100.), "{row:?}");
+            }
             page(w, crate::view::SettingsPage::Sorting);
             let order = w.debug_bounds("default-order").unwrap();
             assert_eq!(order.left(), a.left());

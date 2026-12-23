@@ -1,11 +1,11 @@
 /// The three durations everything moves by. A change of state (selection,
 /// a press, the focus ring; hover is instant) takes `HIGHLIGHT_SECONDS`; something moving
 /// or appearing (an edge, a glide, a dialog's scrim, a drag's return)
-/// `MOVE_SECONDS`; a page coming in at phone width `PAGE_SECONDS`.
+/// `MOVE_SECONDS`. Pages
+/// slide on the shared widgets' spring (`motion::page_progress`).
 /// They are the shared widgets' (`skaera::widgets::motion`), by Aera's names.
 pub const HIGHLIGHT_SECONDS: f32 = skaera::widgets::motion::QUICK;
 pub const MOVE_SECONDS: f32 = skaera::widgets::motion::MOVE;
-pub const PAGE_SECONDS: f32 = skaera::widgets::motion::PAGE;
 pub fn reveal(elapsed: std::time::Duration) -> (f32, bool) {
     let t = elapsed.as_secs_f32() / HIGHLIGHT_SECONDS;
     (ease(t), t < 1.)
