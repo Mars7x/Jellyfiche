@@ -663,10 +663,7 @@ impl Browser {
         // Asked of the files once, as the drag comes in.
         self.drag_pins = inside
             && !self.viewing_trash()
-            && self
-                .dragged_paths(cx)
-                .iter()
-                .any(|path| path.is_dir() && !self.is_place(path));
+            && self.dragged_paths(cx).iter().any(|path| self.can_pin(path));
         cx.notify();
     }
 

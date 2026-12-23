@@ -9,41 +9,51 @@ impl Browser {
     /// What a folder with nothing to show says instead: that it's empty,
     /// that nothing matches what's typed, that all it holds is hidden, or
     /// that it couldn't be listed and why.
-    fn empty_page(&self) -> StatusPage {
-        let page = |title: &str, icon: &str, description: &str| {
-            StatusPage::new("empty-message", title.to_owned())
-                .icon(icon.to_owned())
-                .description(description.to_owned())
-        };
-        if let Some(why) = self.status.strip_prefix("Listing incomplete — ") {
-            page("Can't Show This Folder", "circle-alert", why)
-        } else if self.status.is_empty() && !self.here().query.is_empty() {
-            page(
-                "No Matches",
-                "search",
-                "Nothing here has what you typed in its name.",
-            )
-        } else if self.status.is_empty() && !self.entries.is_empty() {
-            page(
-                "Only Hidden Items",
-                "eye-off",
-                "Show hidden files with Ctrl+H.",
-            )
-        } else if self.viewing_trash() {
-            page(
-                "Trash Is Empty",
-                "trash-2",
-                "Items you move to the Trash appear here.",
-            )
-        } else if self.status == "This folder is empty" {
-            page(
-                "Folder Is Empty",
-                "folder",
-                "Drop files here, or paste with Ctrl+V.",
-            )
-        } else {
-            page(&self.status, "folder", "")
+    pub(super) fn nothing_shown(&self) -> Nothing {
+        let (title, icon, description) =
+            if let Some(why) = self.status.strip_prefix("Listing incomplete — ") {
+                ("Can't Show This Folder", "circle-alert", why)
+            } else if self.status.is_empty() && !self.here().query.is_empty() {
+                (
+                    "No Matches",
+                    "search",
+                    "Nothing here has what you typed in its name.",
+                )
+            } else if self.status.is_empty() && !self.entries.is_empty() {
+                (
+                    "Only Hidden Items",
+                    "eye-off",
+                    "Show hidden files with Ctrl+H.",
+                )
+            } else if self.viewing_trash() {
+                (
+                    "Trash Is Empty",
+                    "trash-2",
+                    "Items you move to the Trash appear here.",
+                )
+            } else if self.status == "This folder is empty" {
+                (
+                    "Folder Is Empty",
+                    "folder",
+                    "Drop files here, or paste with Ctrl+V.",
+                )
+            } else {
+                (self.status.as_str(), "folder", "")
+            };
+        Nothing {
+            title: title.to_owned(),
+            icon,
+            description: description.to_owned(),
         }
+    }
+
+    /// `nothing` as a page of its own, called `id`.
+    pub(super) fn nothing_page(&self, id: &'static str, nothing: Nothing) -> Stateful<Div> {
+        StatusPage::new(id, nothing.title)
+            .icon(nothing.icon)
+            .description(nothing.description)
+            .narrow(self.phone)
+            .build(&skaera::widgets::Style::current())
     }
 
     pub(super) fn search_row(
@@ -268,9 +278,7 @@ impl Browser {
                 content = content.child(
                     empty
                         .child(
-                            self.empty_page()
-                                .narrow(self.phone)
-                                .build(&skaera::widgets::Style::current())
+                            self.nothing_page("empty-message", self.nothing_shown())
                                 .relative()
                                 .top(px(rise))
                                 .opacity(fade),

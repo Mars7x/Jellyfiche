@@ -226,8 +226,8 @@ enum Cmd {
     SplitView,
     /// Keeps a folder out of Recent (true), or lets it back in.
     HideFromRecent(PathBuf, bool),
-    /// Asks for a folder to keep out of Recent.
-    ChooseHiddenFromRecent,
+    /// Asks for folders to add to one of Settings's lists.
+    AddFolders(view::FolderKind),
     /// Shows the files opened recently.
     ShowRecent,
     /// Turns GNOME's file history on or off.
@@ -530,6 +530,15 @@ struct DepartingDirectory {
     /// How far down it was scrolled.
     depth: f32,
     selected: std::collections::HashSet<OsString>,
+    /// What it says with no items to show; None if it was still being listed.
+    nothing: Option<Nothing>,
+}
+/// What a folder with nothing to show says instead.
+#[derive(Clone)]
+struct Nothing {
+    title: String,
+    icon: &'static str,
+    description: String,
 }
 struct Resident {
     preview: Preview,
@@ -1008,8 +1017,9 @@ struct Browser {
     list_over: bool,
     /// The page of Settings chosen last, shown when it opens again.
     settings_page: view::SettingsPage,
-    /// The folders kept out of Recent as Settings shows them, coming and going.
-    hidden_list: std::cell::RefCell<Option<view::HiddenList>>,
+    /// The list of folders Settings shows, if its page has one, as they come
+    /// and go.
+    folder_list: std::cell::RefCell<Option<(view::FolderKind, view::FolderList)>>,
     /// Counts the dialogs opened, so each is drawn under an id of its own
     /// (`view::overlay`).
     dialog_serial: usize,
@@ -1492,7 +1502,7 @@ impl Browser {
             arriving: None,
             list_over: false,
             settings_page: Default::default(),
-            hidden_list: Default::default(),
+            folder_list: Default::default(),
             dialog_serial: 0,
             conflict_files: None,
             about: cx.new(|_| skaera::widgets::about::AboutState::new()),
@@ -2904,9 +2914,12 @@ impl Browser {
         .detach();
     }
     fn viewing_trash(&self) -> bool {
+        self.in_trash(&self.here().path)
+    }
+    fn in_trash(&self, path: &Path) -> bool {
         self.trash_view
             .as_ref()
-            .is_some_and(|root| self.here().path.starts_with(root))
+            .is_some_and(|root| path.starts_with(root))
     }
     /// Remove confirmed Trash payloads immediately; metadata scans must not gate feedback.
     fn animate_confirmed_trash(&mut self, completed: &[(PathBuf, u64)], cx: &mut Context<Self>) {
@@ -3047,6 +3060,15 @@ impl Browser {
         path == self.home
             || path == Path::new("/")
             || self.found_places.iter().any(|p| p.path == path)
+    }
+    /// The standard folder at `path`, if Settings hides it from the sidebar.
+    fn hidden_place(&self, path: &Path) -> Option<usize> {
+        let place = self.found_places.iter().find(|p| p.path == path)?;
+        place.standard.filter(|i| self.preferences.place_hidden(*i))
+    }
+    /// Whether pinning `path` would put it in the sidebar.
+    fn can_pin(&self, path: &Path) -> bool {
+        path.is_dir() && (!self.is_place(path) || self.hidden_place(path).is_some())
     }
     fn is_pinned(&self, path: &Path) -> bool {
         self.places.iter().any(|p| p.bookmark && p.path == path)

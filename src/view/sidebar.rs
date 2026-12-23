@@ -314,32 +314,38 @@ impl Browser {
             _ => None,
         };
         // Split, places mark where the pane in use is.
-        let (here, recent, trash) = match self.pane.as_ref().filter(|_| self.pane_active) {
-            Some(pane) => {
-                let p = pane.read(cx);
-                (p.here().path.clone(), p.here().recent, p.viewing_trash())
-            }
-            None => (
-                self.here().path.clone(),
-                self.here().recent,
-                self.viewing_trash(),
-            ),
+        let shown = match self.pane.as_ref().filter(|_| self.pane_active) {
+            Some(pane) => pane.read(cx),
+            None => self,
         };
         // Browse's list at phone width is where a place is chosen: none is
         // marked as the one you're in.
         let choosing = self.phone && (self.browse_root || self.swipe.uncovered() > 0.);
-        let selected = !choosing
-            && match &cmd {
-                Cmd::Drive(id) => self
-                    .drives
-                    .iter()
-                    .any(|d| &d.id == id && d.mount.as_ref() == Some(&here)),
-                Cmd::Go(p) => p == &here && !recent,
-                Cmd::OpenDevice(uri) => self.device_path(uri).as_ref() == Some(&here) && !recent,
-                Cmd::ShowTrash => trash && !recent,
-                Cmd::ShowRecent => recent,
-                _ => false,
-            };
+        let marks = |here: &Path, recent: bool| {
+            !choosing
+                && match &cmd {
+                    Cmd::Drive(id) => self
+                        .drives
+                        .iter()
+                        .any(|d| &d.id == id && d.mount.as_deref() == Some(here)),
+                    Cmd::Go(p) => p == here && !recent,
+                    Cmd::OpenDevice(uri) => {
+                        self.device_path(uri).as_deref() == Some(here) && !recent
+                    }
+                    Cmd::ShowTrash => shown.in_trash(here) && !recent,
+                    Cmd::ShowRecent => recent,
+                    _ => false,
+                }
+        };
+        let selected = marks(&shown.here().path, shown.here().recent);
+        // Swiping to another place, the mark goes over with the fingers.
+        let swiped = shown.swiping_to().and_then(|(to, part)| {
+            match (selected, marks(&to.path, to.recent)) {
+                (true, false) => Some(1. - part),
+                (false, true) => Some(part),
+                _ => None,
+            }
+        });
         // Named for its focus ring as before, so the ring stays put as the
         // sidebar is drawn again.
         let row_id = match &cmd {
@@ -370,6 +376,7 @@ impl Browser {
         let item = SidebarItem::new(row_id.clone(), label)
             .icon(icon_name)
             .selected(selected)
+            .swiped(swiped)
             .dimmed(unmounted);
         // What a drag over it says goes behind its icon and name.
         let item = if countdown.is_some() || ring > 0. {

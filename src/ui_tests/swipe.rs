@@ -170,6 +170,38 @@ fn a_swipe_goes_back_to_a_folder_as_it_was_and_forward(cx: &mut TestAppContext) 
     }
 }
 
+/// An empty folder says so as it comes and goes, where it says it once open.
+#[skaera::test]
+fn an_empty_folders_message_swipes_with_it(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let (browser, w) = inside_child(cx, root.path(), size(px(1000.), px(500.)), 0.);
+    let child = root.path().join("child");
+    fs::remove_file(child.join("inside")).unwrap();
+    w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::Go(child.clone()), win, c)));
+    until(w, |w| w.debug_bounds("empty-message").is_some());
+    w.update(|_, c| browser.update(c, |s, _| s.page_slide = None));
+    draw(w);
+    let message = w.debug_bounds("empty-message").unwrap();
+    let mut clock = TestClock::freeze();
+    let pages = w.debug_bounds("swiped-page").unwrap();
+    let (at, step) = (pages.center(), f32::from(pages.size.width) / 10.);
+    fingers(w, &mut clock, at, &[(step, 0.); 7]);
+    lift(w, &mut clock, at);
+    assert_eq!(path(w, &browser), root.path());
+    until(w, |w| w.debug_bounds("entry-child").is_some());
+    // Forward to it: there from the first, and it stays put on arriving.
+    fingers(w, &mut clock, at, &[(-step, 0.); 3]);
+    let coming = w.debug_bounds("departing-message").unwrap();
+    assert_eq!(coming.size, message.size);
+    assert!((f32::from(coming.left() - message.left()) - step * 7.).abs() < 1.5);
+    assert!((f32::from(coming.top() - message.top())).abs() < 1.);
+    fingers(w, &mut clock, at, &[(-step, 0.); 4]);
+    lift(w, &mut clock, at);
+    assert_eq!(path(w, &browser), child);
+    until(w, |w| w.debug_bounds("empty-message").is_some());
+    assert_eq!(w.debug_bounds("empty-message").unwrap(), message);
+}
+
 /// Scrolling down a folder, however crookedly, isn't a swipe, and one that
 /// is doesn't scroll it.
 #[skaera::test]
@@ -345,9 +377,14 @@ fn a_swipe_to_recent_shows_its_files_as_it_comes(cx: &mut TestAppContext) {
         let s = browser.read(c);
         assert!(!s.here().recent);
         assert_eq!(s.recent_items.len(), 1);
+        // Its place in the sidebar lights as far as it has come.
+        let (to, part) = s.swiping_to().unwrap();
+        assert!(to.recent && (part - 0.4).abs() < 0.01, "{part}");
     });
+    assert!(w.debug_bounds("recent-swiped").is_some());
     fingers(w, &mut clock, pages.center(), &[(-step, 0.); 4]);
     lift(w, &mut clock, pages.center());
     w.update(|_, c| assert!(browser.read(c).here().recent));
+    assert!(w.debug_bounds("recent-swiped").is_none());
     assert_eq!(w.debug_bounds("recent-page").unwrap(), there);
 }

@@ -14,6 +14,7 @@ use skaera::widgets::{
     ActionRow, Button, ButtonRow, ButtonSize, ComboRow, Footnote, PreferencesDialog,
     PreferencesGroup, SwitchRow,
 };
+use std::collections::BTreeSet;
 
 /// Focus ids for the sidebar folder switches, by `places::STANDARD` index.
 const PLACE_IDS: [&str; STANDARD.len()] = [
@@ -89,25 +90,14 @@ impl SettingsPage {
 }
 
 impl Browser {
-    /// The pages Settings has: Sidebar once there are standard folders to
-    /// show or hide, Privacy once there is file history or a hidden place.
+    /// The pages Settings has.
     pub(crate) fn settings_pages(&self) -> Vec<SettingsPage> {
-        SettingsPage::ALL
-            .into_iter()
-            .filter(|page| match page {
-                SettingsPage::Sidebar => self.found_places.iter().any(|p| p.standard.is_some()),
-                _ => true,
-            })
-            .collect()
+        SettingsPage::ALL.to_vec()
     }
 
-    /// The page shown: the one chosen, or Display once it has gone.
+    /// The page shown: the one chosen last.
     pub(crate) fn settings_page(&self) -> SettingsPage {
-        if self.settings_pages().contains(&self.settings_page) {
-            self.settings_page
-        } else {
-            SettingsPage::Display
-        }
+        self.settings_page
     }
 
     /// Settings' Privacy groups: the file history switch, where GNOME has
@@ -128,9 +118,63 @@ impl Browser {
                 ))
                 .build(&style)
         });
-        let mut list = self.hidden_list.borrow_mut();
-        let list = list.get_or_insert_with(|| HiddenList::new(&self.preferences));
-        if list.follow(&self.preferences, self.animations) {
+        let kept_out = self.folder_group(FolderKind::KeptOut, w, cx);
+        history.into_iter().chain([kept_out]).collect()
+    }
+
+    /// The Sidebar page: the standard folders, by name, and those pinned.
+    fn sidebar_groups(&self, w: &Window, cx: &mut Context<Self>) -> Vec<Div> {
+        // The sidebar's own icons stay in the sidebar.
+        let standard: Vec<_> = self
+            .found_places
+            .iter()
+            .filter_map(|p| p.standard.map(|i| (i, p)))
+            .map(|(i, p)| {
+                self.switch_row(
+                    PLACE_IDS[i],
+                    &p.name,
+                    None,
+                    !self.preferences.place_hidden(i),
+                    Cmd::TogglePlace(i),
+                    cx,
+                )
+            })
+            .collect();
+        let standard = (!standard.is_empty()).then(|| {
+            PreferencesGroup::new()
+                .heading("Standard folders")
+                .rows(standard)
+                .build(&dialog_style())
+        });
+        let pinned = self.folder_group(FolderKind::Pinned, w, cx);
+        standard.into_iter().chain([pinned]).collect()
+    }
+
+    /// The folders in the list `kind` now.
+    fn folders_listed(&self, kind: FolderKind) -> BTreeSet<PathBuf> {
+        match kind {
+            FolderKind::KeptOut => self.preferences.recent_hidden().cloned().collect(),
+            FolderKind::Pinned => self
+                .found_places
+                .iter()
+                .filter(|p| p.bookmark)
+                .map(|p| p.path.clone())
+                .collect(),
+        }
+    }
+
+    /// A list of folders with a button that adds one, and one on each that
+    /// takes it off; they come and go smoothly.
+    fn folder_group(&self, kind: FolderKind, w: &Window, cx: &mut Context<Self>) -> Div {
+        let style = dialog_style();
+        let now = self.folders_listed(kind);
+        let mut list = self.folder_list.borrow_mut();
+        // One list's page is shown at a time: another's starts afresh.
+        let list = match &mut *list {
+            Some((of, list)) if *of == kind => list,
+            list => &mut list.insert((kind, FolderList::new(&now))).1,
+        };
+        if list.follow(&now, self.animations) {
             skaera::widgets::motion::next_frame(w);
         }
         let empty = list.empty.clone();
@@ -138,7 +182,7 @@ impl Browser {
         // The note there's nothing here goes as the first folder comes.
         let mut parts = Vec::new();
         if empty.shown() > 0. {
-            parts.push(empty.draw(self.no_hidden(cx)));
+            parts.push(empty.draw(self.no_folders(kind, cx)));
         }
         // How many are here to stay, and how much shows above the next row:
         // the line between them comes and goes with it.
@@ -150,12 +194,12 @@ impl Browser {
                 .w_full()
                 .border_t_1()
                 .border_color(style.rule.opacity(above))
-                .child(self.hidden_row(staying, path, cx));
+                .child(self.folder_row(kind, staying, path, cx));
             above = above.max(folding.shown());
             parts.push(folding.draw(row));
         }
         let plus = if i > 0 {
-            self.add_hidden(true, cx)
+            self.add_folder(kind, true, cx)
                 .opacity(1. - empty.shown())
                 .into_any_element()
         } else {
@@ -164,18 +208,17 @@ impl Browser {
                 .h(px(ButtonSize::Icon.metrics(self.touch).0))
                 .into_any_element()
         };
-        let kept_out = PreferencesGroup::new()
-            .heading("Kept out of Recent")
+        PreferencesGroup::new()
+            .heading(kind.heading())
             .header_suffix(plus)
             .parted(parts)
-            .build(&style);
-        history.into_iter().chain([kept_out]).collect()
+            .build(&style)
     }
 
     /// What the list says with no folders in it.
-    fn no_hidden(&self, cx: &mut Context<Self>) -> Div {
+    fn no_folders(&self, kind: FolderKind, cx: &mut Context<Self>) -> Div {
         div()
-            .debug_selector(|| "recent-hidden-empty".into())
+            .debug_selector(move || format!("{}-empty", kind.id()))
             .w_full()
             .py(px(SPACE_L))
             .flex()
@@ -187,40 +230,44 @@ impl Browser {
                     .child("No folders"),
             )
             .child(
-                Footnote::new("Add one to keep its files out of Recent")
+                Footnote::new(kind.note())
                     .build(&dialog_style())
                     .text_center(),
             )
             .child(div().h(px(SPACE_M)))
-            .child(self.add_hidden(false, cx))
+            .child(self.add_folder(kind, false, cx))
     }
 
-    /// The button that adds a folder to those kept out of Recent: a plus
+    /// The button that adds a folder to the list: a plus
     /// beside their heading, or named, where there are none.
-    fn add_hidden(&self, small: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let id = if small {
-            "recent-hidden-add"
-        } else {
-            "recent-hidden-add-first"
-        };
-        let button = Button::new(id)
+    fn add_folder(&self, kind: FolderKind, small: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = if small { "add" } else { "add-first" };
+        let id = SharedString::from(format!("{}-{id}", kind.id()));
+        let selector = id.clone();
+        let button = Button::new(id.clone())
             .icon("plus")
             .label("Add folder")
             .touch(self.touch)
             .when(small, |button| button.flat().size(ButtonSize::Icon))
-            .on_click(cx.listener(|s, _: &ClickEvent, w, cx| {
+            .on_click(cx.listener(move |s, _: &ClickEvent, w, cx| {
                 cx.stop_propagation();
-                s.dispatch(Cmd::ChooseHiddenFromRecent, w, cx)
+                s.dispatch(Cmd::AddFolders(kind), w, cx)
             }))
             .build(&dialog_style())
-            .debug_selector(move || id.into());
+            .debug_selector(move || selector.to_string());
         self.ring.control(button, id.into(), RADIUS_BUTTON, cx)
     }
 
-    /// The `i`th folder kept out of Recent: its name, where it is, and a
+    /// The list's `i`th folder: its name, where it is, and a
     /// button that takes it off the list. One on its way off has no number,
     /// and its button does nothing.
-    fn hidden_row(&self, i: Option<usize>, path: PathBuf, cx: &mut Context<Self>) -> AnyElement {
+    fn folder_row(
+        &self,
+        kind: FolderKind,
+        i: Option<usize>,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let style = dialog_style();
         let name = path
             .file_name()
@@ -234,10 +281,10 @@ impl Browser {
                 None => at.display().to_string(),
             }
         });
-        let id = i.map_or_else(
-            || format!("recent-hidden-leaving-{}", path.display()).into(),
-            recent_hidden_id,
-        );
+        let id = SharedString::from(match i {
+            Some(i) => format!("{}-{i}", kind.id()),
+            None => format!("{}-leaving-{}", kind.id(), path.display()),
+        });
         let selector = id.clone();
         let remove = Button::new(id.clone())
             .flat()
@@ -247,7 +294,7 @@ impl Browser {
             .touch(self.touch)
             .on_click(cx.listener(move |s, _: &ClickEvent, w, cx| {
                 cx.stop_propagation();
-                s.dispatch(Cmd::HideFromRecent(path.clone(), false), w, cx)
+                s.dispatch(kind.remove(path.clone()), w, cx)
             }))
             .build(&style)
             .debug_selector(move || selector.to_string());
@@ -280,8 +327,13 @@ impl Browser {
             .into_any_element()
     }
 
-    /// Asks the desktop for folders to keep out of Recent.
-    pub(crate) fn choose_hidden_from_recent(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    /// Asks the desktop for folders to add to the list.
+    pub(crate) fn choose_folders(
+        &mut self,
+        kind: FolderKind,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let chosen = cx.prompt_for_paths(skaera::PathPromptOptions {
             files: false,
             directories: true,
@@ -301,8 +353,8 @@ impl Browser {
                 _ => return,
             };
             let _ = this.update_in(cx, |s, w, cx| {
-                for path in paths {
-                    s.dispatch(Cmd::HideFromRecent(path, true), w, cx);
+                for cmd in kind.add(paths) {
+                    s.dispatch(cmd, w, cx);
                 }
             });
         })
@@ -407,42 +459,23 @@ impl Browser {
                 cx,
             ));
         }
-        // The standard folders, by name: the sidebar's own icons stay in
-        // the sidebar.
-        let sidebar = PreferencesGroup::new().rows(
-            self.found_places
-                .iter()
-                .filter_map(|p| p.standard.map(|i| (i, p)))
-                .map(|(i, p)| {
-                    self.switch_row(
-                        PLACE_IDS[i],
-                        &p.name,
-                        None,
-                        !prefs.place_hidden(i),
-                        Cmd::TogglePlace(i),
-                        cx,
-                    )
-                })
-                .collect::<Vec<_>>(),
-        );
         let sheet = self.phone;
         let page = self.settings_page();
         let groups = match page {
             SettingsPage::Display => vec![display],
             SettingsPage::Behavior => vec![behavior],
             SettingsPage::Sorting => vec![sorting],
-            SettingsPage::Sidebar => vec![sidebar],
-            SettingsPage::Privacy => Vec::new(),
+            SettingsPage::Sidebar | SettingsPage::Privacy => Vec::new(),
         };
         let style = dialog_style();
         let mut groups: Vec<Div> = groups
             .into_iter()
             .map(|group| group.build(&style))
             .collect();
-        if page == SettingsPage::Privacy {
-            groups = self.privacy_groups(w, cx);
-        } else {
-            self.hidden_list.take();
+        match page {
+            SettingsPage::Sidebar => groups = self.sidebar_groups(w, cx),
+            SettingsPage::Privacy => groups = self.privacy_groups(w, cx),
+            _ => drop(self.folder_list.take()),
         }
         let scroll = self
             .dialog_scroll
@@ -752,33 +785,82 @@ impl Folding {
     }
 }
 
-/// The folders kept out of Recent as Settings shows them, in order, with
-/// those just taken off still on their way out; and the note for none.
-pub(crate) struct HiddenList {
+/// A list of folders in Settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FolderKind {
+    /// Those whose files Recent leaves out.
+    KeptOut,
+    /// Those pinned to the sidebar.
+    Pinned,
+}
+
+impl FolderKind {
+    /// What its controls' ids start with.
+    fn id(self) -> &'static str {
+        match self {
+            Self::KeptOut => "recent-hidden",
+            Self::Pinned => "pinned",
+        }
+    }
+
+    fn heading(self) -> &'static str {
+        match self {
+            Self::KeptOut => "Kept out of Recent",
+            Self::Pinned => "Pinned folders",
+        }
+    }
+
+    /// What it says with no folders, under that.
+    fn note(self) -> &'static str {
+        match self {
+            Self::KeptOut => "Add one to keep its files out of Recent",
+            Self::Pinned => "Add one here, or drag it to the sidebar",
+        }
+    }
+
+    fn add(self, paths: Vec<PathBuf>) -> Vec<Cmd> {
+        match self {
+            Self::KeptOut => paths
+                .into_iter()
+                .map(|path| Cmd::HideFromRecent(path, true))
+                .collect(),
+            Self::Pinned => vec![Cmd::Pin(paths)],
+        }
+    }
+
+    fn remove(self, path: PathBuf) -> Cmd {
+        match self {
+            Self::KeptOut => Cmd::HideFromRecent(path, false),
+            Self::Pinned => Cmd::Unpin(path),
+        }
+    }
+}
+
+/// A list's folders as Settings shows them, in order, with those just taken
+/// off still on their way out; and the note for none.
+pub(crate) struct FolderList {
     rows: Vec<(PathBuf, Folding)>,
     empty: Folding,
 }
 
-impl HiddenList {
+impl FolderList {
     /// As the page opens: everything in place.
-    fn new(prefs: &crate::preferences::Preferences) -> Self {
-        let rows: Vec<_> = prefs
-            .recent_hidden()
-            .map(|path| (path.clone(), Folding::new(true)))
-            .collect();
+    fn new(now: &BTreeSet<PathBuf>) -> Self {
         Self {
-            empty: Folding::new(rows.is_empty()),
-            rows,
+            rows: now
+                .iter()
+                .map(|path| (path.clone(), Folding::new(true)))
+                .collect(),
+            empty: Folding::new(now.is_empty()),
         }
     }
 
     /// Catches up with the folders there are now, and says whether anything
     /// is still moving.
-    fn follow(&mut self, prefs: &crate::preferences::Preferences, animate: bool) -> bool {
-        let now: std::collections::BTreeSet<&PathBuf> = prefs.recent_hidden().collect();
-        for path in &now {
+    fn follow(&mut self, now: &BTreeSet<PathBuf>, animate: bool) -> bool {
+        for path in now {
             if let Err(at) = self.rows.binary_search_by(|(row, _)| row.cmp(path)) {
-                self.rows.insert(at, ((*path).clone(), Folding::new(false)));
+                self.rows.insert(at, (path.clone(), Folding::new(false)));
             }
         }
         for (path, folding) in &mut self.rows {
@@ -789,11 +871,6 @@ impl HiddenList {
             .retain(|(_, folding)| !folding.track.leaving() || folding.track.sample().1);
         self.empty.track.sample().1 || self.rows.iter().any(|(_, row)| row.track.sample().1)
     }
-}
-
-/// The id of the button that lets the `i`th folder back into Recent.
-fn recent_hidden_id(i: usize) -> SharedString {
-    format!("recent-hidden-{i}").into()
 }
 
 /// Ids for the default sort order menu's rows.

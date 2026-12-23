@@ -1,5 +1,5 @@
 /// The three durations everything moves by. A change of state (selection,
-/// a press, the focus ring; hover is instant) takes `HIGHLIGHT_SECONDS`; something moving
+/// a press, the focus ring; hover fades on the shared widgets' times) takes `HIGHLIGHT_SECONDS`; something moving
 /// or appearing (an edge, a glide, a dialog's scrim, a drag's return)
 /// `MOVE_SECONDS`. Pages
 /// slide on the shared widgets' spring (`motion::page_progress`).

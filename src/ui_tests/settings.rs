@@ -341,16 +341,79 @@ fn settings_hide_standard_sidebar_folders(cx: &mut TestAppContext) {
         let s = browser.read(c);
         assert!(s.places.is_empty(), "Downloads is hidden from the sidebar");
         assert!(matches!(s.surface, Some(Surface::Settings)));
-        // Still a known place, so it isn't offered for pinning.
-        assert!(s.is_place(&downloads));
+        // Dragged to the sidebar, it would come back.
+        assert!(s.can_pin(&downloads));
     });
     assert!(
         fs::read_to_string(prefs.path().join("settings"))
             .unwrap()
             .contains("\nhidden_places=desktop,downloads,public,templates\n")
     );
-    w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::TogglePlace(2), win, c)));
-    w.update(|_, c| assert_eq!(browser.read(c).places.len(), 1));
+    let bookmarks = prefs.path().join("bookmarks");
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            s.bookmarks = Some(bookmarks.clone());
+            s.dispatch(Cmd::Pin(vec![downloads.clone()]), win, c)
+        })
+    });
+    w.update(|_, c| {
+        let s = browser.read(c);
+        assert_eq!(s.places.len(), 1);
+        // Shown, as its switch in Settings has it: not a bookmark too.
+        assert!(!s.preferences.place_hidden(2) && !s.can_pin(&downloads));
+    });
+    assert!(!bookmarks.exists());
+}
+/// Settings, Sidebar lists the folders pinned, and takes them off again.
+#[skaera::test]
+fn settings_lists_pinned_folders(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("Work");
+    fs::create_dir(&work).unwrap();
+    let bookmarks = root.path().join("bookmarks");
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.run_until_parked();
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            s.animations = false;
+            s.settings_path = Some(root.path().join("settings"));
+            s.bookmarks = Some(bookmarks.clone());
+            s.found_places.clear();
+            s.dispatch(Cmd::Settings, win, c);
+            s.dispatch(
+                Cmd::SettingsPage(crate::view::SettingsPage::Sidebar),
+                win,
+                c,
+            );
+        })
+    });
+    w.run_until_parked();
+    assert!(w.debug_bounds("pinned-empty").is_some());
+    assert!(w.debug_bounds("pinned-add-first").is_some());
+    // As choosing one adds it. This computer's own bookmarks are read too:
+    // only the one pinned here counts.
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            s.dispatch(Cmd::Pin(vec![work.clone()]), win, c);
+            assert!(matches!(s.surface, Some(Surface::Settings)));
+        })
+    });
+    until(w, |w| w.update(|_, c| browser.read(c).is_pinned(&work)));
+    w.update(|_, c| {
+        browser.update(c, |s, c| {
+            s.found_places.retain(|p| p.path == work);
+            c.notify()
+        })
+    });
+    w.run_until_parked();
+    assert!(w.debug_bounds("pinned-0-row").is_some());
+    assert!(w.debug_bounds("pinned-add").is_some());
+    assert!(w.debug_bounds("pinned-empty").is_none());
+    let remove = w.debug_bounds("pinned-0").unwrap().center();
+    w.simulate_click(remove, Default::default());
+    until(w, |w| w.update(|_, c| !browser.read(c).is_pinned(&work)));
+    assert_eq!(fs::read_to_string(&bookmarks).unwrap(), "");
+    assert!(work.is_dir());
 }
 #[skaera::test]
 fn settings_choose_how_items_open_and_list_every_standard_folder(cx: &mut TestAppContext) {
@@ -511,7 +574,6 @@ fn settings_shows_one_page_at_a_time_from_its_side_list(cx: &mut TestAppContext)
         browser.update(c, |s, c| {
             s.animations = false;
             s.settings_path = Some(prefs.path().join("settings"));
-            // No standard folders: Sidebar has nothing to show.
             s.found_places.clear();
             s.file_history = None;
             s.dispatch(Cmd::Settings, win, c);
@@ -525,11 +587,11 @@ fn settings_shows_one_page_at_a_time_from_its_side_list(cx: &mut TestAppContext)
                 SettingsPage::Display,
                 SettingsPage::Behavior,
                 SettingsPage::Sorting,
+                SettingsPage::Sidebar,
                 SettingsPage::Privacy
             ]
         )
     });
-    assert!(w.debug_bounds("settings-page-sidebar").is_none());
     // It opens on Display, wide enough for the side list's names.
     assert!(w.debug_bounds("show-thumbnails").is_some());
     assert!(w.debug_bounds("default-order").is_none());

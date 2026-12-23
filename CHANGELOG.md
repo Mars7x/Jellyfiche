@@ -12,6 +12,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ### Keyboard
 
+- Ctrl+Q closes the window from anywhere: the location bar, a menu or a dialog too.
 - Delete, Enter and Rename act only on an item you can see is chosen. In a folder
   you've just opened, the first arrow goes to the first item.
 - Ctrl+M opens the menu of a sidebar place or a search result too, beside it.
@@ -41,6 +42,9 @@ Changes that someone using Jellyfiche would notice, newest first.
 - To pin a folder, drag it onto the sidebar between or below the places.
 - Files dropped onto a folder in the sidebar go into it, as in the file view.
 - Recent is there at once when you swipe to it, pictures and all.
+- Settings, Sidebar lists your pinned folders, and you can add and remove them there.
+- Desktop, Public and Templates can be dragged to the sidebar as well, which shows
+  them there again.
 - Settings, Privacy lists the folders kept out of Recent, and you can add more
   there.
 - Menus fade in and out, and dialogs grow and fade, as in Cubby and Henday.
@@ -79,6 +83,8 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ### Colours
 
+- The chosen toggle or tab slides to the next one, and every highlight fades in and
+  out.
 - The accent, on folders too, keeps the hue you chose on your desktop. Yellow used
   to come out green.
 
@@ -115,6 +121,8 @@ Changes that someone using Jellyfiche would notice, newest first.
 - Each folder comes back as you left it, at the same place.
 - In a split view, each side swipes on its own.
 - The page behind stays still as you swipe, and no longer flickers.
+- The sidebar's highlight moves to the other place with your fingers as you swipe.
+- An empty folder's message is there at once when you swipe to it.
 
 ### Archives
 

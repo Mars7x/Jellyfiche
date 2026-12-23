@@ -10,6 +10,25 @@ fn quit_shortcut_keeps_active_operations_open(cx: &mut TestAppContext) {
         assert!(matches!(browser.read(c).surface, Some(Surface::CloseBusy)));
     });
 }
+/// Ctrl+Q closes from wherever the keyboard is.
+#[skaera::test]
+fn ctrl_q_closes_from_a_field_a_menu_or_a_dialog(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    for (what, from) in [
+        ("search", Cmd::Search),
+        ("location", Cmd::Location),
+        ("a dialog", Cmd::NewFolder),
+        ("Settings", Cmd::Settings),
+    ] {
+        let (browser, window) =
+            cx.add_window_view(|w, c| Browser::new(dir.path().to_owned(), w, c));
+        let before = window.cx.windows().len();
+        window.update(|w, c| browser.update(c, |s, c| s.dispatch(from, w, c)));
+        window.run_until_parked();
+        window.simulate_keystrokes("a ctrl-q");
+        assert_eq!(window.cx.windows().len(), before - 1, "{what}");
+    }
+}
 #[skaera::test]
 fn modal_shortcuts_and_virtual_layout(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -18,8 +37,8 @@ fn modal_shortcuts_and_virtual_layout(cx: &mut TestAppContext) {
     // A folder's page, not the Browse list a window starts on at phone width.
     window.update(|_, c| browser.update(c, |s, _| s.at_start = false));
     window.update(|w, c| browser.update(c, |s, c| s.dispatch(Cmd::NewFolder, w, c)));
-    // Window keys wait while a dialog is open.
-    window.simulate_keystrokes("ctrl-w ctrl-q");
+    // Ctrl+W waits while a dialog is open.
+    window.simulate_keystrokes("ctrl-w");
     window.update(|_, c| {
         let s = browser.read(c);
         assert!(matches!(s.surface, Some(Surface::NewFolder)));

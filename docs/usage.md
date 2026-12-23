@@ -58,6 +58,7 @@ Drag the header to move the window. Jellyfiche remembers the window's size.
 
 To pin a folder, drag it onto the sidebar, clear of the places there: the drag
 says Pin to sidebar. To unpin it, right-click it and choose Unpin from sidebar.
+Settings, Sidebar lists your pinned folders too, and adds or removes them.
 
 Dropped onto a place, files go into that folder. Rest the drag there a moment
 longer and the folder opens.
@@ -294,7 +295,7 @@ Open Settings from the main menu. Changes take effect at once.
 | Display | Thumbnails, file extensions and hidden files |
 | Behaviour | Open items with a single or a double click |
 | Sorting | The default sort order, and Reset for folders with their own order |
-| Sidebar | Which standard folders are shown |
+| Sidebar | Which standard folders are shown, and the folders you've pinned |
 | Privacy | File history, and the folders kept out of Recent |
 
 Light or dark style, the accent colour, animations and the order of the window's
@@ -332,7 +333,7 @@ Press Ctrl+? in Jellyfiche to see and search this list.
 | Ctrl+Shift+M | Open the folder's own menu |
 | Ctrl+\ | Split view |
 | Ctrl+W | Close split view, or the window |
-| Ctrl+Q | Close the window |
+| Ctrl+Q | Close the window, from a field, a menu or a dialog too |
 | Ctrl+, | Settings |
 | Ctrl+? | Keyboard shortcuts |
 

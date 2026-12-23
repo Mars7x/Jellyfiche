@@ -148,7 +148,8 @@ Tiles and rows come in five sizes: 75, 100, 125, 150 and 200%.
 
 ## Motion
 
-Hover shows at once. Pages and dialogs move on Skaera's springs. With the
+Highlights fade in and out as in every Skaera app: see Presses and highlights
+in Skaera's guidelines. Pages and dialogs move on Skaera's springs. With the
 desktop's animations off, everything happens at once.
 
 | What | Time |

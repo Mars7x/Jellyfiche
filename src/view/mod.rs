@@ -34,7 +34,7 @@ pub(crate) use drag::SPRING_DELAY;
 pub(crate) use drag::SpringTarget;
 pub(crate) use recent::RecentMotion;
 pub(crate) use scroll::Scroll;
-pub(crate) use settings::{HiddenList, SettingsPage};
+pub(crate) use settings::{FolderKind, FolderList, SettingsPage};
 #[cfg(all(test, feature = "ui-tests"))]
 pub(crate) use skaera::widgets::dialog::SHEET_GAP;
 #[cfg(all(test, feature = "ui-tests"))]

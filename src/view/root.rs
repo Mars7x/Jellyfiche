@@ -35,6 +35,16 @@ impl Browser {
             .font_weight(FontWeight::MEDIUM)
             .line_height(px(BODY_LINE))
             .capture_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
+                // Ctrl+Q closes from anywhere: a field, a menu or a dialog.
+                let m = e.keystroke.modifiers;
+                if e.keystroke.key == "q" && m.control && !m.shift && !m.alt && !m.platform {
+                    cx.stop_propagation();
+                    if !e.is_held && !matches!(s.surface, Some(Surface::CloseBusy)) {
+                        s.dispatch(Cmd::CloseWindow, w, cx);
+                        cx.notify();
+                    }
+                    return;
+                }
                 if e.keystroke.modifiers.control
                     && matches!(e.keystroke.key.as_str(), "c" | "x")
                     && s.field.as_ref().is_some_and(|f| {

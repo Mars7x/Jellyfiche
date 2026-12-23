@@ -103,7 +103,7 @@ impl Browser {
         match cmd {
             Cmd::Settings => {
                 self.sort_menu = false;
-                self.hidden_list.take();
+                self.folder_list.take();
                 self.check_file_history(cx);
                 self.open(Surface::Settings, w, cx)
             }
@@ -377,17 +377,25 @@ impl Browser {
                 }
             }
             Cmd::Pin(paths) => {
-                let paths: Vec<_> = paths
-                    .into_iter()
-                    .filter(|p| p.is_dir() && !self.is_place(p))
-                    .collect();
+                let paths: Vec<_> = paths.into_iter().filter(|p| self.can_pin(p)).collect();
                 if paths.is_empty() {
                     return;
                 }
                 let Some(file) = self.bookmarks.clone() else {
                     return;
                 };
-                match paths.iter().try_for_each(|p| places::pin(&file, p)) {
+                // A standard folder Settings hides is shown again, as there.
+                let (hidden, new): (Vec<_>, Vec<_>) =
+                    paths.iter().partition(|p| self.hidden_place(p).is_some());
+                if !hidden.is_empty() {
+                    let mut prefs = self.preferences.clone();
+                    for i in hidden.iter().filter_map(|p| self.hidden_place(p)) {
+                        prefs.places_changed ^= 1 << i;
+                    }
+                    self.save_preferences(prefs, w, cx);
+                    self.filter_places();
+                }
+                match new.iter().try_for_each(|p| places::pin(&file, p)) {
                     Ok(()) => {
                         let what = match &paths[..] {
                             [one] => format!(
@@ -609,7 +617,7 @@ impl Browser {
                     self.load_recent(cx);
                 }
             }
-            Cmd::ChooseHiddenFromRecent => self.choose_hidden_from_recent(w, cx),
+            Cmd::AddFolders(kind) => self.choose_folders(kind, w, cx),
             Cmd::SplitView => {
                 self.close(w);
                 self.toggle_split(w, cx)

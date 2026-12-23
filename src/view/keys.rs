@@ -68,7 +68,6 @@ impl Browser {
                 W::Search => Cmd::Search,
                 W::Location => Cmd::Location,
                 W::CloseView => Cmd::CloseView,
-                W::CloseWindow => Cmd::CloseWindow,
                 W::Hidden => Cmd::Hidden,
                 W::Shortcuts => Cmd::Shortcuts,
                 W::Settings => Cmd::Settings,

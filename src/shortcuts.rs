@@ -12,7 +12,6 @@ pub enum WindowCommand {
     Location,
     /// Closes the view: the second pane, or the window.
     CloseView,
-    CloseWindow,
     Hidden,
     Back,
     Forward,
@@ -50,12 +49,9 @@ pub fn window_command(
             _ => {}
         }
     }
-    if scope == Scope::Location {
-        return None;
-    }
     match (key, shift) {
         ("w", false) => Some(WindowCommand::CloseView),
-        ("q", false) => Some(WindowCommand::CloseWindow),
+        _ if scope == Scope::Location => None,
         ("h", false) => Some(WindowCommand::Hidden),
         _ => None,
     }
@@ -171,6 +167,10 @@ mod tests {
                 window_command("l", true, false, false, scope),
                 Some(WindowCommand::Location)
             );
+            assert_eq!(
+                window_command("w", true, false, false, scope),
+                Some(WindowCommand::CloseView)
+            );
         }
         assert_eq!(
             window_command(",", true, false, false, Scope::Browser),
@@ -186,7 +186,7 @@ mod tests {
             window_command("/", true, false, false, Scope::Browser),
             None
         );
-        for k in ["f", "l", "w", "q", ","] {
+        for k in ["f", "l", "w", ","] {
             assert_eq!(window_command(k, true, false, false, Scope::Modal), None);
         }
     }

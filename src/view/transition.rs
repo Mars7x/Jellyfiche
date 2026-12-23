@@ -112,6 +112,20 @@ impl Browser {
         }
     }
 
+    /// Where a swipe under way leads, and how much of the way there it is.
+    pub(crate) fn swiping_to(&self) -> Option<(&HistoryLocation, f32)> {
+        let (back, forward) = self.swipes_to();
+        let history = &self.here().history;
+        let (uncovered, covered) = (self.swipe.uncovered(), self.swipe.covered());
+        if back && uncovered > 0. {
+            Some((&history.previous()?.location, uncovered))
+        } else if forward && covered > 0. {
+            Some((&history.next()?.location, covered))
+        } else {
+            None
+        }
+    }
+
     /// `page`, header and all, which a swipe takes back and forward: the page
     /// before under it, and the one after coming in over it.
     pub(super) fn swiped(
@@ -278,7 +292,14 @@ impl Browser {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .child(self.departing_directory_view(old, w, cx)),
+                    .child(self.departing_directory_view(old, w, cx))
+                    // An empty folder's message comes and goes with it.
+                    .children(old.nothing.clone().map(|nothing| {
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .child(self.nothing_page("departing-message", nothing))
+                    })),
             )
     }
 
@@ -314,6 +335,7 @@ impl Browser {
             top: offset + first as f32 * pitch,
             depth: -offset,
             selected,
+            nothing: (self.order.is_empty() && !self.listing).then(|| self.nothing_shown()),
         }
     }
 
