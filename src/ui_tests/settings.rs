@@ -95,7 +95,8 @@ fn settings_toggle_keeps_original_rename_target(cx: &mut TestAppContext) {
     let path = prefs.path().join("settings");
     fs::write(root.path().join("clip.mp4"), []).unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().to_owned(), w, c));
-    until(w, |w| w.update(|_, c| browser.read(c).focused().is_some()));
+    until(w, |w| w.debug_bounds("entry-clip.mp4").is_some());
+    w.simulate_keystrokes("right");
     w.update(|w, c| {
         browser.update(c, |s, c| {
             s.settings_path = Some(path.clone());
@@ -120,71 +121,6 @@ fn settings_toggle_keeps_original_rename_target(cx: &mut TestAppContext) {
         let s = browser.read(c);
         assert!(!s.show_extensions);
         assert_eq!(s.field.as_ref().unwrap().read(c).text(), "clip.mp4");
-    });
-}
-#[skaera::test]
-fn a_popup_from_settings_leaves_settings_open(cx: &mut TestAppContext) {
-    let root = tempfile::tempdir().unwrap();
-    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
-    w.update(|win, c| {
-        browser.update(c, |s, c| {
-            s.animations = false;
-            s.dispatch(Cmd::Settings, win, c);
-            s.dispatch(
-                Cmd::SettingsPage(crate::view::SettingsPage::Sorting),
-                win,
-                c,
-            );
-        })
-    });
-    w.run_until_parked();
-    let button = w.debug_bounds("default-order").expect("sort row shown");
-    // The sort menu as the real popup, opening from its button.
-    w.update(|win, c| {
-        browser.update(c, |s, c| {
-            let rows = s.label_rows(s.default_sort_choices(), true);
-            s.open_popup(button.origin, Some(button), rows, win, c)
-                .unwrap();
-        })
-    });
-    w.run_until_parked();
-    // Settings stays drawn under it.
-    w.update(|_, c| {
-        let s = browser.read(c);
-        assert!(s.native_context.is_some());
-        assert!(matches!(s.surface, Some(Surface::Settings)));
-    });
-    assert!(
-        w.debug_bounds("default-order").is_some(),
-        "settings hidden by the popup"
-    );
-    // Dismissed, as the compositor does on a press outside it, the popup
-    // goes and Settings stays.
-    let popup = w.update(|_, c| browser.read(c).native_context.unwrap());
-    w.cx.update(|c| popup.update(c, |p, win, c| p.dismiss(win, c)).unwrap());
-    w.run_until_parked();
-    w.update(|_, c| {
-        let s = browser.read(c);
-        assert!(s.native_context.is_none());
-        assert!(matches!(s.surface, Some(Surface::Settings)));
-    });
-    assert!(w.debug_bounds("default-order").is_some());
-    // Open again, then press the button: the popup closes, Settings stays.
-    w.update(|win, c| {
-        browser.update(c, |s, c| {
-            let rows = s.label_rows(s.default_sort_choices(), true);
-            s.open_popup(button.origin, Some(button), rows, win, c)
-                .unwrap();
-        })
-    });
-    w.run_until_parked();
-    w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::DefaultSortMenu, win, c)));
-    w.run_until_parked();
-    w.update(|_, c| {
-        let s = browser.read(c);
-        assert!(s.native_context.is_none());
-        assert!(!s.sort_menu, "the press only closes");
-        assert!(matches!(s.surface, Some(Surface::Settings)));
     });
 }
 #[skaera::test]
@@ -310,9 +246,7 @@ fn settings_rows_align_and_menu_separators_reserve_space(cx: &mut TestAppContext
     );
     w.run_until_parked();
     let separators = w.update(|_, c| {
-        browser
-            .read(c)
-            .menu_rows()
+        menu_rows(browser.read(c))
             .iter()
             .enumerate()
             .filter_map(|(i, (label, _))| label.separator.then_some(i))

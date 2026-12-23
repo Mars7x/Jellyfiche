@@ -3,6 +3,7 @@
 mod batch_rename;
 mod browser;
 mod drag;
+mod focus;
 mod interaction;
 mod keyboard;
 mod menus;

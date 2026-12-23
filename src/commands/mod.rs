@@ -7,6 +7,16 @@ use crate::*;
 
 impl Browser {
     pub(crate) fn dispatch(&mut self, cmd: Cmd, w: &mut Window, cx: &mut Context<Self>) {
+        let selecting = self.select;
+        self.run(cmd, w, cx);
+        // Selection mode's header and bar go with it: the focus goes back
+        // to the files.
+        if selecting && !self.select && self.surface.as_ref().is_none_or(|s| !s.is_dialog()) {
+            self.focus.focus(w);
+        }
+    }
+
+    fn run(&mut self, cmd: Cmd, w: &mut Window, cx: &mut Context<Self>) {
         // A place opened from Browse's list keeps Browse as where back goes.
         if self.browse_root
             && matches!(
@@ -113,6 +123,7 @@ impl Browser {
                 let path = self.here().path.join(hit.path);
                 if hit.directory {
                     self.close(w);
+                    self.focus.focus(w);
                     self.go(path, Navigation::Open, cx);
                 } else {
                     self.activate_file(path, hit.inode, w, cx);
@@ -158,7 +169,7 @@ impl Browser {
                 prefs.set_default(order);
                 self.save_preferences(prefs, w, cx);
             }
-            Cmd::DefaultSortMenu => self.toggle_sort_menu(w, cx),
+            Cmd::DefaultSortMenu => self.toggle_sort_menu(),
             Cmd::BrowseRoot => {
                 self.close(w);
                 self.slide_page(-1.);
@@ -260,6 +271,7 @@ impl Browser {
                 };
                 let name = name.to_os_string();
                 self.close(w);
+                self.focus.focus(w);
                 // The view goes to the item itself, in the middle of it: at
                 // once in this folder, or once the folder it is in has listed.
                 let here = parent == self.here().path && !self.here().recent;
@@ -319,11 +331,18 @@ impl Browser {
                     },
                     cx,
                 );
-                // The results are gone; drop them from the list.
+                // The results are gone; drop them from the list. The picks
+                // stay when they weren't what went.
+                let picked = self.picked_paths();
+                if !self.select || picked.iter().any(|(_, inode)| gone.contains(inode)) {
+                    self.search_selected.clear();
+                    self.leave_select();
+                }
                 self.search_hits.retain(|h| !gone.contains(&h.inode));
-                self.search_selected.clear();
-                self.result_index = None;
-                self.leave_select();
+                self.result_index = self
+                    .result_index
+                    .filter(|_| self.keyboard && !self.search_hits.is_empty())
+                    .map(|at| at.min(self.search_hits.len() - 1));
             }
             Cmd::QuickStep(step) => {
                 let Some(Surface::QuickLook(current)) = &self.surface else {
@@ -332,11 +351,12 @@ impl Browser {
                 // Over search, step through the results instead of the folder.
                 if let Some(saved) = self.quick_search.as_mut() {
                     let last = saved.hits.len().saturating_sub(1) as i64;
-                    let next = (saved.index as i64 + i64::from(step)).clamp(0, last) as usize;
-                    if next != saved.index
+                    let at = saved.index.unwrap_or(0);
+                    let next = (at as i64 + i64::from(step)).clamp(0, last) as usize;
+                    if next != at
                         && let Some(e) = saved.entry(next)
                     {
-                        saved.index = next;
+                        saved.index = Some(next);
                         self.surface = Some(Surface::QuickLook(e.clone()));
                         self.load_quick(e, cx);
                         cx.notify();
@@ -402,10 +422,20 @@ impl Browser {
                     self.open(Surface::Notice(e.to_string()), w, cx);
                 }
             }
-            Cmd::ShowTrash => self.show_trash(cx),
+            Cmd::ShowTrash => {
+                self.focus.focus(w);
+                self.show_trash(cx)
+            }
             Cmd::TrashItems(items) => {
+                // One item's menu, not picked, leaves the picks be.
+                let picks = items.as_ref().is_none_or(|items| {
+                    let selected = &self.here().selected;
+                    items.iter().any(|(name, i)| selected.get(name) == Some(i))
+                });
                 self.trash_or_restore(false, items, cx);
-                self.leave_select();
+                if picks {
+                    self.leave_select();
+                }
             }
             Cmd::RestoreItems(items) => self.trash_or_restore(true, items, cx),
             Cmd::NoticeDetails => {
@@ -428,11 +458,11 @@ impl Browser {
                 }
                 self.launch(e, ask, cx);
             }
-            Cmd::Close => self.close_with_popup(w, cx),
-            Cmd::SortMenu => self.open_menu(Surface::Sort, "sort", w, cx),
+            Cmd::Close => self.close(w),
+            Cmd::SortMenu => self.open_menu(MenuOf::Sort, MenuAt::Button("sort"), cx),
             Cmd::ReverseSort => self.update_directory_sort(|o| o.reversed = !o.reversed, w, cx),
             Cmd::Sort(key) => self.update_directory_sort(|o| o.key = key, w, cx),
-            Cmd::Menu => self.open_menu(Surface::Menu, "actions", w, cx),
+            Cmd::Menu => self.open_menu(MenuOf::Main, MenuAt::Button("actions"), cx),
             Cmd::Inspect(e) => {
                 // On one of several chosen together, Properties is of them
                 // all, in the order they're shown.
@@ -506,6 +536,7 @@ impl Browser {
             Cmd::Apply => self.apply_field(w, cx),
             Cmd::Go(p) => {
                 self.close(w);
+                self.focus.focus(w);
                 self.go(p, Navigation::Open, cx)
             }
             // At phone width, back stays within Browse: where it leads is
@@ -525,12 +556,13 @@ impl Browser {
                     self.close(w);
                     if p.location.recent {
                         self.restore_recent(p, Navigation::Back, cx);
-                        self.focus.focus(w);
+                        self.focus_after_step("back", w);
                         return;
                     }
                     self.go(p.location.path, Navigation::Back, cx);
                     self.here_mut().focus = p.restore.focus;
                     self.here_mut().restore_offset = Some(p.restore.offset);
+                    self.focus_after_step("back", w);
                 }
             }
             // Forward from Browse's list, to the folder it was gone back to
@@ -548,17 +580,19 @@ impl Browser {
                     self.close(w);
                     if p.location.recent {
                         self.restore_recent(p, Navigation::Forward, cx);
-                        self.focus.focus(w);
+                        self.focus_after_step("forward", w);
                         return;
                     }
                     self.go(p.location.path, Navigation::Forward, cx);
                     self.here_mut().focus = p.restore.focus;
                     self.here_mut().restore_offset = Some(p.restore.offset);
+                    self.focus_after_step("forward", w);
                 }
             }
             Cmd::Up => {
                 if let Some(p) = self.here().path.parent().map(Path::to_owned) {
                     self.close(w);
+                    self.focus.focus(w);
                     self.go(p, Navigation::Open, cx)
                 }
             }
@@ -595,7 +629,10 @@ impl Browser {
                 self.connect(uri, login, choice, w, cx)
             }
             Cmd::Disconnect(uri) => self.disconnect(uri, cx),
-            Cmd::OpenDevice(uri) => self.open_device(uri, w, cx),
+            Cmd::OpenDevice(uri) => {
+                self.focus.focus(w);
+                self.open_device(uri, w, cx)
+            }
             Cmd::Hidden => self.toggle_hidden(w, cx),
             Cmd::View => {
                 self.here_mut().list = !self.here().list;
@@ -645,14 +682,17 @@ impl Browser {
                 self.here_mut().selected = all;
             }
             Cmd::Range(e) => self.select_range(e),
-            Cmd::Copy(target) => {
-                self.copy_to_clipboard(target, false, w, cx);
-                // Acted on, the picks are done with.
-                self.leave_select();
-            }
-            Cmd::Cut(target) => {
-                self.copy_to_clipboard(target, true, w, cx);
-                self.leave_select();
+            Cmd::Copy(ref target) | Cmd::Cut(ref target) => {
+                // Acted on, the picks are done with; one item's menu, not
+                // picked, leaves them be.
+                let picks = target
+                    .as_ref()
+                    .is_none_or(|e| self.is_picked(self.shown_source(), e));
+                let cut = matches!(cmd, Cmd::Cut(_));
+                self.copy_to_clipboard(target.clone(), cut, w, cx);
+                if picks {
+                    self.leave_select();
+                }
             }
             Cmd::Undo => self.undo(cx),
             Cmd::Redo => self.redo(cx),
@@ -663,6 +703,28 @@ impl Browser {
 }
 
 impl Browser {
+    /// After going back or forward by the header button `id`: the focus
+    /// stays on it, to press again, while there's somewhere to go. From
+    /// anywhere else, it goes to the files.
+    fn focus_after_step(&self, id: &'static str, w: &mut Window) {
+        let pressed = self
+            .ring
+            .existing(&id.into())
+            .is_some_and(|button| button.is_focused(w));
+        if !pressed || !self.can_step(id) {
+            self.focus.focus(w);
+        }
+    }
+
+    /// Whether the history leads anywhere, `back` or `forward`.
+    pub(crate) fn can_step(&self, id: &str) -> bool {
+        let history = &self.here().history;
+        match id {
+            "back" => history.previous().is_some(),
+            _ => history.next().is_some(),
+        }
+    }
+
     /// Ctrl+W: the second pane closes the split view; the first, with a
     /// second beside it, gives the window to that pane's folder (taking over
     /// its file operations); alone, the window closes, once no file

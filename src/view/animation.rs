@@ -22,7 +22,7 @@ impl Browser {
         if self
             .removing
             .as_ref()
-            .is_some_and(|(_, _, m, _)| !self.animations || !m.sample().3)
+            .is_some_and(|(_, _, m, _)| !self.animations || !m.sample().2)
         {
             if let Some((epoch, entries, _, _)) = self.removing.take() {
                 self.skip_remove_once = true;

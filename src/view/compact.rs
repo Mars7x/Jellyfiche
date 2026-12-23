@@ -392,6 +392,12 @@ impl Browser {
             None => div()
                 .id("page-search")
                 .debug_selector(|| "page-search".into())
+                .role(skaera::Role::Button)
+                .aria_label(format!("Search {title}"))
+                .map(|el| {
+                    self.ring
+                        .control(el, "page-search".into(), RADIUS_CONTROL, cx)
+                })
                 .flex_none()
                 .child(self.search_look(&title, false, cx))
                 .on_click(cx.listener(|s, _: &ClickEvent, w, cx| {

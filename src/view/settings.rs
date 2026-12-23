@@ -176,44 +176,17 @@ impl Browser {
     }
 
     /// Opens or closes the default sort order menu, which drops from its
-    /// button inside the dialog: a native popup where one can open, the
-    /// in-window menu otherwise ([`Browser::sort_popover`]).
-    pub(crate) fn toggle_sort_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        // A press on the button while its popup is open closes it: Aera's
-        // own window still takes presses during the popup's grab.
-        if self.dismiss_popup(cx) {
-            cx.notify();
-            return;
-        }
-        if self.sort_menu {
-            self.close_sort_menu();
-        } else {
-            // A native popup, free to open past the window's edge and
-            // flipped above only when the screen has no room below.
-            #[cfg(not(feature = "ui-tests"))]
-            if let Some(anchor) = self.sort_menu_anchor.get() {
-                let rows = self.label_rows(self.default_sort_choices(), true);
-                if self
-                    .open_popup(anchor.origin, Some(anchor), rows, w, cx)
-                    .is_ok()
-                {
-                    cx.notify();
-                    return;
-                }
-            }
-            let _ = w;
-            self.sort_menu = true;
-        }
-        cx.notify();
+    /// button ([`Browser::sort_popover`]).
+    pub(crate) fn toggle_sort_menu(&mut self) {
+        self.sort_menu = !self.sort_menu;
     }
-    /// Closes the in-window menu; it fades out.
+    /// Closes it; it fades out.
     pub(crate) fn close_sort_menu(&mut self) {
         self.sort_menu = false;
     }
 
     /// Settings: Skaera's `PreferencesDialog`, its pages down its side and
-    /// the one shown beside them, with the default sort order's menu where
-    /// no native popup stands in for it.
+    /// the one shown beside them, with the default sort order's menu.
     pub(super) fn settings_dialog(
         &self,
         phase: Phase,
@@ -331,7 +304,6 @@ impl Browser {
         let content = self.dialog_page(scroll);
         let pages = self.settings_pages();
         let shown = pages.iter().position(|p| *p == page).unwrap_or(0);
-        let exiting = self.closing.is_some() && self.surface_motion.is_none();
         let tabs = pages.clone();
         let browser = cx.entity().downgrade();
         let dialog = PreferencesDialog::new("settings", "Settings")
@@ -351,7 +323,7 @@ impl Browser {
             // header and tab bar cast (Skaera's `ToolbarView`).
             .scroll(&self.dialog_scroll.handle)
             .on_page(move |index: &usize, w, cx| {
-                if !exiting && let Some(page) = tabs.get(*index) {
+                if let Some(page) = tabs.get(*index) {
                     let page = Cmd::SettingsPage(*page);
                     let _ = browser.update(cx, |s, cx| s.dispatch(page, w, cx));
                 }
@@ -380,9 +352,8 @@ impl Browser {
             .children(self.dialog_scroll.scrollbar(0., "overlay-scrollbar"))
     }
 
-    /// The default sort order menu in the window, where no native popup
-    /// stands in for it: Skaera's `PopoverMenu`, under its button above the
-    /// rest of the dialog. Drawn while closed too, so it fades out.
+    /// The default sort order menu: Skaera's `PopoverMenu`, under its button
+    /// above the rest of the dialog. Drawn while closed too, so it fades out.
     fn sort_popover(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let anchor = self.sort_menu_anchor.get()?;
         let rows = self.label_rows(self.default_sort_choices(), true);
@@ -416,7 +387,6 @@ impl Browser {
         cmd: Cmd,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let exiting = self.closing.is_some() && self.surface_motion.is_none();
         let mut row = SwitchRow::new(id, title.to_string(), on);
         if let Some(description) = description {
             row = row.subtitle(description.to_string());
@@ -424,9 +394,7 @@ impl Browser {
         let row = row
             .on_toggle(cx.listener(move |s, _: &bool, w, cx| {
                 cx.stop_propagation();
-                if !exiting {
-                    s.dispatch(cmd.clone(), w, cx)
-                }
+                s.dispatch(cmd.clone(), w, cx)
             }))
             .build(&dialog_style());
         self.ring
@@ -438,16 +406,13 @@ impl Browser {
     /// drops from the chooser showing the current order.
     fn menu_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let id = "default-order";
-        let exiting = self.closing.is_some() && self.surface_motion.is_none();
         let row = ComboRow::new(id, "Default sort order", self.default_sort_label())
             .subtitle("Automatic sorts Downloads by date and other folders by name")
             .open(self.sort_menu)
             .touch(self.touch)
             .anchor(self.sort_menu_anchor.clone())
             .on_open(cx.listener(move |s, _: &Bounds<Pixels>, w, cx| {
-                if !exiting {
-                    s.dispatch(Cmd::DefaultSortMenu, w, cx)
-                }
+                s.dispatch(Cmd::DefaultSortMenu, w, cx)
             }))
             .build(&dialog_style());
         self.ring
@@ -504,7 +469,6 @@ impl Browser {
         let room = self.settings_row_width(w);
         let fit = ((room - (N - 1) as f32 * GAP - 2. * PAD) / N as f32).floor();
         let segment = (if N > 2 { 84f32 } else { 104. }).min(fit).max(48.);
-        let exiting = self.closing.is_some() && self.surface_motion.is_none();
         let style = dialog_style();
         let control = choices
             .iter()
@@ -519,7 +483,7 @@ impl Browser {
         control
             .on_activate(move |index: &usize, w, cx| {
                 cx.stop_propagation();
-                if !exiting && let Some(cmd) = commands.get(*index).cloned() {
+                if let Some(cmd) = commands.get(*index).cloned() {
                     let _ = browser.update(cx, |s, cx| s.dispatch(cmd, w, cx));
                 }
             })
@@ -565,7 +529,6 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id: SharedString = id.into();
-        let exiting = self.closing.is_some() && self.surface_motion.is_none();
         let mut row = ButtonRow::new(id.clone(), title.to_string(), label).touch(self.touch);
         if let Some(description) = description {
             row = row.subtitle(description);
@@ -573,9 +536,7 @@ impl Browser {
         let ring = self.ring.clone();
         row.on_click(cx.listener(move |s, _: &ClickEvent, w, cx| {
             cx.stop_propagation();
-            if !exiting {
-                s.dispatch(cmd.clone(), w, cx)
-            }
+            s.dispatch(cmd.clone(), w, cx)
         }))
         .build_with(&dialog_style(), |button| {
             ring.control(button, id.into(), RADIUS_BUTTON, cx)

@@ -14,34 +14,10 @@ impl Browser {
                     |_, _, _| {},
                     move |_, _, w, _| {
                         let owner = owner.clone();
-                        let press_owner = owner.clone();
                         w.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
                             if phase == DispatchPhase::Capture && e.dragging() {
                                 let _ = owner.update(cx, |s, cx| s.pointer_moved(e.position, cx));
                             }
-                        });
-                        // A press anywhere in the window outside an open
-                        // popup dismisses it, and does nothing else. This is
-                        // window-level, not on the root element, so a dialog
-                        // covering the root (Settings) can't hide the press.
-                        w.on_mouse_event(move |_: &MouseDownEvent, phase, w, cx| {
-                            if phase != DispatchPhase::Capture {
-                                return;
-                            }
-                            let _ = press_owner.update(cx, |s, cx| {
-                                if s.native_context.is_none() {
-                                    return;
-                                }
-                                // The menus a popup stands in for close with
-                                // it; a dialog it was opened from stays.
-                                if s.popup_replaces_surface() {
-                                    s.close_with_popup(w, cx);
-                                } else {
-                                    s.dismiss_popup(cx);
-                                }
-                                cx.stop_propagation();
-                                cx.notify();
-                            });
                         });
                     },
                 )
@@ -75,6 +51,7 @@ impl Browser {
                 }
                 if s.keyboard {
                     let hidden = !s.ring_shown();
+                    s.ring_woken = hidden;
                     s.ring_activity(cx);
                     if hidden {
                         cx.notify();
@@ -132,23 +109,25 @@ impl Browser {
                     cx.notify();
                 }
             }))
-            // Space previews the keyboard's item (as Files' does), before
-            // the file view, which would choose it, hears it.
+            // Before the file view hears them: Space previews the keyboard's
+            // item (as Files' does), where the view would choose it, and Left
+            // leaves the first column, where the view would go to the row
+            // before.
             .capture_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
                 let key = &e.keystroke;
-                if key.key == "space"
-                    && !key.modifiers.modified()
-                    && s.surface.is_none()
+                if !key.modifiers.modified()
+                    && (key.key == "space" || key.key == "left" && s.in_first_column())
+                    && matches!(s.surface, None | Some(Surface::Search))
                     && s.focus.is_focused(w)
                 {
                     s.key(e, w, cx);
                 }
             }))
             .on_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
-                s.key(e, w, cx);
-                // The second pane sits inside the first: its keys stop here.
-                if s.is_pane() {
-                    cx.stop_propagation();
+                // The second pane sits inside the first: a key it left goes
+                // on to Skaera (Tab, an arrow at an edge), not to the first.
+                if !std::mem::take(&mut s.pane_keyed) {
+                    s.key(e, w, cx);
                 }
             }));
         // Window-level capture follows presses let go outside the content hitbox.

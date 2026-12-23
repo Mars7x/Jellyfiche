@@ -6,8 +6,6 @@
 use super::*;
 use crate::motion;
 
-/// The header, the circles and the bar coming in, and going.
-pub(crate) const REVEAL_MS: f32 = 200.;
 /// The circle on a grid item, and on a list row's picture.
 const CIRCLE: f32 = 22.;
 const LIST_CIRCLE: f32 = 18.;
@@ -310,7 +308,11 @@ impl Browser {
             ))
             .child(
                 div()
+                    .id("selection-count")
                     .debug_selector(|| "selection-count".into())
+                    .role(skaera::Role::Status)
+                    .aria_live(skaera::Live::Polite)
+                    .aria_label(format!("{count} selected"))
                     .text_size(skaera::widgets::text::BODY.px())
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(rgb(TEXT()))
@@ -343,7 +345,7 @@ impl Browser {
     }
 
     /// The bar of actions on what's picked, rising from the bottom.
-    pub(super) fn selection_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn selection_bar(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let (shown, _) = self.select_shown();
         // At phone width they take the tab bar's place instead.
         if shown <= 0. || self.phone {
@@ -352,6 +354,8 @@ impl Browser {
         let rise = motion::ease(shown);
         Some(
             div()
+                .id("selection-bar")
+                .focus_section()
                 .debug_selector(|| "selection-bar".into())
                 .absolute()
                 .left_0()
@@ -376,7 +380,6 @@ impl Browser {
         docked: bool,
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
-        let more = self.focused();
         let trash = if self.showing_results() || self.here().recent {
             Cmd::TrashPaths(self.picked_paths().into())
         } else {
@@ -420,21 +423,47 @@ impl Browser {
             )),
             self.select_pill("select-more", "ellipsis", None, None, style, cx)
                 .when(docked, |el| el.opacity(shown))
-                .on_click(cx.listener(move |s, ev: &ClickEvent, w, cx| {
+                .aria_has_popup(skaera::HasPopup::Menu)
+                .aria_expanded(self.menu_button_open("select-more"))
+                .child(self.menu_place("select-more"))
+                .on_click(cx.listener(move |s, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
-                    // The menu of the item the keyboard is on.
-                    match s.shown_source() {
-                        super::item::Source::Folder => {
-                            s.context(more.clone(), ev.position(), w, cx)
-                        }
-                        source => {
-                            if let Some(e) = s.source_entry(source) {
-                                s.item_menu(source, &e, ev.position(), w, cx);
-                            }
-                        }
-                    }
+                    s.picks_menu(cx);
                 })),
         ]
+    }
+}
+
+impl Browser {
+    /// The menu of what's picked, from its bar's button: of the item the
+    /// keyboard is on if that's picked, or else the first that is.
+    fn picks_menu(&mut self, cx: &mut Context<Self>) {
+        use super::item::Source;
+        let shown = self.shown_source();
+        let places: Vec<Source> = match shown {
+            Source::Folder => vec![shown],
+            Source::Search(_) => (0..self.search_hits.len()).map(Source::Search).collect(),
+            Source::Recent(_) => (0..self.recent_items.len()).map(Source::Recent).collect(),
+        };
+        let picked = |source: &Source| {
+            let entry = self.source_entry(*source)?;
+            self.is_picked(*source, &entry).then_some((*source, entry))
+        };
+        let on = picked(&shown).or_else(|| places.iter().find_map(picked));
+        // The folder's items by their names.
+        let on = on.or_else(|| {
+            let mut entries = self.order.iter().map(|&i| &self.entries[i]);
+            (shown == Source::Folder)
+                .then(|| entries.find(|e| self.is_picked(shown, e)))
+                .flatten()
+                .map(|e| (shown, e.clone()))
+        });
+        if let Some((source, entry)) = on {
+            self.item_menu(source, &entry, Default::default(), cx);
+            if let Some(menu) = &mut self.menu {
+                menu.at = crate::MenuAt::Button("select-more");
+            }
+        }
     }
 }
 

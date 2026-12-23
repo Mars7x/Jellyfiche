@@ -1,7 +1,7 @@
-//! Context menus, the overflow and places menus, and their rows. Skaera's
-//! `PopoverMenu` draws them: as a native popup where one can open (free to
-//! pass the window's edge), in the window otherwise and in tests.
+//! Context menus, the header's two, and their rows, drawn in the window by
+//! Skaera's `PopoverMenu`.
 use super::*;
+use crate::{MenuAt, MenuOf, OpenMenu};
 use skaera::widgets::{ItemKind, Menu, MenuItem, PopoverMenu};
 
 impl Browser {
@@ -9,7 +9,6 @@ impl Browser {
         &mut self,
         item: Option<Entry>,
         point: Point<Pixels>,
-        w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.surface.is_some() {
@@ -17,38 +16,33 @@ impl Browser {
         }
         self.pressed = None;
         if let Some(e) = &item {
-            if self.here().selected.get(&e.name) != Some(&e.inode) {
+            // In selection mode the picks stay, the menu this item's alone.
+            if !self.select && !self.here().selected.contains(e.identity()) {
                 self.here_mut().selected.clear();
             }
             self.here_mut().focus = Some(e.name.clone());
         }
-        let targets = if item.is_none() {
-            Vec::new()
-        } else if self.here().selected.is_empty() {
-            item.iter().map(|e| (e.name.clone(), e.inode)).collect()
-        } else {
-            self.here()
+        let targets: Vec<_> = match &item {
+            Some(e) if self.here().selected.contains(e.identity()) => self
+                .here()
                 .selected
                 .iter()
                 .map(|(n, i)| (n.clone(), *i))
-                .collect()
+                .collect(),
+            _ => item.iter().map(|e| (e.name.clone(), e.inode)).collect(),
         };
-        self.paste_available = cx
-            .read_from_clipboard()
-            .is_some_and(|v| file_clipboard::available(&v));
-        self.open(Surface::Context(item, point, targets.into()), w, cx);
-        #[cfg(not(feature = "ui-tests"))]
-        self.open_native_context(point, self.menu_rows(), w, cx);
-        cx.notify();
+        self.open_menu(
+            MenuOf::Context(item, targets.into()),
+            MenuAt::Point(point),
+            cx,
+        );
     }
 
-    /// A right-click menu for a search result. Search stays open beneath it,
-    /// so the menu is the native popup only.
+    /// A right-click menu for a search result. The search stays open under it.
     pub(crate) fn search_context(
         &mut self,
         pos: usize,
         point: Point<Pixels>,
-        w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(hit) = self.search_hits.get(pos).cloned() else {
@@ -56,7 +50,7 @@ impl Browser {
         };
         self.result_index = Some(pos);
         self.result_clicked = true;
-        self.choice_menu(self.search_choices(&hit), point, w, cx);
+        self.choice_menu(self.search_choices(&hit), point, cx);
     }
 
     /// The chosen search results that are still listed, in result order.
@@ -72,19 +66,28 @@ impl Browser {
             .collect()
     }
 
+    /// What the menu of one of several chosen results, or Recent items,
+    /// offers: it acts on all of them.
+    pub(crate) fn picked_choices(&self, path: &Path, inode: u64) -> Option<Vec<(String, Cmd)>> {
+        let chosen = self.picked_paths();
+        if chosen.len() < 2 || !chosen.iter().any(|(p, i)| p == path && *i == inode) {
+            return None;
+        }
+        if self.viewing_trash() && !self.here().recent {
+            return Some(Vec::new());
+        }
+        Some(vec![
+            (format!("Copy {} items", chosen.len()), Cmd::Copy(None)),
+            (format!("Cut {} items", chosen.len()), Cmd::Cut(None)),
+            ("Move to Trash".into(), Cmd::TrashPaths(chosen.into())),
+        ])
+    }
+
     /// What a search result's menu offers. Its entry is named by its path
     /// relative to the searched folder, which every command here accepts.
     pub(crate) fn search_choices(&self, hit: &search::Hit) -> Vec<(String, Cmd)> {
         let path = self.here().path.join(&hit.path);
-        // Right-clicking one of several chosen results acts on all of them.
-        let chosen = self.chosen_results();
-        if chosen.len() > 1 && chosen.iter().any(|(p, i)| p == &path && *i == hit.inode) {
-            let mut rows = Vec::new();
-            if !self.viewing_trash() {
-                rows.push((format!("Copy {} items", chosen.len()), Cmd::Copy(None)));
-                rows.push((format!("Cut {} items", chosen.len()), Cmd::Cut(None)));
-                rows.push(("Move to Trash".into(), Cmd::TrashPaths(chosen.into())));
-            }
+        if let Some(rows) = self.picked_choices(&path, hit.inode) {
             return rows;
         }
         let e = Entry {
@@ -125,58 +128,55 @@ impl Browser {
             .collect()
     }
 
-    // UI tests use the in-window menu but open real popups directly.
-    #[cfg_attr(feature = "ui-tests", allow(dead_code))]
-    pub(crate) fn open_native_context(
+    /// Opens a menu; the search under it goes on.
+    pub(crate) fn open_menu(&mut self, of: MenuOf, at: MenuAt, cx: &mut Context<Self>) {
+        self.paste_available = cx
+            .read_from_clipboard()
+            .is_some_and(|v| file_clipboard::available(&v));
+        self.band = None;
+        let separators = matches!(of, MenuOf::Context(..));
+        let rows = self.label_rows(self.choices(&of), separators);
+        self.show_menu(of, at, rows, cx);
+    }
+
+    /// A menu of `choices` at `point`: a sidebar place's, a search result's
+    /// or one of Recent's items'.
+    pub(crate) fn choice_menu(
         &mut self,
+        choices: Vec<(String, Cmd)>,
         point: Point<Pixels>,
-        rows: Vec<(ChoiceLabel, Cmd)>,
-        w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Err(error) = self.open_popup(point, None, rows, w, cx) {
-            self.flash(format!("Native menu unavailable: {error}"), cx);
-        }
+        let rows = self.label_rows(choices, true);
+        self.show_menu(MenuOf::Choices, MenuAt::Point(point), rows, cx);
     }
 
-    /// Forgets the native popup once it has closed. The menu it stood in
-    /// for closes with it, and the keyboard returns to the files.
-    pub(crate) fn popup_closed(&mut self, w: &mut Window) {
-        self.native_context = None;
-        self.closing = None;
-        if self.surface.as_ref().is_some_and(Surface::is_menu) {
-            self.surface = None;
-            self.focus.focus(w);
-        }
-    }
-    /// Whether a native popup stands in for the open surface: a right-click
-    /// or header menu. A popup opened from a dialog, such as Settings' sort
-    /// menu, leaves the dialog in place.
-    pub(crate) fn popup_replaces_surface(&self) -> bool {
-        self.native_context.is_some() && self.surface.as_ref().is_some_and(Surface::is_menu)
-    }
-
-    /// A header menu (`Surface::Sort` or `Surface::Menu`) opening from the
-    /// button `id`: a native popup, free to pass the window's edge, over the
-    /// in-window menu's state, which draws instead where popups can't open.
-    pub(crate) fn open_menu(
+    fn show_menu(
         &mut self,
-        surface: Surface,
-        id: &'static str,
-        w: &mut Window,
+        of: MenuOf,
+        at: MenuAt,
+        rows: Vec<(ChoiceLabel, Cmd)>,
         cx: &mut Context<Self>,
     ) {
-        self.open(surface, w, cx);
-        #[cfg(not(feature = "ui-tests"))]
-        if let Some(button) = {
-            let buttons = self.menu_buttons.borrow();
-            buttons.get(id).copied()
-        } {
-            let rows = self.menu_rows();
-            let _ = self.open_popup(button.origin, Some(button), rows, w, cx);
+        self.menu = Some(OpenMenu {
+            of,
+            at,
+            rows,
+            open: true,
+        });
+        cx.notify();
+    }
+
+    /// Closes the menu; it fades out.
+    pub(crate) fn close_menu(&mut self) {
+        if let Some(menu) = &mut self.menu {
+            menu.open = false;
         }
-        #[cfg(feature = "ui-tests")]
-        let _ = id;
+    }
+
+    /// The menu open, if any.
+    pub(crate) fn menu_shown(&self) -> Option<&OpenMenu> {
+        self.menu.as_ref().filter(|menu| menu.open)
     }
 
     /// `rows` as a Skaera menu: each row's icon and shortcut, a section per
@@ -226,88 +226,35 @@ impl Browser {
         menu
     }
 
-    /// A native popup menu of `rows`, at `point`, or opening from `anchor`:
-    /// below it, right edges aligned, and above only when the screen has no
-    /// room below. Opened from the keyboard, its chosen or first row has
-    /// the focus.
-    #[cfg_attr(feature = "ui-tests", allow(dead_code))]
-    pub(crate) fn open_popup(
-        &mut self,
-        point: Point<Pixels>,
-        anchor: Option<Bounds<Pixels>>,
-        rows: Vec<(ChoiceLabel, Cmd)>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> skaera::Result<()> {
-        // A popup closed since may tell of its closing after this one
-        // opens: only the current one's closing clears the state.
-        self.popup_serial += 1;
-        let serial = self.popup_serial;
-        let closed = cx.entity().downgrade();
-        let opened = closed.clone();
-        let popover = PopoverMenu::new("native-menu", self.menu_of(rows, cx))
-            .touch(self.touch)
-            .min_width(252.)
-            .keyboard(self.keyboard)
-            .on_close(move |w, cx| {
-                let _ = closed.update(cx, |s, cx| {
-                    if s.popup_serial == serial && s.native_context.is_some() {
-                        s.popup_closed(w);
-                        cx.notify();
-                    }
-                });
-            })
-            // Told as it opens, which may be inside this very update: the
-            // handle is kept once it's done.
-            .on_popup(move |popup, _, cx| {
-                let opened = opened.clone();
-                cx.defer(move |cx| {
-                    let _ = opened.update(cx, |s, cx| {
-                        if s.popup_serial == serial {
-                            s.native_context = Some(popup);
-                            cx.notify();
-                        }
-                    });
-                });
-            });
-        let popover = match anchor {
-            Some(anchor) => popover.anchor(anchor),
-            None => popover.at(point),
-        };
-        popover.open_popup(w, cx)
-    }
-
-    /// The open menu, drawn in the window where no native popup stands in
-    /// for it: below its header button, or at the pointer for a context
-    /// menu. Escape, a press or the wheel outside it closes it.
-    pub(super) fn menu_popover(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let menu = self.menu_of(self.menu_rows(), cx);
+    /// The menu, open or fading out: below its button, or at the pointer.
+    /// Escape, a press or the wheel outside it closes it.
+    pub(super) fn menu_popover(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let menu = self.menu.as_ref()?;
         let browser = cx.entity().downgrade();
-        let popover = PopoverMenu::new("menu", menu)
+        let popover = PopoverMenu::new("menu", self.menu_of(menu.rows.clone(), cx))
+            .open(menu.open)
             .touch(self.touch)
             .min_width(252.)
             .keyboard(self.keyboard)
-            .on_close(move |w, cx| {
+            .on_close(move |_, cx| {
                 let _ = browser.update(cx, |s, cx| {
-                    if s.surface.as_ref().is_some_and(Surface::is_menu) {
-                        s.close(w);
-                        cx.notify();
-                    }
+                    s.close_menu();
+                    cx.notify();
                 });
             });
-        let button = |id: &str| self.menu_buttons.borrow().get(id).copied();
-        match &self.surface {
-            Some(Surface::Context(_, at, _)) => popover.at(*at),
-            Some(Surface::Sort) => match button("sort") {
-                Some(bounds) => popover.anchor(bounds).label("Sort"),
-                None => popover.label("Sort"),
+        let popover = match menu.of {
+            MenuOf::Sort => popover.label("Sort"),
+            MenuOf::Main => popover.label("Main menu"),
+            _ => popover,
+        };
+        let popover = match menu.at {
+            MenuAt::Point(at) => popover.at(at),
+            MenuAt::Button(id) => match self.menu_buttons.borrow().get(id) {
+                Some(bounds) => popover.anchor(*bounds),
+                None => popover,
             },
-            _ => match button("actions") {
-                Some(bounds) => popover.anchor(bounds).label("Main menu"),
-                None => popover.label("Main menu"),
-            },
-        }
-        .into_any_element()
+        };
+        Some(popover.into_any_element())
     }
 
     pub(crate) fn context_choices(
@@ -346,8 +293,10 @@ impl Browser {
                 rows.push(("Select", Cmd::Select(e.clone())));
             }
             if !self.viewing_trash() {
-                rows.push(("Copy", Cmd::Copy(Some(e.clone()))));
-                rows.push(("Cut", Cmd::Cut(Some(e.clone()))));
+                // On one of several chosen, they're of them all.
+                let one = (targets.len() < 2).then(|| e.clone());
+                rows.push(("Copy", Cmd::Copy(one.clone())));
+                rows.push(("Cut", Cmd::Cut(one)));
                 rows.push((
                     if targets.len() > 1 {
                         "Rename items…"
@@ -408,11 +357,6 @@ impl Browser {
             .collect()
     }
 
-    pub(crate) fn menu_rows(&self) -> Vec<(ChoiceLabel, Cmd)> {
-        let separators = matches!(self.surface, Some(Surface::Context(..)));
-        self.label_rows(self.choices(), separators)
-    }
-
     /// Icons, shortcuts and group separators for menu choices.
     pub(crate) fn label_rows(
         &self,
@@ -464,7 +408,7 @@ impl Browser {
                     Cmd::HideFromRecent(_, false) => ("eye", "", 3),
                     Cmd::View => (if self.here().list { "grid-2x2" } else { "list" }, "", 3),
                     Cmd::Search => ("search", "Ctrl+F", 3),
-                    Cmd::Settings => ("settings", "", 3),
+                    Cmd::Settings => ("settings", "Ctrl+,", 3),
                     Cmd::About => ("info", "", 3),
                     Cmd::Shortcuts => ("info", "Ctrl+?", 3),
                     Cmd::SplitView => ("panel-left", "Ctrl+\\", 3),
@@ -524,12 +468,10 @@ impl Browser {
             .collect()
     }
 
-    pub(crate) fn choices(&self) -> Vec<(String, Cmd)> {
-        match self.surface {
-            Some(Surface::Context(ref item, _, ref targets)) => {
-                self.context_choices(item.as_ref(), targets)
-            }
-            Some(Surface::Sort) => [
+    pub(crate) fn choices(&self, of: &MenuOf) -> Vec<(String, Cmd)> {
+        match of {
+            MenuOf::Context(item, targets) => self.context_choices(item.as_ref(), targets),
+            MenuOf::Sort => [
                 sorting::Sort::Name,
                 sorting::Sort::Date,
                 sorting::Sort::Size,

@@ -2,6 +2,7 @@
 //! (`Dialog`, `AlertDialog`, `ShortcutsDialog`), its words and answers
 //! Aera's.
 use super::*;
+use crate::ShownDialog;
 use skaera::widgets::motion::Phase;
 use skaera::widgets::{
     AlertDialog, Button, ButtonRole, ComparedFile, Dialog, ResponseAppearance, ShortcutsDialog,
@@ -96,7 +97,11 @@ impl Browser {
             Surface::Shortcuts => ("Keyboard shortcuts", String::new()),
             Surface::QuickLook(e) => ("Quick look", {
                 let position = match &self.quick_search {
-                    Some(saved) => format!("{} of {} results", saved.index + 1, saved.hits.len()),
+                    Some(saved) => format!(
+                        "{} of {} results",
+                        saved.index.unwrap_or(0) + 1,
+                        saved.hits.len()
+                    ),
                     None => self
                         .visible_position(&e.name)
                         .map(|i| format!("{} of {}", i + 1, self.order.len()))
@@ -161,47 +166,28 @@ impl Browser {
                     plan.entries.len()
                 ),
             ),
-            _ => unreachable!(),
         }
     }
 
-    pub(super) fn departing(&mut self, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        // Menus close at once (`Browser::close`): only dialogs get here.
-        // Render the exact live dialog tree throughout exit; no reduced copy.
-        let exit = self.closing.as_ref().unwrap();
-        self.surface = Some(exit.surface.clone());
-        self.field = exit.field.clone();
-        let element = self.overlay(w, cx);
-        self.surface = None;
-        self.field = None;
-        element
-    }
-
-    /// How far the open dialog has come in (or, closing, gone out), for
-    /// Skaera's dialogs: Aera's own motion, which `open` and `close` start.
-    fn dialog_phase(&self, w: &mut Window) -> Phase {
-        let closing = self
-            .closing
+    /// The dialog open, or fading out as it was (Skaera's `Presence`).
+    pub(super) fn dialogs(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let open = self
+            .surface
             .as_ref()
-            .filter(|_| self.surface_motion.is_none());
-        let phase = match closing {
-            Some(exit) => Phase {
-                t: exit.start * (1. - exit.motion.progress()),
-                leaving: true,
-            },
-            None => Phase {
-                t: self.surface_motion.as_ref().map_or(1., Motion::progress),
-                leaving: false,
-            },
-        };
-        let moving = match closing {
-            Some(exit) => exit.motion.sample().3,
-            None => self.surface_motion.as_ref().is_some_and(|m| m.sample().3),
-        };
-        if moving {
-            w.request_animation_frame()
+            .filter(|surface| surface.is_dialog())
+            .map(|surface| ShownDialog {
+                surface: surface.clone(),
+                field: self.field.clone(),
+                serial: self.dialog_serial,
+            });
+        if self.dialog.sync(open.as_ref(), self.animations) {
+            skaera::widgets::motion::next_frame(w);
         }
-        phase
+        let (shown, phase) = self
+            .dialog
+            .shown()
+            .map(|(shown, phase)| (shown.clone(), phase))?;
+        Some(self.overlay(shown, phase, w, cx))
     }
 
     /// What a dialog's button does: `cmd`, while the dialog's still open.
@@ -220,12 +206,18 @@ impl Browser {
         }
     }
 
-    pub(super) fn overlay(&mut self, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let s = self.surface.clone().unwrap();
-        if s.is_menu() {
-            return self.menu_popover(cx);
-        }
-        let phase = self.dialog_phase(w);
+    fn overlay(
+        &mut self,
+        shown: ShownDialog,
+        phase: Phase,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let ShownDialog {
+            surface: s,
+            field,
+            serial,
+        } = shown;
         let (title, msg) = self.dialog_copy(&s);
         let style = dialog_style();
         let close = self.act(Cmd::Close, cx);
@@ -245,17 +237,17 @@ impl Browser {
             | Surface::EmptyTrash(_)
             | Surface::Conflict(..)
             | Surface::Question(..)
-            | Surface::ArchivePassword(..) => self.alert(&s, title, msg, phase, w, cx),
+            | Surface::ArchivePassword(..) => self.alert(&s, field, title, msg, phase, w, cx),
             Surface::Inspect(_) | Surface::InspectMany(_) | Surface::QuickLook(_) => {
                 self.info_dialog(&s, title, msg, phase, w, cx)
             }
-            _ => self.form_dialog(&s, title, msg, phase, &style, w, cx),
+            _ => self.form_dialog(&s, field, title, msg, phase, &style, w, cx),
         };
         // Each dialog opened is drawn under an id of its own, so one opened
         // as another closes takes the keyboard as it comes, as the first
         // did (Skaera's dialog takes it once, kept under its id).
         div()
-            .id(("dialog", self.dialog_serial))
+            .id(("dialog", serial))
             .absolute()
             .inset_0()
             .child(dialog)
@@ -264,9 +256,11 @@ impl Browser {
 
     /// A question to answer: Skaera's `AlertDialog`, its answers Aera's
     /// commands.
+    #[allow(clippy::too_many_arguments)]
     fn alert(
         &self,
         s: &Surface,
+        field: Option<Entity<TextInput>>,
         title: &'static str,
         msg: String,
         phase: Phase,
@@ -357,7 +351,7 @@ impl Browser {
                 answers.push(("dismiss".into(), "Cancel", Plain, Cmd::Close));
                 answers.push(("extract".into(), "Extract", Suggested, Cmd::Apply));
                 default = Some("extract");
-                if let Some(field) = &self.field {
+                if let Some(field) = &field {
                     alert = alert.extra_child(
                         PasswordEntry::new("editor", field.clone())
                             .error(self.name_error.clone())
@@ -419,6 +413,7 @@ impl Browser {
     fn form_dialog(
         &mut self,
         s: &Surface,
+        field: Option<Entity<TextInput>>,
         title: &'static str,
         msg: String,
         phase: Phase,
@@ -462,7 +457,7 @@ impl Browser {
         if matches!(s, Surface::Login) {
             return dialog.child(self.login_body(w, cx)).into_any_element();
         }
-        if let Some(field) = &self.field {
+        if let Some(field) = &field {
             // A dialog's one field, its error (a name that can't be used)
             // under it; a drive's passphrase is a password entry.
             let error = self.name_error.clone();

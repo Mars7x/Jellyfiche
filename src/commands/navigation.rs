@@ -8,6 +8,7 @@ impl Browser {
         };
         if let Some(path) = drive.mount {
             self.close(w);
+            self.focus.focus(w);
             self.go(path, Navigation::Open, cx)
         } else if drive.locked {
             self.open(Surface::Unlock(id), w, cx);
@@ -22,6 +23,7 @@ impl Browser {
             );
         } else {
             self.close(w);
+            self.focus.focus(w);
             self.drive_action(format!("Mounting {}…", drive.name), drives::mount(id), cx);
         }
     }
@@ -40,7 +42,7 @@ impl Browser {
                 s.dismiss_notice(cx);
                 match result {
                     Ok(path) => s.go(path, Navigation::Open, cx),
-                    Err(e) => s.surface = Some(Surface::Notice(drives::describe(&e))),
+                    Err(e) => s.trouble = Some(drives::describe(&e)),
                 }
                 cx.notify()
             });
@@ -63,7 +65,7 @@ impl Browser {
                 match result {
                     Ok(drives::ImageOpened::Mounted(path)) => s.go(path, Navigation::Open, cx),
                     Ok(drives::ImageOpened::Locked(id)) => s.open(Surface::Unlock(id), w, cx),
-                    Err(e) => s.surface = Some(Surface::Notice(drives::describe(&e))),
+                    Err(e) => s.trouble = Some(drives::describe(&e)),
                 }
                 cx.notify()
             });
@@ -125,7 +127,7 @@ impl Browser {
                     Ok(()) => s.flash(format!("{name} can be safely removed"), cx),
                     Err(e) => {
                         s.dismiss_notice(cx);
-                        s.surface = Some(Surface::Notice(drives::describe(&e)))
+                        s.trouble = Some(drives::describe(&e));
                     }
                 }
                 cx.notify()

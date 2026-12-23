@@ -196,9 +196,9 @@ impl Browser {
             )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|s, ev: &MouseDownEvent, w, cx| {
+                cx.listener(|s, ev: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    s.context(None, ev.position, w, cx)
+                    s.context(None, ev.position, cx)
                 }),
             );
         if no_view {
@@ -427,9 +427,8 @@ impl Browser {
         // dialog or menu, nor with touch, where a drag scrolls.
         let searching = matches!(self.surface, Some(Surface::Search));
         let band = !self.touch && (self.surface.is_none() || searching);
-        // Search results' keys work from the search field too: Aera's. A
-        // dialog or menu takes the keys while it's open.
-        let keys = !results && self.surface.is_none();
+        // A dialog takes the keys while it's open.
+        let keys = results || self.surface.is_none();
         // Whether Escape has a selection to clear here; with none, Skaera
         // lets it go on (going back, closing what's open).
         let any_selected = if results {
@@ -589,6 +588,7 @@ impl Browser {
         let browser = cx.entity().downgrade();
         let mut overlay = skaera::widgets::ToastOverlay::new(&self.toasts)
             .palette(&skaera::widgets::Style::current())
+            .focus_ring(&self.ring)
             .on_action(move |action, w, cx| {
                 let cmd = match action.action.as_ref() {
                     "notice-undo" => Cmd::Undo,

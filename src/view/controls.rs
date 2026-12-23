@@ -15,11 +15,10 @@ impl Browser {
         self.keyboard && self.surface.is_none() && self.focus.is_focused(w)
     }
 
-    /// Whether the window shows as active, for its buttons. A popup of its
-    /// own or a file drag takes the keyboard but leaves the window in use,
-    /// so neither dims them.
+    /// Whether the window shows as active, for its buttons. A file drag takes
+    /// the keyboard but leaves the window in use, so it doesn't dim them.
     pub(crate) fn looks_active(&self, w: &Window) -> bool {
-        w.is_window_active() || self.native_context.is_some() || self.drag_files.is_some()
+        w.is_window_active() || self.drag_files.is_some()
     }
 
     /// The window buttons on one side (`right` or left) that the compositor
@@ -107,6 +106,7 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let key = cmd.clone();
+        let own = self.ring.handle(id.into(), cx);
         let crumbs = self.crumbs();
         let last = crumbs.len().saturating_sub(1);
         let paths: Vec<PathBuf> = crumbs.iter().map(|crumb| crumb.path.clone()).collect();
@@ -154,9 +154,11 @@ impl Browser {
         bar.cursor(CursorStyle::Arrow)
             .debug_selector(move || id.to_owned())
             .map(|el| self.ring.control(el, id.into(), RADIUS_BUTTON, cx))
+            // A folder on the way with the focus answers its own.
             .on_key_down(cx.listener(move |s, e: &KeyDownEvent, w, cx| {
                 if matches!(e.keystroke.key.as_str(), "enter" | "space")
                     && !e.keystroke.modifiers.modified()
+                    && own.is_focused(w)
                 {
                     cx.stop_propagation();
                     w.prevent_default();
@@ -245,6 +247,9 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let menu_button = matches!(cmd, Cmd::SortMenu | Cmd::Menu);
+        // With nowhere to go, Back and Forward are faded, and no stop for
+        // the keyboard.
+        let disabled = matches!(cmd, Cmd::Back | Cmd::Forward) && !self.can_step(id);
         // The empty Trash bar's action is a filled button; the header's are
         // flat.
         let role = (id == "empty-trash-action").then_some(ButtonRole::Neutral);
@@ -253,15 +258,10 @@ impl Browser {
         // A menu button is lit, and says so, while its menu is open, its
         // tooltip kept from under it.
         let menu_open = match cmd {
-            Cmd::SortMenu => Some(matches!(self.surface, Some(Surface::Sort))),
-            Cmd::Menu => Some(matches!(self.surface, Some(Surface::Menu))),
+            Cmd::SortMenu | Cmd::Menu => Some(self.menu_button_open(id)),
             _ => None,
         };
-        let keyboard_cmd = cmd.clone();
         let keep_open = matches!(cmd, Cmd::ToggleSearch | Cmd::Apply);
-        let is_overlay = self.surface.is_some() && !keep_open;
-        let exiting =
-            self.surface.is_some() && self.closing.is_some() && self.surface_motion.is_none();
         let style = cx.global::<skaera::widgets::Style>();
         let label = text.clone();
         match role {
@@ -272,6 +272,7 @@ impl Browser {
                 .build(style),
             None => Button::new(id)
                 .flat()
+                .disabled(disabled)
                 .size(if label.is_some() {
                     ButtonSize::Medium
                 } else {
@@ -306,53 +307,75 @@ impl Browser {
             })
         })
         .aria_label(text.clone().unwrap_or_else(|| icon_label(id).to_owned()))
-        .when(menu_button, |el| {
+        .flex_none()
+        .debug_selector(|| id.to_owned())
+        .map(|el| {
+            if disabled {
+                return el;
+            }
+            self.control_presses(el, id, menu_button, keep_open, cmd, cx)
+        })
+        .into_any_element()
+    }
+
+    /// Whether the menu that opens from the button `id` is open.
+    pub(super) fn menu_button_open(&self, id: &str) -> bool {
+        self.menu_shown()
+            .is_some_and(|menu| matches!(menu.at, crate::MenuAt::Button(button) if button == id))
+    }
+
+    /// Put in a menu button, notes where it is, for its menu to open from;
+    /// it paints nothing.
+    pub(super) fn menu_place(&self, id: &'static str) -> impl IntoElement + use<> {
+        let buttons = self.menu_buttons.clone();
+        canvas(
+            move |bounds, _, _| {
+                buttons.borrow_mut().insert(id, bounds);
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+    }
+
+    /// What a header button does with a press: `cmd`, closing what else is
+    /// open unless it's to `keep_open`.
+    fn control_presses(
+        &self,
+        el: Stateful<Div>,
+        id: &'static str,
+        menu_button: bool,
+        keep_open: bool,
+        cmd: Cmd,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let keyboard_cmd = cmd.clone();
+        el.when(menu_button, |el| {
             let cmd = cmd.clone();
             el.on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |s, _: &MouseDownEvent, w, cx| {
-                    if exiting {
-                        return;
-                    }
-                    // Menu buttons open on the press, as native menus do: a
-                    // popup's grab needs a button that is still down.
+                    // Menu buttons open on the press.
                     cx.stop_propagation();
                     s.keyboard = false;
                     s.close(w);
+                    s.focus.focus(w);
+                    w.prevent_default();
                     s.dispatch(cmd.clone(), w, cx);
                 }),
             )
         })
-        // Where a menu button is, for its menu to open from: measured as
-        // it's laid out, painting nothing.
-        .when(menu_button, |el| {
-            let buttons = self.menu_buttons.clone();
-            el.child(
-                canvas(
-                    move |bounds, _, _| {
-                        buttons.borrow_mut().insert(id, bounds);
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .inset_0(),
-            )
-        })
-        .flex_none()
-        .debug_selector(|| id.to_owned())
+        .when(menu_button, |el| el.child(self.menu_place(id)))
         .map(|el| self.ring.control(el, id.into(), RADIUS_BUTTON, cx))
         .on_key_down(cx.listener(move |this, e: &KeyDownEvent, w, cx| {
-            if exiting {
-                return;
-            }
             if matches!(e.keystroke.key.as_str(), "space" | "enter")
                 && !e.keystroke.modifiers.modified()
             {
                 cx.stop_propagation();
                 w.prevent_default();
                 if !e.is_held {
-                    if is_overlay {
-                        this.close(w)
+                    if !keep_open {
+                        this.close(w);
                     }
                     this.dispatch(keyboard_cmd.clone(), w, cx)
                 }
@@ -360,19 +383,18 @@ impl Browser {
         }))
         .gap(px(SPACE_S))
         .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-            if exiting {
-                return;
-            }
             cx.stop_propagation();
             if !menu_button && !e.is_keyboard() && e.standard_click() && !moved_click(e) {
                 this.keyboard = false;
                 if !keep_open {
                     this.close(w);
+                    // Pressed with the pointer, the keyboard stays with the
+                    // files.
+                    this.focus.focus(w);
                 }
                 this.dispatch(cmd.clone(), w, cx)
             }
         }))
-        .into_any_element()
     }
 }
 

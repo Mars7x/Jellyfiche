@@ -249,12 +249,7 @@ fn rapid_toolbar_sequence_toggles_overflow(cx: &mut TestAppContext) {
             ..Default::default()
         });
         w.run_until_parked();
-        w.update(|_, c| {
-            assert_eq!(
-                matches!(browser.read(c).surface, Some(Surface::Menu)),
-                count % 2 == 1
-            )
-        });
+        w.update(|_, c| assert_eq!(browser.read(c).menu_shown().is_some(), count % 2 == 1));
     }
 }
 #[skaera::test]
@@ -385,7 +380,7 @@ fn mouse_history_and_file_activation(cx: &mut TestAppContext) {
     w.update(|_, c| {
         let s = browser.read(c);
         assert!(s.surface.is_none());
-        assert!(s.closing.is_none());
+        assert!(s.menu_shown().is_none());
         assert_eq!(s.here().path, child);
     });
 }
@@ -421,39 +416,38 @@ fn hidden_files_persist_and_feed_the_first_scan_of_a_new_session(cx: &mut TestAp
     next_window.update(|w, c| next.update(c, |s, c| s.dispatch(Cmd::Hidden, w, c)));
     assert!(!crate::preferences::load(&path).unwrap().show_hidden);
 }
-/// Right-clicks at `at`, then opens the compositor popup the app would show
-/// there (UI-test builds otherwise use the in-window menu).
-pub(super) fn open_native_menu(
-    browser: &skaera::Entity<Browser>,
-    w: &mut VisualTestContext,
-    at: skaera::Point<skaera::Pixels>,
-) {
-    use skaera::MouseButton;
-    w.simulate_mouse_down(at, MouseButton::Right, Default::default());
-    w.simulate_mouse_up(at, MouseButton::Right, Default::default());
-    w.run_until_parked();
-    w.update(|win, c| {
-        browser.update(c, |s, c| {
-            assert!(matches!(s.surface, Some(Surface::Context(..))));
-            {
-                let rows = s.menu_rows();
-                s.open_native_context(at, rows, win, c);
-            }
-            // As in the app, the window redraws without the in-window menu.
-            c.notify();
-        })
-    });
-    w.run_until_parked();
-    // Its handle is kept once the update that opened it is done.
-    w.update(|_, c| assert!(browser.read(c).native_context.is_some()));
+/// The rows of the menu that's open.
+pub(super) fn menu_rows(browser: &Browser) -> Vec<(crate::design::ChoiceLabel, Cmd)> {
+    let menu = browser.menu_shown().expect("a menu is open");
+    menu.rows.clone()
 }
-/// Draws every window, including popups, at the current motion clock.
-pub(super) fn draw_all_windows(w: &mut VisualTestContext) {
-    w.cx.update(|c| {
-        for window in c.windows() {
-            let _ = window.update(c, |_, window, _| window.refresh());
-        }
-    });
+/// What the open menu offers, by name.
+pub(super) fn menu_choices(browser: &Browser) -> Vec<(String, Cmd)> {
+    menu_rows(browser)
+        .into_iter()
+        .map(|(label, cmd)| (label.name, cmd))
+        .collect()
+}
+/// Whether a menu of an item, or of the folder, is open: whose, and how many
+/// items it's for.
+pub(super) fn context_of(browser: &Browser) -> Option<(Option<String>, usize)> {
+    match &browser.menu_shown()?.of {
+        crate::MenuOf::Context(item, targets) => Some((
+            item.as_ref().map(|e| e.name.to_string_lossy().into_owned()),
+            targets.len(),
+        )),
+        _ => None,
+    }
+}
+/// Presses the open menu's row called `name`.
+pub(super) fn choose(browser: &skaera::Entity<Browser>, w: &mut VisualTestContext, name: &str) {
+    let rows = w.update(|_, c| menu_choices(browser.read(c)));
+    let at = rows.iter().position(|(row, _)| row == name);
+    let at = at.unwrap_or_else(|| panic!("the menu offers no {name}"));
+    let row: &'static str = format!("menu-choice-{at}").leak();
+    let bounds = w.debug_bounds(row).expect("the row is drawn");
+    w.simulate_mouse_move(bounds.center(), None, Default::default());
+    w.simulate_click(bounds.center(), Default::default());
     w.run_until_parked();
 }
 #[skaera::test]

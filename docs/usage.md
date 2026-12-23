@@ -65,7 +65,7 @@ Split view shows two folders side by side. Press Ctrl+\, or choose Split view
 in the main menu. Do the same again to close it.
 
 - Each side has its own path, history, search and selection.
-- The sidebar acts on the side you last clicked in.
+- The sidebar acts on the side you last used, with the pointer or the keyboard.
 - Drag items from one side to the other to move them.
 
 ### Narrow windows
@@ -110,9 +110,13 @@ For selecting many items, there is a selection mode:
 
 1. Right-click an item, or hold a finger on it, and choose Select. Every item
    gets a circle.
-2. Click items to pick them, or Select all in the header.
+2. Click items to pick them, or press Space or Enter on them. Select all is in
+   the header.
 3. Choose Copy, Cut or Trash in the bar at the bottom. The button with three
    dots has more actions.
+
+Right-click a picked item for a menu that acts on everything you picked. On
+another item, the menu is for that item alone and your picks stay.
 
 The mode ends when you use one of the actions, press Escape or click the cross
 in the header.
@@ -121,9 +125,12 @@ in the header.
 
 - Start typing to filter the folder you're in.
 - Press Ctrl+F to search its subfolders too. Each result shows its folder.
-- Press Down to move into the results, then Enter to open one.
+- Press Enter or Down to move into the results, then Enter to open one. The keys
+  for files work on results too.
+- Keep typing to change the search, or press Up from the first row to go back to
+  it.
 - Right-click a result and choose Open item location to go to its folder.
-- Escape clears the search, then closes it.
+- Escape goes back from the results to the search, clears it, then closes it.
 
 Search looks at names, not at what's inside files. It shows up to 1,000 matches
 and stays on the drive you're on.
@@ -298,6 +305,7 @@ Press Ctrl+? in Aera to see and search this list.
 | Keys | What they do |
 | --- | --- |
 | Enter | Open |
+| Ctrl+Enter | Open in its usual app |
 | Space | Quick look |
 | Alt+Enter | Properties |
 | Alt+Left | Back |
@@ -310,6 +318,7 @@ Press Ctrl+? in Aera to see and search this list.
 | Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Bigger, smaller or standard size |
 | Ctrl+A | Select all |
 | Ctrl+Space | Add to the selection |
+| Shift+arrows | Extend the selection |
 | Escape | Clear the selection |
 | Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut, paste |
 | Ctrl+R | Rename |
@@ -317,15 +326,19 @@ Press Ctrl+? in Aera to see and search this list.
 | Delete | Move to Trash |
 | Ctrl+Z | Undo |
 | Ctrl+Shift+Z or Ctrl+Y | Redo |
-| Ctrl+M or Menu | Open the right-click menu |
+| Ctrl+M or Menu | Open the item's menu, or the place's in the sidebar |
+| Ctrl+Shift+M | Open the folder's own menu |
 | Ctrl+\ | Split view |
 | Ctrl+W | Close split view, or the window |
 | Ctrl+Q | Close the window |
+| Ctrl+, | Settings |
 | Ctrl+? | Keyboard shortcuts |
 
 Tab moves between the parts of the window: the main menu, the places, the header
-and the files. The arrow keys move within a part. Hold Shift with the arrows to
-select a range of files.
+and the files, then the messages at the bottom when there are any. Shift+Tab goes
+the other way. The arrow keys move within a part, and Home, End, Page Up and Page
+Down go further. From the first row of files, Up goes to the header. From the
+first column, Left goes to the sidebar.
 
 ## Touch
 
@@ -344,7 +357,8 @@ Aera describes its window to screen readers such as Orca.
 - Files are a grid or list named by file, and the one you move to is read out.
 - The sidebar is a landmark called Places, and says which place you're in.
 - In text fields, the caret and selected text are followed.
-- Dialogs say their title. Cards for file jobs are announced as they appear.
+- Dialogs say their title. Cards for file jobs are announced as they appear, and
+  so are the number of search results, how many items you've picked, and errors.
 
 An item's kind, its size and its position in the folder aren't read out yet.
 

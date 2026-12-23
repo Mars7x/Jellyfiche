@@ -66,7 +66,11 @@ named one, a dot between words, or an icon that doesn't ship.
 ## Selection mode
 
 - Select, in an item's menu, starts it.
-- Every item gets a circle, and a click picks instead of opening.
+- Every item gets a circle, and a click picks instead of opening. So do Space
+  and Enter.
+- A picked item's menu is for everything picked. Another item's menu is for that
+  item alone, and keeps the picks.
+- Escape leaves the mode from anywhere, and the keyboard goes back to the files.
 - The actions sit in a bar at the bottom. The view leaves room under its last
   item so the bar never covers it.
 - At phone width the mode takes the place of the header and the tabs.
@@ -94,7 +98,11 @@ named one, a dot between words, or an icon that doesn't ship.
 
 ## Menus and dialogs
 
-- Menus open as native popups where they can, so they may pass the window's edge.
+- Menus are Skaera's, drawn in the window. They fade in and rise a little, and
+  fade out.
+- Closed, a menu or dialog gives the keyboard back to what opened it.
+- Something that goes wrong while a dialog is open waits its turn, and is said
+  once that dialog closes.
 - A menu shows the key for each action that has one, written as in the Keyboard
   shortcuts dialog. A test keeps the two the same.
 - Forms, such as Rename, have Cancel and their action in the header. Questions,
@@ -148,7 +156,7 @@ desktop's animations off, everything happens at once.
 | --- | --- |
 | Selecting, pressing, the focus ring | 160 ms |
 | A header's shadow, items gliding to a new place, a drag gliding back | 240 ms |
-| Selection mode coming in | 200 ms |
+| Selection mode and the location field, in and out | 200 ms and 140 ms |
 | A folder opening under a drag | 1.2 s |
 
 Moving pictures land on whole pixels, so their edges stay sharp.
@@ -156,7 +164,12 @@ Moving pictures land on whole pixels, so their edges stay sharp.
 ## Keyboard and touch
 
 - Every action has a key, and none is an F key, as many laptops hide those.
-- Tab moves between the window's parts and the arrows move within one.
+- Tab moves between the window's parts and the arrows move within one. At a
+  part's edge, an arrow goes on to what's nearest that way: up from the files to
+  the header, left to the sidebar.
+- A key acts only on an item that shows it, as chosen or by the focus ring. In a
+  folder just opened with the pointer, the first arrow goes to the first item.
+- Escape undoes one thing at a time: a menu, a dialog, the choice, the search.
 - The focus ring fades after three seconds without a key press.
 - Tab in a dialog passes over Close, which Escape does.
 - Swiping sideways goes back or forward, and the page follows the fingers.

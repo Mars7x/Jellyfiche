@@ -584,14 +584,19 @@ impl Render for Browser {
             self.window_drag(w, cx);
             self.watch_jobs(w, cx);
         }
-        // Once quick look over search has closed, the search comes back,
+        // Once a dialog over a search has closed, the search comes back,
         // unless something it opened has moved to another folder.
         if self.surface.is_none()
-            && self.closing.is_none()
+            && self.dialog.shown().is_none()
             && let Some(saved) = self.quick_search.take()
             && saved.path == self.here().path
         {
             cx.defer_in(w, move |s, w, cx| s.restore_search(saved, w, cx));
+        }
+        if self.surface.as_ref().is_none_or(|s| !s.is_dialog())
+            && let Some(trouble) = self.trouble.take()
+        {
+            cx.defer_in(w, |s, w, cx| s.open(Surface::Notice(trouble), w, cx));
         }
         self.advance_motion(w, cx);
         let floating = skaera::widgets::window::floating(w);
@@ -646,9 +651,9 @@ impl Render for Browser {
         self.pane_width = width - side_w - 2. * MARGIN;
         let quick_shown = matches!(self.surface, Some(Surface::QuickLook(_)))
             || self
-                .closing
-                .as_ref()
-                .is_some_and(|c| matches!(c.surface, Surface::QuickLook(_)));
+                .dialog
+                .shown()
+                .is_some_and(|(shown, _)| matches!(shown.surface, Surface::QuickLook(_)));
         if !quick_shown
             && let Some(quick) = self.quick.take()
             && let Some(image) = quick.image
@@ -686,6 +691,10 @@ impl Render for Browser {
         let lane = lane_width(width - side_w - 2. * MARGIN, cols);
         self.frame_bounds.borrow_mut().clear();
         self.ring.begin();
+        // The items' own focus is ringed at the keyboard's item.
+        self.ring
+            .follow_focus(self.pane_in_use(cx) && !self.focus.is_focused(w));
+        self.place_keyboard(w);
         let directory_focused = self.directory_has_focus(w);
         let mut root = self.window_root(cx);
         // The second pane meets the window's right-hand corners: its own
@@ -749,10 +758,10 @@ impl Render for Browser {
             .px(px(MARGIN))
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|s, ev: &MouseDownEvent, w, cx| {
+                cx.listener(|s, ev: &MouseDownEvent, _, cx| {
                     if s.surface.is_none() || matches!(s.surface, Some(Surface::Search)) {
                         cx.stop_propagation();
-                        s.context(None, ev.position, w, cx);
+                        s.context(None, ev.position, cx);
                     }
                 }),
             )
@@ -762,6 +771,12 @@ impl Render for Browser {
             .when(pane_w.is_some(), |el| {
                 el.capture_any_mouse_down(
                     cx.listener(|s, _: &MouseDownEvent, _, cx| s.set_pane_active(false, cx)),
+                )
+                .capture_key_down(
+                    cx.listener(|s, _: &KeyDownEvent, _, cx| s.set_pane_active(false, cx)),
+                )
+                .capture_key_up(
+                    cx.listener(|s, _: &KeyUpEvent, _, cx| s.set_pane_active(false, cx)),
                 )
             });
         // What's over the page: the header, and under it the location, the
@@ -812,6 +827,10 @@ impl Render for Browser {
         if results && !self.search_status.is_empty() {
             main = main.child(
                 div()
+                    .id("search-status")
+                    .role(skaera::Role::Status)
+                    .aria_live(skaera::Live::Polite)
+                    .aria_label(self.search_status.clone())
                     .px(px(MARGIN))
                     .text_size(skaera::widgets::text::SECONDARY.px())
                     .text_color(rgb(MUTED()))
@@ -820,7 +839,7 @@ impl Render for Browser {
                     .child(self.search_status.clone()),
             );
         }
-        let mut content = self.directory_content(results, lane, directory_focused, w, cx);
+        let content = self.directory_content(results, lane, directory_focused, w, cx);
         let n = if results {
             self.search_hits.len()
         } else {
@@ -829,7 +848,6 @@ impl Render for Browser {
         if n > 0 && self.status.starts_with("Listing incomplete") {
             main = main.child(div().text_color(rgb(ERROR())).child(self.status.clone()))
         }
-        content = content.child(self.operation_feedback(cx));
         if phone && self.browse_root && !self.here().recent {
             self.measure_free_space(cx);
         }
@@ -858,7 +876,17 @@ impl Render for Browser {
         let view = self
             .page_view(main, pages, results, w)
             .child(left)
-            .child(status);
+            .child(status)
+            // A section of their own, for Tab to reach their buttons; over
+            // every page, Recent's too.
+            .child(
+                div()
+                    .id("toasts")
+                    .focus_section()
+                    .absolute()
+                    .inset_0()
+                    .child(self.operation_feedback(cx)),
+            );
         // At phone width, the page view is a page of the stack, which
         // comes and goes as a whole under the header.
         let (mut main, shell) = match &phone_outer {
@@ -947,19 +975,9 @@ impl Render for Browser {
             }
         }
 
-        if self.surface.is_some()
-            && !searching
-            && !editing_location
-            && !self.popup_replaces_surface()
-        {
-            root = root.child(self.ring.raise()).child(self.overlay(w, cx))
-        } else if let Some(exit) = &self.closing {
-            if exit.motion.sample().3 {
-                w.request_animation_frame();
-                root = root.child(self.ring.raise()).child(self.departing(w, cx))
-            } else {
-                self.closing = None
-            }
+        root = root.children(self.menu_popover(cx));
+        if let Some(dialog) = self.dialogs(w, cx) {
+            root = root.child(self.ring.raise()).child(dialog);
         }
         let root = root.child(self.ring.overlay(self.ring_shown(), self.animations));
         if is_pane {

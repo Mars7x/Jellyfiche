@@ -18,6 +18,7 @@ pub enum WindowCommand {
     Forward,
     Up,
     Shortcuts,
+    Settings,
 }
 pub fn window_command(
     key: &str,
@@ -43,6 +44,7 @@ pub fn window_command(
     }
     if !shift {
         match key {
+            "," => return Some(WindowCommand::Settings),
             "f" => return Some(WindowCommand::Search),
             "l" => return Some(WindowCommand::Location),
             _ => {}
@@ -70,9 +72,11 @@ pub const HELP: &[Page] = &[
         "Browsing",
         &[
             ("Open", "Enter"),
+            ("Open in its usual app", "Ctrl+Enter"),
             ("Quick look", "Space"),
             ("Previous in quick look", "Left"),
             ("Next in quick look", "Right"),
+            ("Scroll text in quick look", "Page Up or Page Down"),
             ("Properties", "Alt+Enter"),
             ("Back", "Alt+Left"),
             ("Forward", "Alt+Right"),
@@ -80,6 +84,7 @@ pub const HELP: &[Page] = &[
             ("Edit location", "Ctrl+L"),
             ("Filter this folder", "start typing"),
             ("Search", "Ctrl+F"),
+            ("Go to the first result", "Enter or Down"),
             ("Show hidden files", "Ctrl+H"),
             ("Bigger tiles", "Ctrl+Plus or Ctrl+scroll up"),
             ("Smaller tiles", "Ctrl+Minus or Ctrl+scroll down"),
@@ -91,6 +96,8 @@ pub const HELP: &[Page] = &[
         &[
             ("Select all", "Ctrl+A"),
             ("Add to selection", "Ctrl+Space or Ctrl+click"),
+            ("Extend selection", "Shift+arrows or Shift+click"),
+            ("Clear selection", "Escape"),
             ("Copy", "Ctrl+C"),
             ("Cut", "Ctrl+X"),
             ("Paste", "Ctrl+V"),
@@ -99,15 +106,23 @@ pub const HELP: &[Page] = &[
             ("Move to Trash", "Delete"),
             ("Undo", "Ctrl+Z"),
             ("Redo", "Ctrl+Shift+Z or Ctrl+Y"),
-            ("Context menu", "Ctrl+M or Menu"),
+            ("Item's menu", "Ctrl+M or Menu"),
+            ("Folder's menu", "Ctrl+Shift+M"),
         ],
     ),
     (
         "Window",
         &[
+            ("Next part of the window", "Tab"),
+            ("Previous part of the window", "Shift+Tab"),
+            ("First item", "Home"),
+            ("Last item", "End"),
+            ("A page up", "Page Up"),
+            ("A page down", "Page Down"),
             ("Split view", "Ctrl+\\"),
             ("Close split view or window", "Ctrl+W"),
             ("Close window", "Ctrl+Q"),
+            ("Settings", "Ctrl+,"),
             ("Keyboard shortcuts", "Ctrl+?"),
         ],
     ),
@@ -157,6 +172,10 @@ mod tests {
                 Some(WindowCommand::Location)
             );
         }
+        assert_eq!(
+            window_command(",", true, false, false, Scope::Browser),
+            Some(WindowCommand::Settings)
+        );
         for (key, shift) in [("?", false), ("?", true), ("/", true)] {
             assert_eq!(
                 window_command(key, true, shift, false, Scope::Browser),
@@ -167,7 +186,7 @@ mod tests {
             window_command("/", true, false, false, Scope::Browser),
             None
         );
-        for k in ["f", "l", "w", "q"] {
+        for k in ["f", "l", "w", "q", ","] {
             assert_eq!(window_command(k, true, false, false, Scope::Modal), None);
         }
     }

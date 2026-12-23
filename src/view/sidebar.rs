@@ -343,8 +343,10 @@ impl Browser {
         // Named for its focus ring as before, so the ring stays put as the
         // sidebar is drawn again.
         let row_id = match &cmd {
-            Cmd::Go(path) if id == "place-destination" || id == "share" => {
-                ElementId::Path(path.clone().into())
+            Cmd::Go(path) if id == "place-destination" => ElementId::Path(path.clone().into()),
+            // Its folder may be pinned too, under its path.
+            Cmd::Go(path) if id == "share" => {
+                SharedString::from(format!("share-{}", path.display())).into()
             }
             Cmd::Drive(id) => SharedString::from(id.clone()).into(),
             // Each phone or camera by its address: two (an iPhone's photos
@@ -354,9 +356,6 @@ impl Browser {
         };
         let spring = spring.map(|path| SpringTarget::Place(path, row_id.clone()));
         let countdown = spring.as_ref().and_then(|target| self.countdown_on(target));
-        let exiting =
-            self.surface.is_some() && self.closing.is_some() && self.surface_motion.is_none();
-        let is_overlay = self.surface.is_some();
         let handle = self.ring.handle(row_id.clone(), cx);
         let marker = self.ring.marker(
             row_id.clone(),
@@ -379,41 +378,66 @@ impl Browser {
                 }),
             )
         });
+        let bounds = self.place_bounds.clone();
+        let drawn_for = handle.clone();
+        let place_menu = menu.clone();
         let right_click = menu.map(|choices| {
-            cx.listener(move |s, ev: &MouseDownEvent, w, cx| {
+            cx.listener(move |s, ev: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
-                s.choice_menu(choices.clone(), ev.position, w, cx);
+                s.choice_menu(choices.clone(), ev.position, cx);
             })
         });
-        let press = cx.listener(move |_, _: &MouseDownEvent, _, cx| {
-            if !exiting {
-                cx.stop_propagation();
-            }
-        });
+        let press = |_: &MouseDownEvent, _: &mut Window, cx: &mut App| cx.stop_propagation();
         let keys = {
             let cmd = cmd.clone();
             cx.listener(move |this, e: &KeyDownEvent, w, cx| {
-                if exiting {
+                let (key, m) = (e.keystroke.key.as_str(), e.keystroke.modifiers);
+                // The place's menu, and Properties, as a file's.
+                if key == "menu" || key == "m" && m.control && !m.shift {
+                    cx.stop_propagation();
+                    if !e.is_held
+                        && let Some(choices) = place_menu.clone()
+                    {
+                        this.choice_menu(choices, this.place_bounds.get().center(), cx);
+                    }
                     return;
                 }
-                if matches!(e.keystroke.key.as_str(), "space" | "enter")
-                    && !e.keystroke.modifiers.modified()
-                {
+                if key == "enter" && m.alt && !m.control && !m.shift {
+                    cx.stop_propagation();
+                    let properties = place_menu.iter().flatten();
+                    if let Some((_, cmd)) = properties
+                        .into_iter()
+                        .find(|(_, cmd)| matches!(cmd, Cmd::Inspect(_)))
+                        && !e.is_held
+                    {
+                        this.dispatch(cmd.clone(), w, cx);
+                    }
+                    return;
+                }
+                // Right goes to the files.
+                if key == "right" && !m.modified() {
+                    cx.stop_propagation();
+                    match this.pane.clone().filter(|_| this.pane_active) {
+                        Some(pane) => pane.update(cx, |pane, _| {
+                            pane.keyboard = true;
+                            pane.focus.focus(w)
+                        }),
+                        None => this.focus.focus(w),
+                    }
+                    cx.notify();
+                    return;
+                }
+                if matches!(key, "space" | "enter") && !m.modified() {
                     cx.stop_propagation();
                     w.prevent_default();
                     if !e.is_held {
-                        if is_overlay {
-                            this.close(w)
-                        }
+                        this.close(w);
                         this.dispatch(cmd.clone(), w, cx)
                     }
                 }
             })
         };
         let click = cx.listener(move |this, e: &ClickEvent, w, cx| {
-            if exiting {
-                return;
-            }
             cx.stop_propagation();
             if !e.is_keyboard() && e.standard_click() && !moved_click(e) {
                 this.keyboard = false;
@@ -443,6 +467,18 @@ impl Browser {
                 .on_mouse_down(MouseButton::Left, press)
                 .track_focus(&handle)
                 .child(marker)
+                .child(
+                    canvas(
+                        move |at, w, _| {
+                            if drawn_for.is_focused(w) {
+                                bounds.set(at);
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
                 .on_key_down(keys)
                 .on_click(click)
         };
@@ -500,27 +536,6 @@ impl Browser {
             rows.push((leave.into(), Cmd::Eject(d.id.clone())));
         }
         rows
-    }
-
-    /// A native menu of `choices` at `point`, with nothing in the window
-    /// beneath it (a sidebar place's, or a search result's).
-    pub(crate) fn choice_menu(
-        &mut self,
-        choices: Vec<(String, Cmd)>,
-        point: Point<Pixels>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        #[cfg(all(test, feature = "ui-tests"))]
-        {
-            self.test_menu = choices.clone();
-        }
-        let rows = self.label_rows(choices, true);
-        #[cfg(not(feature = "ui-tests"))]
-        self.open_native_context(point, rows, w, cx);
-        #[cfg(feature = "ui-tests")]
-        let _ = (point, rows, w);
-        cx.notify();
     }
 }
 /// An entry Properties can open for a sidebar folder. It is named by its full

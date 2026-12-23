@@ -4,6 +4,43 @@ Changes that someone using Aera would notice, newest first.
 
 ## Unreleased
 
+### Keyboard
+
+- Delete, Enter and Rename act only on an item you can see is chosen. In a folder
+  you've just opened, the first arrow goes to the first item.
+- Ctrl+M opens the menu of a sidebar place or a search result too, beside it.
+  Ctrl+Shift+M opens the folder's own menu, and Ctrl+, opens Settings.
+- Up from the first row of files goes to the header, and Left from the first
+  column goes to the sidebar.
+- Search results take the same keys as files. Typing on, or Up from the first
+  row, goes back to the search.
+- Escape in search goes back one step at a time. A dialog opened from a search
+  gives the search back.
+- In Recent, Ctrl+Space and Shift with the arrows choose files.
+- In selection mode, Space and Enter tick an item, and Escape leaves the mode
+  from anywhere.
+- Enter on a folder in the path opens that folder.
+- Back and Forward stay focused as you press them, and are faded when there's
+  nowhere to go.
+- Tab reaches the buttons on messages, such as Undo and Cancel.
+- In a split view, the side you use with the keyboard is the one in use.
+- Page Up and Page Down scroll a text in Quick look.
+- Keyboard shortcuts lists more of the keys.
+
+### Menus and dialogs
+
+- Menus fade in and out, and dialogs grow and fade, as in Skiff and Henday.
+- A closed menu or dialog leaves the keyboard on the button that opened it.
+- With several items chosen, Copy and Cut in their menu take them all.
+- In selection mode, right-clicking an item you haven't picked keeps your picks.
+- Messages show in Recent too.
+
+### Screen readers
+
+- Recent says each file as you move to it.
+- The number of search results, how many items are picked and errors in dialogs
+  are announced.
+
 ### File names in full
 
 - Select a file, or move to it with the keyboard, to see its whole name and size

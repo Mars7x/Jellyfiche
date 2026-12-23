@@ -190,7 +190,11 @@ impl Browser {
         if let Some(problem) = problem {
             body = body.child(
                 div()
+                    .id("batch-problem")
                     .debug_selector(|| "batch-problem".into())
+                    .role(skaera::Role::Alert)
+                    .aria_live(skaera::Live::Assertive)
+                    .aria_label(problem.clone())
                     .text_color(rgb(ERROR()))
                     .text_size(skaera::widgets::text::BODY.px())
                     .child(problem),

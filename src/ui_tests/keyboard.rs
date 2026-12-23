@@ -30,7 +30,7 @@ fn location_editor_stays_in_header_and_escape_cancels(cx: &mut TestAppContext) {
     w.update(|_, c| {
         let s = browser.read(c);
         assert_eq!(s.here().path, root.path());
-        assert!(s.closing.is_none());
+        assert!(s.surface.is_none());
     });
     assert!(w.debug_bounds("inline-location").is_none());
     w.simulate_keystrokes("ctrl-f ctrl-l");
@@ -175,7 +175,8 @@ fn tab_reaches_directory_and_down_does_not_jump_sideways(cx: &mut TestAppContext
     w.update(|_, c| assert_eq!(browser.read(c).here().focus, before));
 }
 /// Tab goes round the window's sections, the sidebar's menu, its places,
-/// the header (at Back, its top left) and the files, one stop in each.
+/// the header (at the location: Back has nowhere to go) and the files, one
+/// stop in each.
 #[skaera::test]
 fn tab_goes_round_the_sections(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
@@ -191,7 +192,7 @@ fn tab_goes_round_the_sections(cx: &mut TestAppContext) {
     }
     assert_eq!(
         seen[..4],
-        ["Menu", "Home", "Back", "Files"].map(str::to_owned),
+        ["Menu", "Home", "Location", "Files"].map(str::to_owned),
         "{seen:?}"
     );
     assert_eq!(seen[..4], seen[4..]);
@@ -289,7 +290,7 @@ fn keyboard_ring_tracks_the_owning_scope(cx: &mut TestAppContext) {
     let mut clock = TestClock::freeze();
     // The ring lies just outside its item (option C).
     let ring_for = |b: skaera::Bounds<skaera::Pixels>| b.dilate(skaera::px(3.));
-    w.simulate_keystrokes("right");
+    w.simulate_keystrokes("right right");
     w.run_until_parked();
     let beta = w.debug_bounds("entry-beta").unwrap();
     let ring = w.update(|_, c| browser.read(c).ring.clone());
@@ -459,7 +460,7 @@ fn trash_reselects_next_item_without_enabling_focus_outline(cx: &mut TestAppCont
             s.dispatch(Cmd::Toggle(s.focused().unwrap()), w, c)
         })
     });
-    w.simulate_keystrokes("left");
+    w.simulate_keystrokes("right");
     w.update(|_, c| {
         assert!(
             browser
@@ -475,8 +476,8 @@ fn naming_forms_keep_suffix_and_allow_keyboard_retry(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("original.txt"), b"hello").unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
-    until(w, |w| w.update(|_, c| browser.read(c).focused().is_some()));
-    w.simulate_keystrokes("ctrl-r");
+    until(w, |w| w.debug_bounds("entry-original.txt").is_some());
+    w.simulate_keystrokes("right ctrl-r");
     w.simulate_input("renamed");
     // Round from the field to Cancel, then Rename, in the dialog's header.
     w.simulate_keystrokes("tab tab");
@@ -605,6 +606,7 @@ fn enter_opens_a_file_with_the_tap(cx: &mut TestAppContext) {
     w.update(|win, c| {
         browser.update(c, |s, c| {
             s.focus.focus(win);
+            s.enter_keyboard();
             s.here_mut().focus = Some("photo.png".into());
             c.notify();
         })
@@ -826,7 +828,7 @@ fn at_phone_width_dialogs_and_alerts_are_sheets(cx: &mut TestAppContext) {
         w.update(|win, c| {
             browser.update(c, |s, c| {
                 s.surface = None;
-                s.closing = None;
+                s.dialog = Default::default();
                 s.dispatch(cmd, win, c)
             })
         });
@@ -859,7 +861,7 @@ fn at_phone_width_dialogs_and_alerts_are_sheets(cx: &mut TestAppContext) {
     w.update(|win, c| {
         browser.update(c, |s, c| {
             s.surface = None;
-            s.closing = None;
+            s.dialog = Default::default();
             s.open(Surface::CloseBusy, win, c)
         })
     });
@@ -942,7 +944,7 @@ fn screen_readers_hear_the_keyboards_item(cx: &mut TestAppContext) {
     }
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     until(w, |w| w.debug_bounds("entry-c").is_some());
-    w.simulate_keystrokes("right");
+    w.simulate_keystrokes("right right");
     let on = w.update(|_, c| browser.read(c).here().focus.clone());
     assert_eq!(on.as_deref(), Some(std::ffi::OsStr::new("b")));
     let nodes = w.a11y_tree_with_ids();

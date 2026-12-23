@@ -24,8 +24,8 @@ use aera_core::{
 use catalog::Entry;
 use fields::TextInput;
 use jobs::{Jobs, ResultMsg};
-use motion::{Kind, Motion};
 use names::label;
+use skaera::widgets::motion::{ENTER, EXIT, Presence};
 use skaera::{prelude::*, *};
 use std::{
     collections::HashMap,
@@ -255,14 +255,11 @@ enum Cmd {
 }
 #[derive(Clone)]
 enum Surface {
-    Context(Option<Entry>, Point<Pixels>, Arc<[(OsString, u64)]>),
     Settings,
     Compress(Arc<[(OsString, u64)]>, archive::Format),
     Rename(Entry),
     /// Renames the chosen items together; its state is `Browser::batch`.
     BatchRename,
-    Sort,
-    Menu,
     Inspect(Entry),
     /// Properties of several items chosen together.
     InspectMany(Vec<Entry>),
@@ -293,11 +290,36 @@ enum Surface {
     QuickLook(Entry),
 }
 impl Surface {
-    /// A menu: the sort menu, the main menu or a context menu, which a native
-    /// popup stands in for where it can.
-    fn is_menu(&self) -> bool {
-        matches!(self, Self::Sort | Self::Menu | Self::Context(..))
+    /// Whether it's drawn over the window as a dialog, rather than in the
+    /// header.
+    fn is_dialog(&self) -> bool {
+        !matches!(self, Self::Search | Self::Location)
     }
+}
+/// What a menu is of.
+#[derive(Clone)]
+enum MenuOf {
+    Sort,
+    Main,
+    /// An item of the folder, with those it acts on, or the folder itself.
+    Context(Option<Entry>, Arc<[(OsString, u64)]>),
+    /// A place, a search result or one of Recent's items.
+    Choices,
+}
+/// Where a menu opens.
+#[derive(Clone, Copy)]
+enum MenuAt {
+    Point(Point<Pixels>),
+    /// From the button of this id.
+    Button(&'static str),
+}
+/// The menu in the window, over whatever else is open: a search goes on
+/// under it. Kept once closed, for it to fade out as it was.
+struct OpenMenu {
+    of: MenuOf,
+    at: MenuAt,
+    rows: Vec<(design::ChoiceLabel, Cmd)>,
+    open: bool,
 }
 /// One side of a conflict, as the dialog shows it: its icon, size and when
 /// it was changed, and whether it's the newer.
@@ -353,12 +375,12 @@ impl ConflictFile {
         ])
     }
 }
-struct Closing {
+/// A dialog as it's drawn: kept while it fades out.
+#[derive(Clone)]
+struct ShownDialog {
     surface: Surface,
     field: Option<Entity<TextInput>>,
-    motion: Motion,
-    /// How far in it had come when it began to close, 0 to 1.
-    start: f32,
+    serial: usize,
 }
 /// A folder's listing as kept ([`Browser::listings_kept`]): in the order it
 /// was sorted in, with hidden files shown or not.
@@ -522,14 +544,20 @@ struct QuickLook {
     loading: bool,
     _task: Option<Task<()>>,
 }
-/// A search set aside while quick look shows its results.
+/// A search set aside while a dialog opened from it is open.
 struct SavedSearch {
     path: PathBuf,
     text: String,
     recursive: bool,
     hits: Vec<search::Hit>,
     status: String,
-    index: usize,
+    /// The result the keyboard was on.
+    index: Option<usize>,
+    /// The focus was in the search field, not on the results.
+    typing: bool,
+    /// The results chosen, and whether by ticking them.
+    selected: Vec<(PathBuf, u64)>,
+    select: bool,
 }
 impl SavedSearch {
     /// Quick look's entry for result `index`, named by its relative path.
@@ -718,11 +746,8 @@ pub(crate) struct NoticeExtra {
 }
 struct Browser {
     undo_history: undo::History,
-    /// The native popup menu open, if any (Skaera's `MenuPopup`).
-    native_context: Option<WindowHandle<skaera::widgets::MenuPopup>>,
-    /// Counts native popups opened, so a closed one's news is told apart
-    /// from the current one's.
-    popup_serial: u64,
+    /// The menu open, or fading out.
+    menu: Option<OpenMenu>,
     reflow: Option<Reflow>,
     /// The grid's lane pitch as last drawn, for a reflow when columns change.
     skip_remove_once: bool,
@@ -737,6 +762,8 @@ struct Browser {
     /// one in use (the sidebar acts on it). Only the first pane has these.
     pane: Option<Entity<Browser>>,
     pane_active: bool,
+    /// The key on its way was the second pane's, which left it.
+    pane_keyed: bool,
     /// Where the second pane is, for drops over it.
     pane_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     /// In the second pane: the first, and the width it gives this one.
@@ -773,7 +800,12 @@ struct Browser {
     /// hidden, so a drop or cancel there eases back from what is on screen.
     drag_card_shown: bool,
     trash_animation_path: Option<PathBuf>,
-    removing: Option<(u64, Vec<Entry>, Motion, std::collections::HashSet<OsString>)>,
+    removing: Option<(
+        u64,
+        Vec<Entry>,
+        motion::Removal,
+        std::collections::HashSet<OsString>,
+    )>,
     band: Option<BandStart>,
     details: Option<Result<properties::Details, String>>,
     details_task: Option<Task<()>>,
@@ -970,8 +1002,8 @@ struct Browser {
     about_details: Vec<(SharedString, SharedString)>,
     about_home_scroll: view::Scroll,
     cancel: Arc<std::sync::atomic::AtomicBool>,
-    surface_motion: Option<Motion>,
-    closing: Option<Closing>,
+    /// The dialog open, or fading out.
+    dialog: Presence<ShownDialog>,
     toolbar_shortcuts: bool,
     loading_feedback: Option<Task<()>>,
     /// A folder's first listing is under way (from opening it until it's
@@ -986,9 +1018,6 @@ struct Browser {
     reconciling: bool,
     #[cfg(all(test, feature = "ui-tests"))]
     test_launches: Option<Vec<(PathBuf, bool)>>,
-    /// The last native menu's choices (`choice_menu`), which tests don't open.
-    #[cfg(all(test, feature = "ui-tests"))]
-    test_menu: Vec<(String, Cmd)>,
     pressed: Option<(u64, OsString, u64)>,
     press_origin: Option<PathBuf>,
     file_press: Option<motion::FilePress>,
@@ -1013,6 +1042,18 @@ struct Browser {
     /// is there to hold it.
     page_corner_left: Pixels,
     location_reveal: motion::VisibilityFade,
+    /// Where a range chosen with Shift and the arrows began, among the
+    /// results or in Recent (a folder keeps its own).
+    range_from: Option<usize>,
+    /// The card in Recent the keyboard was last on, for Up from the list.
+    recent_card: usize,
+    /// Where the sidebar's place with the keyboard is, for its menu.
+    place_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
+    /// The key now pressed brought the keyboard's ring back: it had faded.
+    ring_woken: bool,
+    /// What went wrong while something else was open, or out of its reach:
+    /// said in a dialog once none is open.
+    trouble: Option<String>,
     location_field: Option<Entity<TextInput>>,
     /// The search field at phone width while no search is open: Skaera's
     /// entry drawn as it stands ("Search Downloads"), which a tap opens
@@ -1029,12 +1070,12 @@ struct Browser {
     paste_available: bool,
     search_reveal: motion::VisibilityFade,
     search_drawn_progress: f32,
-    /// Whether the default sort order menu is open in the window.
+    /// Whether the default sort order menu is open.
     sort_menu: bool,
     /// Where the default sort order button is, to open its menu under it.
     sort_menu_anchor: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
-    /// Where the header's menu buttons were last drawn, for the native
-    /// menus that open from them.
+    /// Where the buttons that open menus were last drawn, for the menus to
+    /// open from.
     menu_buttons: std::rc::Rc<std::cell::RefCell<HashMap<&'static str, Bounds<Pixels>>>>,
     /// The search field the search row shows, kept while it fades out.
     search_shown: Option<Entity<TextInput>>,
@@ -1170,8 +1211,7 @@ impl Browser {
                                     image.reveal_start = None;
                                 }
                             }
-                            s.surface_motion = None;
-                            s.closing = None
+                            s.dialog = Default::default();
                         }
                         cx.notify()
                     })
@@ -1290,8 +1330,7 @@ impl Browser {
 
         let mut browser = Self {
             undo_history: Default::default(),
-            native_context: None,
-            popup_serial: 0,
+            menu: None,
             reflow: None,
             skip_remove_once: false,
             file_bar: Default::default(),
@@ -1299,6 +1338,7 @@ impl Browser {
             drag_files: None,
             pane: None,
             pane_active: false,
+            pane_keyed: false,
             pane_bounds: Default::default(),
             pane_owner: None,
             assigned_width: None,
@@ -1406,7 +1446,7 @@ impl Browser {
             close_when_done: false,
             logout_hold: None,
             select: false,
-            select_reveal: motion::VisibilityFade::with_duration(view::select_mode::REVEAL_MS),
+            select_reveal: motion::VisibilityFade::over(ENTER, EXIT),
             unticking: Default::default(),
             cols: 1,
             sidebar_scroll: Default::default(),
@@ -1434,8 +1474,7 @@ impl Browser {
             about_details: Vec::new(),
             about_home_scroll: Default::default(),
             cancel: Default::default(),
-            surface_motion: None,
-            closing: None,
+            dialog: Default::default(),
             toolbar_shortcuts: false,
             loading_feedback: None,
             listing: false,
@@ -1444,8 +1483,6 @@ impl Browser {
             reconciling: false,
             #[cfg(all(test, feature = "ui-tests"))]
             test_launches: None,
-            #[cfg(all(test, feature = "ui-tests"))]
-            test_menu: Vec::new(),
             pressed: None,
             press_origin: None,
             file_press: None,
@@ -1465,14 +1502,14 @@ impl Browser {
             pending_cut: None,
             pending_created: None,
             paste_available: false,
-            // Snapping open on Skaera's spring, as its own search bar does.
-            search_reveal: motion::VisibilityFade::with_duration(
-                skaera::widgets::motion::SNAP * 1000.,
-            )
-            .with_curve(skaera::widgets::motion::snap),
+            search_reveal: motion::VisibilityFade::snapping(),
             search_drawn_progress: 0.,
-            location_reveal: motion::VisibilityFade::with_duration(220.)
-                .with_curve(motion::ease_in_out),
+            location_reveal: motion::VisibilityFade::over(ENTER, EXIT),
+            range_from: None,
+            recent_card: 0,
+            place_bounds: Default::default(),
+            ring_woken: false,
+            trouble: None,
             location_field: None,
             rest_search: [view::RestSearch::new(cx), view::RestSearch::new(cx)],
             sort_menu: false,
@@ -1927,7 +1964,7 @@ impl Browser {
                         .map(|e| e.name.clone())
                         .collect();
                     if !removed.is_empty() {
-                        self.removing = Some((epoch, v, Motion::new(Kind::ItemRemove), removed));
+                        self.removing = Some((epoch, v, motion::Removal::new(), removed));
                         cx.notify();
                         return;
                     }
@@ -2043,6 +2080,7 @@ impl Browser {
                     Vec::new()
                 };
                 self.entries = v;
+                self.rename_hits();
                 // Its size may have changed, or it may have gone.
                 self.told = None;
                 for e in &changed {
@@ -2058,9 +2096,13 @@ impl Browser {
                     .as_ref()
                     .and_then(|name| self.visible_position(name))
                     .unwrap_or(previous_position.min(self.order.len().saturating_sub(1)));
+                // Opened with the pointer, the keyboard is on nothing yet,
+                // and its first arrow goes to the first item.
+                let keyed = was_focused.is_some() || self.here().select_focus_on_load;
                 self.here_mut().focus = self
                     .order
                     .get(position)
+                    .filter(|_| keyed)
                     .map(|i| self.entries[*i].name.clone());
                 self.here_mut().focus_position = position;
                 let arrived = std::mem::take(&mut self.here_mut().select_on_load);
@@ -2376,14 +2418,23 @@ impl Browser {
         self.change_watch();
     }
     fn open(&mut self, s: Surface, w: &mut Window, cx: &mut Context<Self>) {
-        self.dismiss_popup(cx);
-        if matches!(s, Surface::Menu) {
-            self.paste_available = cx
-                .read_from_clipboard()
-                .is_some_and(|v| file_clipboard::available(&v));
-        }
+        self.close_menu();
         self.band = None;
         if matches!(self.surface, Some(Surface::Search)) && !matches!(s, Surface::Search) {
+            // A dialog over a search gives it back as it closes.
+            if s.is_dialog() && self.showing_results() {
+                self.quick_search = Some(SavedSearch {
+                    path: self.here().path.clone(),
+                    text: self.search_text.clone(),
+                    recursive: self.search_recursive,
+                    hits: self.search_hits.clone(),
+                    status: self.search_status.clone(),
+                    index: self.result_index,
+                    typing: !self.focus.is_focused(w),
+                    selected: self.chosen_results(),
+                    select: self.select,
+                });
+            }
             self.edit_query(String::new());
         }
         self.name_error = None;
@@ -2492,13 +2543,8 @@ impl Browser {
         }
         self.reset_search();
         self.search_text.clear();
-        self.closing = None;
         self.dialog_scroll = Default::default();
-        // A menu's motion is its own (Skaera's `PopoverMenu`).
-        self.surface_motion = (self.animations && !s.is_menu()).then(|| Motion::new(Kind::Dialog));
-        if !s.is_menu() {
-            self.dialog_serial = self.dialog_serial.wrapping_add(1);
-        }
+        self.dialog_serial = self.dialog_serial.wrapping_add(1);
         self.conflict_files = match &s {
             Surface::Conflict(transfer, names) => {
                 let (sources, dest) = transfer.sources();
@@ -2601,15 +2647,11 @@ impl Browser {
         }
         if let Some(field) = &self.field {
             field.read(cx).focus_handle(cx).focus(w)
-        } else if matches!(s, Surface::QuickLook(_)) {
-            self.focus.focus(w)
         } else if matches!(s, Surface::Settings) {
             // Settings starts on its side list, at the page it shows.
             self.ring
                 .handle(self.settings_page().id().into(), cx)
                 .focus(w)
-        } else if s.is_menu() || matches!(s, Surface::Search | Surface::Location) {
-            self.focus.focus(w)
         }
         // Any other dialog takes the keyboard itself as it opens (Skaera's
         // dialogs: an alert with a destructive answer on its Cancel).
@@ -2618,54 +2660,32 @@ impl Browser {
         }
         self.surface = Some(s);
     }
+    /// Closes the menu or whatever else is open. A dialog gives the focus
+    /// back to what it was opened from (Skaera's dialogs); the search and the
+    /// location leave it on the files.
     fn close(&mut self, w: &mut Window) {
-        // A menu closes at once, as GNOME's do: only dialogs fade out.
-        if let Some(s) = self.surface.clone()
-            && self.animations
-            && self.native_context.is_none()
-            && !s.is_menu()
-            && !matches!(s, Surface::Search | Surface::Location)
-        {
-            self.closing = Some(Closing {
-                surface: s,
-                field: self.field.clone(),
-                motion: Motion::new(Kind::DialogClose),
-                start: self.surface_motion.as_ref().map_or(1., Motion::progress),
-            });
-        }
-        if matches!(self.surface, Some(Surface::Search)) {
+        self.close_menu();
+        let Some(surface) = self.surface.take() else {
+            return;
+        };
+        if matches!(surface, Surface::Search) {
             self.edit_query(String::new());
+        }
+        if !surface.is_dialog() {
+            self.focus.focus(w);
         }
         self.details_task = None;
         self.size_token = None;
         self.size_task = None;
         self.reset_search();
-        self.surface = None;
         self.field = None;
         self.field_watch = None;
-        self.surface_motion = None;
-        self.focus.focus(w)
-    }
-    /// Closes the current surface and any native context popup. A popup must
-    /// still be registered when `close` runs: it closes in its own window, so
-    /// no in-window exit copy may be painted for it.
-    fn close_with_popup(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.close(w);
-        self.dismiss_popup(cx);
-    }
-    /// Closes the native popup menu, if one is open; true if one was.
-    fn dismiss_popup(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(popup) = self.native_context.take() else {
-            return false;
-        };
-        let _ = popup.update(cx, |p, window, cx| p.dismiss(window, cx));
-        true
     }
     fn reset_search(&mut self) {
         self.search_task = None;
         self.search_worker.cancel();
         // Picked among the results, the mode ends with them. Among the files
-        // it stays: a menu opening or closing over them ends up here too.
+        // it stays: a dialog opening or closing over them ends up here too.
         if !self.search_hits.is_empty() {
             self.leave_select();
         }
@@ -2851,7 +2871,7 @@ impl Browser {
                 // Cancelled: the user closed the chooser, and knows.
                 Ok(_) => {}
                 Err(err) => {
-                    s.surface = Some(Surface::Notice(err.to_string()));
+                    s.trouble = Some(err.to_string());
                     cx.notify()
                 }
             });
@@ -3006,7 +3026,7 @@ impl Browser {
     fn is_pinned(&self, path: &Path) -> bool {
         self.places.iter().any(|p| p.bookmark && p.path == path)
     }
-    /// Puts back the search quick look was opened from: the same text,
+    /// Puts back the search a dialog was opened from: the same text,
     /// results and selection, without searching again.
     fn restore_search(&mut self, saved: SavedSearch, w: &mut Window, cx: &mut Context<Self>) {
         self.search_recursive = saved.recursive;
@@ -3015,16 +3035,45 @@ impl Browser {
         self.reset_search();
         self.search_text = saved.text;
         self.search_hits = saved.hits;
+        self.rename_hits();
+        self.search_selected = saved.selected.into_iter().collect();
+        if saved.select {
+            self.select = true;
+            self.select_reveal.retarget(1., self.animations);
+        }
         self.search_status = if saved.status == "Searching…" {
             format!("{} matches", self.search_hits.len())
         } else {
             saved.status
         };
-        self.result_index = Some(saved.index.min(self.search_hits.len().saturating_sub(1)));
-        self.keyboard = true;
-        self.focus.focus(w);
-        self.reveal_row(saved.index / self.cols.max(1), true);
+        self.result_index = saved
+            .index
+            .map(|at| at.min(self.search_hits.len().saturating_sub(1)));
+        self.result_clicked = false;
+        if !saved.typing {
+            self.keyboard = true;
+            self.focus.focus(w);
+        }
+        if let Some(at) = self.result_index {
+            self.reveal_row(at / self.cols.max(1), true);
+        }
         cx.notify();
+    }
+    /// Results in this folder itself take the names their files have now:
+    /// one may have been renamed from the search.
+    fn rename_hits(&mut self) {
+        if self.search_hits.is_empty() {
+            return;
+        }
+        let names: std::collections::HashSet<_> = self.entries.iter().map(|e| &e.name).collect();
+        for hit in &mut self.search_hits {
+            if hit.path.components().count() == 1
+                && !names.contains(&hit.path.as_os_str().to_os_string())
+                && let Some(e) = self.entries.iter().find(|e| e.inode == hit.inode)
+            {
+                hit.path = PathBuf::from(&e.name);
+            }
+        }
     }
     /// Shows `message` at the window's foot for a few seconds.
     fn flash(&mut self, message: String, cx: &mut Context<Self>) {

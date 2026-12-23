@@ -105,7 +105,7 @@ impl Browser {
     }
 
     /// Whether this pane is the one in use: the only one, or the one last
-    /// pressed in.
+    /// pressed in or with the keyboard.
     pub(crate) fn pane_in_use(&self, cx: &App) -> bool {
         match self.pane_owner.as_ref().and_then(|o| o.upgrade()) {
             Some(owner) => owner.read(cx).pane_active,
@@ -177,6 +177,13 @@ impl Browser {
                     .relative()
                     .capture_any_mouse_down(
                         cx.listener(|s, _: &MouseDownEvent, _, cx| s.set_pane_active(true, cx)),
+                    )
+                    .capture_key_down(
+                        cx.listener(|s, _: &KeyDownEvent, _, cx| s.set_pane_active(true, cx)),
+                    )
+                    .on_key_down(cx.listener(|s, _: &KeyDownEvent, _, _| s.pane_keyed = true))
+                    .capture_key_up(
+                        cx.listener(|s, _: &KeyUpEvent, _, cx| s.set_pane_active(true, cx)),
                     )
                     .child(
                         canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})

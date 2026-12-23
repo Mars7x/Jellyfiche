@@ -218,6 +218,7 @@ fn browsing_shortcuts_switch_editors_and_cut_paste_moves_once(cx: &mut TestAppCo
     w.update(|w, c| {
         browser.update(c, |s, _| {
             s.here_mut().focus = Some("sample.txt".into());
+            s.enter_keyboard();
             s.focus.focus(w);
         })
     });
@@ -352,7 +353,6 @@ fn closing_dialog_retains_properties_and_compression_layout(cx: &mut TestAppCont
     w.update(|window, c| {
         browser.update(c, |s, _| {
             s.animations = true;
-            s.surface_motion = None;
             s.close(window);
         })
     });
@@ -375,7 +375,6 @@ fn closing_dialog_retains_properties_and_compression_layout(cx: &mut TestAppCont
     let choices = w.debug_bounds("archive-zip").unwrap();
     w.update(|window, c| {
         browser.update(c, |s, _| {
-            s.surface_motion = None;
             s.close(window);
         })
     });
@@ -470,10 +469,10 @@ fn unavailable_trash_keeps_file_and_reports_failure(cx: &mut TestAppContext) {
     fs::write(&file, b"keep").unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(fixture.path().into(), w, c));
     until(w, |w| {
-        w.update(|_, c| browser.read(c).here().focus.is_some())
+        w.update(|_, c| !browser.read(c).entries.is_empty())
     });
     w.update(|_, c| browser.update(c, |s, _| s.trash_home = None));
-    w.simulate_keystrokes("delete");
+    w.simulate_keystrokes("right delete");
     // It says so in the corner, and stays there, the error a click away.
     until(w, |w| {
         w.update(|_, c| browser.read(c).notice.error.is_some())
@@ -520,9 +519,9 @@ fn a_finished_job_reports_with_its_item_and_undo(cx: &mut TestAppContext) {
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(folder.clone(), w, c));
     w.update(|_, c| browser.update(c, |s, _| s.trash_home = Some(home.clone())));
     until(w, |w| {
-        w.update(|_, c| browser.read(c).here().focus.is_some())
+        w.update(|_, c| !browser.read(c).entries.is_empty())
     });
-    w.simulate_keystrokes("delete");
+    w.simulate_keystrokes("right delete");
     until(w, |w| {
         w.update(|_, c| !browser.read(c).busy && browser.read(c).operation_message(c).is_some())
     });
@@ -564,11 +563,11 @@ fn delete_scope_and_restore_from_trash(cx: &mut TestAppContext) {
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(folder.clone(), w, c));
     w.update(|_, c| browser.update(c, |s, _| s.trash_home = Some(home.clone())));
     until(w, |w| {
-        w.update(|_, c| browser.read(c).here().focus.is_some())
+        w.update(|_, c| !browser.read(c).entries.is_empty())
     });
     w.simulate_keystrokes("ctrl-f delete escape");
     assert!(path.is_file());
-    w.simulate_keystrokes("delete");
+    w.simulate_keystrokes("right delete");
     until(w, |w| {
         w.update(|_, c| !browser.read(c).busy && !path.exists())
     });

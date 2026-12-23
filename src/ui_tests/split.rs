@@ -1,5 +1,5 @@
 //! Split view: two folders side by side.
-use super::browser::{TestClock, until};
+use super::browser::{TestClock, menu_choices, until};
 use crate::{Browser, Cmd, Surface};
 use skaera::{MouseButton, TestAppContext, point, px, size};
 use std::fs;
@@ -120,9 +120,8 @@ fn there_is_no_split_view_at_phone_width(cx: &mut TestAppContext) {
     let menu_offers_split = |w: &mut skaera::VisualTestContext| {
         w.update(|win, c| {
             browser.update(c, |s, c| {
-                s.open(Surface::Menu, win, c);
-                let offered = s
-                    .choices()
+                s.dispatch(Cmd::Menu, win, c);
+                let offered = menu_choices(s)
                     .iter()
                     .any(|(_, cmd)| matches!(cmd, Cmd::SplitView));
                 s.close(win);

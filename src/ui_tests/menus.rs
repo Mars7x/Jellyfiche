@@ -62,9 +62,7 @@ fn keyboard_shortcuts_overlay_opens_from_keys_and_menu(cx: &mut TestAppContext) 
     w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::Menu, win, c)));
     w.update(|_, c| {
         assert!(
-            browser
-                .read(c)
-                .choices()
+            menu_choices(browser.read(c))
                 .iter()
                 .any(|(n, c)| n == "Keyboard shortcuts" && matches!(c, Cmd::Shortcuts))
         )
@@ -79,9 +77,7 @@ fn the_folder_menu_has_no_select_items_mode(cx: &mut TestAppContext) {
     until(w, |w| w.debug_bounds("directory-content").is_some());
     w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::Menu, win, c)));
     w.update(|_, c| {
-        let names: Vec<_> = browser
-            .read(c)
-            .choices()
+        let names: Vec<_> = menu_choices(browser.read(c))
             .into_iter()
             .map(|(n, _)| n)
             .collect();
@@ -111,7 +107,7 @@ fn context_targets_and_empty_space(cx: &mut TestAppContext) {
         ..Default::default()
     });
     w.run_until_parked();
-    w.update(|_,c|{let s=browser.read(c);assert!(matches!(&s.surface,Some(Surface::Context(Some(e),_,group)) if e.name=="beta" && group.len()==2));});
+    w.update(|_, c| assert_eq!(context_of(browser.read(c)), Some((Some("beta".into()), 2))));
     // Open, Open with…, Quick look, then Properties: of both chosen. The
     // first Down lights the first row, as GTK's menus do.
     w.simulate_keystrokes("down down down down");
@@ -130,9 +126,9 @@ fn context_targets_and_empty_space(cx: &mut TestAppContext) {
     w.run_until_parked();
     w.update(|_, c| {
         let s = browser.read(c);
-        assert!(matches!(&s.surface,Some(Surface::Context(None,_,group)) if group.is_empty()));
+        assert_eq!(context_of(s), Some((None, 0)));
         assert!(
-            !s.choices()
+            !menu_choices(s)
                 .iter()
                 .any(|(_, cmd)| matches!(cmd, Cmd::TrashItems(_)))
         );
@@ -140,37 +136,6 @@ fn context_targets_and_empty_space(cx: &mut TestAppContext) {
     w.simulate_keystrokes("down");
     w.simulate_keystrokes("enter");
     w.update(|_, c| assert!(matches!(browser.read(c).surface, Some(Surface::NewFolder))));
-}
-#[skaera::test]
-fn escape_closes_a_header_menu_and_its_popup_at_once(cx: &mut TestAppContext) {
-    let root = tempfile::tempdir().unwrap();
-    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
-    w.run_until_parked();
-    let button = w.debug_bounds("actions").unwrap();
-    // The overflow menu as its real popup, over the menu's own state.
-    w.update(|win, c| {
-        browser.update(c, |s, c| {
-            s.animations = false;
-            s.open(Surface::Menu, win, c);
-            let rows = s.menu_rows();
-            s.open_popup(button.origin, Some(button), rows, win, c)
-                .unwrap();
-        })
-    });
-    w.run_until_parked();
-    let popup = w.update(|_, c| browser.read(c).native_context.unwrap());
-    // Escape in the popup closes it, as `finish(None)`.
-    w.cx.update(|c| popup.update(c, |p, win, c| p.dismiss(win, c)).unwrap());
-    w.run_until_parked();
-    w.update(|_, c| {
-        let s = browser.read(c);
-        assert!(s.native_context.is_none());
-        assert!(
-            s.surface.is_none(),
-            "no in-window copy left for a second Escape"
-        );
-    });
-    assert!(w.debug_bounds("menu-choice-0").is_none());
 }
 #[skaera::test]
 fn context_menu_dismisses_on_outside_press(cx: &mut TestAppContext) {
@@ -182,14 +147,14 @@ fn context_menu_dismisses_on_outside_press(cx: &mut TestAppContext) {
     let entry = w.debug_bounds("entry-file").unwrap().center();
     w.simulate_mouse_down(entry, MouseButton::Right, Modifiers::default());
     w.run_until_parked();
-    assert!(w.update(|_, c| matches!(browser.read(c).surface, Some(Surface::Context(..)))));
+    assert!(w.update(|_, c| context_of(browser.read(c)).is_some()));
     let pane = w.debug_bounds("directory-content").unwrap();
     w.simulate_mouse_down(
         point(pane.right() - px(2.), pane.bottom() - px(2.)),
         MouseButton::Left,
         Modifiers::default(),
     );
-    w.update(|_, c| assert!(browser.read(c).surface.is_none()));
+    w.update(|_, c| assert!(browser.read(c).menu_shown().is_none()));
 }
 #[skaera::test]
 fn pane_padding_accepts_rubber_band_and_context_menu(cx: &mut TestAppContext) {
@@ -217,10 +182,7 @@ fn pane_padding_accepts_rubber_band_and_context_menu(cx: &mut TestAppContext) {
         w.simulate_mouse_up(item.center(), MouseButton::Left, Default::default());
         w.simulate_mouse_down(start, MouseButton::Right, Default::default());
         w.update(|_, c| {
-            assert!(matches!(
-                browser.read(c).surface,
-                Some(Surface::Context(None, ..))
-            ))
+            assert_eq!(context_of(browser.read(c)), Some((None, 0)));
         });
         w.simulate_keystrokes("escape");
     }
@@ -235,7 +197,7 @@ fn main_menu_is_view_only_and_ctrl_r_refreshes(cx: &mut TestAppContext) {
         browser.update(c, |s, c| {
             s.paste_available = true;
             s.dispatch(Cmd::Menu, win, c);
-            assert!(s.choices().iter().all(|(_, cmd)| !matches!(
+            assert!(menu_choices(s).iter().all(|(_, cmd)| !matches!(
                 cmd,
                 Cmd::TrashItems(_)
                     | Cmd::RestoreItems(_)
@@ -254,7 +216,7 @@ fn main_menu_is_view_only_and_ctrl_r_refreshes(cx: &mut TestAppContext) {
     w.update(|win, c| {
         browser.update(c, |s, c| {
             s.dispatch(Cmd::Menu, win, c);
-            assert!(s.choices().iter().all(|(name, _)| name != "Refresh"));
+            assert!(menu_choices(s).iter().all(|(name, _)| name != "Refresh"));
             s.close(win);
             s.focus.focus(win);
         })
@@ -262,45 +224,6 @@ fn main_menu_is_view_only_and_ctrl_r_refreshes(cx: &mut TestAppContext) {
     let before = w.update(|_, c| browser.read(c).epoch);
     w.simulate_keystrokes("ctrl-r f5");
     w.update(|_, c| assert_eq!(browser.read(c).epoch, before));
-}
-#[skaera::test]
-fn a_closing_context_menu_does_not_close_its_replacement(cx: &mut TestAppContext) {
-    use skaera::{point, px};
-    let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("file.txt"), b"").unwrap();
-    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
-    until(w, |w| w.debug_bounds("entry-file.txt").is_some());
-    let mut clock = TestClock::freeze();
-    let at = w.debug_bounds("directory-content").unwrap().center();
-    w.update(|_, c| browser.update(c, |s, _| s.animations = true));
-    open_native_menu(&browser, w, at);
-    // Opening another context menu removes the first popup at once: a
-    // popup still folding away keeps its grab, and Wayland dismisses a new
-    // grabbing popup beside it. The replacement opens on the next frame.
-    let next = point(at.x + px(150.), at.y);
-    w.update(|win, c| {
-        browser.update(c, |s, c| {
-            s.open(Surface::Context(None, next, Vec::new().into()), win, c);
-            {
-                let rows = s.menu_rows();
-                s.open_native_context(next, rows, win, c);
-            }
-            c.notify();
-        })
-    });
-    w.run_until_parked();
-    w.cx.executor()
-        .advance_clock(std::time::Duration::from_millis(20));
-    w.run_until_parked();
-    assert_eq!(w.cx.windows().len(), 2, "only the replacement is open");
-    clock.advance(200);
-    draw_all_windows(w);
-    draw_all_windows(w);
-    w.update(|_, c| {
-        let s = browser.read(c);
-        assert!(s.native_context.is_some());
-        assert!(matches!(s.surface, Some(Surface::Context(..))));
-    });
 }
 #[skaera::test]
 fn menus_mark_the_current_choice_without_label_text(cx: &mut TestAppContext) {
@@ -318,7 +241,7 @@ fn menus_mark_the_current_choice_without_label_text(cx: &mut TestAppContext) {
     w.run_until_parked();
     w.update(|_, c| {
         let s = browser.read(c);
-        let rows = s.menu_rows();
+        let rows = menu_rows(s);
         assert!(rows.iter().all(|(label, _)| !label.name.contains('✓')));
         let checked: Vec<_> = rows
             .iter()
@@ -472,27 +395,11 @@ fn default_sort_order_menu_opens_in_the_dialog(cx: &mut TestAppContext) {
         (from_top - 9.).abs() < 0.5 && (from_right - 9.).abs() < 0.5,
         "{close:?} in {dialog:?}"
     );
-    // A popup of the window's own leaves its buttons looking active.
+    // Dragging its files hands the keyboard to the drag, and leaves the
+    // window's buttons looking active.
     w.deactivate_window();
     w.update(|win, c| {
-        browser.update(c, |s, c| {
-            assert!(!s.looks_active(win));
-            let rows = s.label_rows(s.default_sort_choices(), true);
-            let at = skaera::point(skaera::px(40.), skaera::px(40.));
-            s.open_popup(at, None, rows, win, c).unwrap();
-        })
-    });
-    // Its handle is kept once the update that opened it is done.
-    w.update(|win, c| {
-        assert!(
-            browser.read(c).looks_active(win),
-            "a popup of its own keeps it active"
-        )
-    });
-    // So does dragging its files, which hands the keyboard to the drag.
-    w.update(|win, c| {
         browser.update(c, |s, _| {
-            let popup = s.native_context.take();
             assert!(!s.looks_active(win));
             s.drag_files = Some(crate::DragFiles {
                 moving: true,
@@ -503,13 +410,8 @@ fn default_sort_order_menu_opens_in_the_dialog(cx: &mut TestAppContext) {
             });
             assert!(s.looks_active(win), "a file drag keeps it active");
             s.drag_files = None;
-            s.native_context = popup;
         })
     });
-    w.run_until_parked();
-    let popup = w.update(|_, c| browser.read(c).native_context.unwrap());
-    w.cx.update(|c| popup.update(c, |p, win, c| p.dismiss(win, c)).unwrap());
-    w.run_until_parked();
     w.simulate_mouse_move(close.center(), None, Default::default());
     w.simulate_click(close.center(), Default::default());
     w.run_until_parked();
@@ -571,62 +473,53 @@ fn sort_menu_stays_inside_a_short_window(cx: &mut TestAppContext) {
     }
 }
 #[skaera::test]
-fn a_click_anywhere_else_in_the_window_closes_a_menu_popup(cx: &mut TestAppContext) {
+fn a_click_anywhere_else_in_the_window_only_closes_a_menu(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("alpha"), b"").unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     until(w, |w| w.debug_bounds("entry-alpha").is_some());
+    w.update(|_, c| browser.update(c, |s, _| s.animations = false));
     let button = w.debug_bounds("sort").unwrap();
-    w.update(|win, c| {
-        browser.update(c, |s, c| {
-            s.animations = false;
-            s.open(Surface::Sort, win, c);
-            let rows = s.menu_rows();
-            s.open_popup(button.origin, Some(button), rows, win, c)
-                .unwrap();
-        })
-    });
+    w.simulate_click(button.center(), Default::default());
     w.run_until_parked();
-    w.update(|_, c| assert!(browser.read(c).native_context.is_some()));
-    // A press on the folder, outside the popup: the menu closes, and the
+    w.update(|_, c| assert!(browser.read(c).menu_shown().is_some()));
+    // A press on the folder, outside the menu: the menu closes, and the
     // press does nothing else.
     let elsewhere = w.debug_bounds("entry-alpha").unwrap().center();
     w.simulate_click(elsewhere, Default::default());
     w.run_until_parked();
     w.update(|_, c| {
         let s = browser.read(c);
-        assert!(s.native_context.is_none(), "the popup closed");
-        assert!(s.surface.is_none(), "the menu closed");
+        assert!(s.menu_shown().is_none(), "the menu closed");
         assert!(s.here().selected.is_empty(), "the press didn't also select");
     });
 }
 
 #[skaera::test]
-fn a_click_inside_settings_closes_its_dropdown_popup(cx: &mut TestAppContext) {
+fn a_click_inside_settings_closes_its_dropdown(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("alpha"), b"").unwrap();
     let prefs = tempfile::tempdir().unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
-    until(w, |w| w.update(|_, c| browser.read(c).focused().is_some()));
+    until(w, |w| w.debug_bounds("entry-alpha").is_some());
     w.update(|win, c| {
         browser.update(c, |s, c| {
             s.animations = false;
             s.settings_path = Some(prefs.path().join("settings"));
             s.dispatch(Cmd::Settings, win, c);
+            s.dispatch(
+                Cmd::SettingsPage(crate::view::SettingsPage::Sorting),
+                win,
+                c,
+            );
         })
     });
-    until(w, |w| w.debug_bounds("settings-content").is_some());
+    until(w, |w| w.debug_bounds("default-order").is_some());
     let content = w.debug_bounds("settings-content").unwrap();
-    w.update(|win, c| {
-        browser.update(c, |s, c| {
-            let rows = s.label_rows(s.default_sort_choices(), true);
-            s.open_popup(content.origin, None, rows, win, c).unwrap();
-        })
-    });
+    let button = w.debug_bounds("default-order").unwrap();
+    w.simulate_click(button.center(), Default::default());
     w.run_until_parked();
-    w.update(|_, c| assert!(browser.read(c).native_context.is_some()));
-    // The dialog covers the window: a press on it still reaches the
-    // window's popup check, and the dialog stays.
+    w.update(|_, c| assert!(browser.read(c).sort_menu));
     w.simulate_click(
         content.bottom_right() - skaera::point(skaera::px(8.), skaera::px(8.)),
         Default::default(),
@@ -634,7 +527,7 @@ fn a_click_inside_settings_closes_its_dropdown_popup(cx: &mut TestAppContext) {
     w.run_until_parked();
     w.update(|_, c| {
         let s = browser.read(c);
-        assert!(s.native_context.is_none(), "the popup closed");
+        assert!(!s.sort_menu, "the menu closed");
         assert!(
             matches!(s.surface, Some(Surface::Settings)),
             "Settings stayed"
@@ -663,11 +556,11 @@ fn a_menus_shortcut_hints_match_the_keyboard_shortcuts_dialog(cx: &mut TestAppCo
                 position,
                 ..Default::default()
             }),
-            None => w.update(|win, c| browser.update(c, |s, c| s.open(Surface::Menu, win, c))),
+            None => w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::Menu, win, c))),
         }
         w.run_until_parked();
         w.update(|_, c| {
-            for (label, _) in browser.read(c).menu_rows() {
+            for (label, _) in menu_rows(browser.read(c)) {
                 hints.push((label.name.clone(), label.shortcut));
             }
         });

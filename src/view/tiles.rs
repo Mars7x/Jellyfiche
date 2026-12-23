@@ -1098,7 +1098,7 @@ impl Browser {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .opacity(motion.sample().1)
+                .opacity(motion.sample().0)
                 .when(list, |v| v.w_full().h(px(self.list_row())).px(px(8.)))
                 .when(!list, |v| {
                     v.flex_col()
@@ -1106,7 +1106,7 @@ impl Browser {
                         .h(px(self.tile_size()))
                         .justify_center()
                 })
-                .child(self.paint_frame(&e, list, motion.sample().2, None))
+                .child(self.paint_frame(&e, list, motion.sample().1, None))
                 .child(filename_caption(
                     caption(&e, self.show_extensions),
                     list,

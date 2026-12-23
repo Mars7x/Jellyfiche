@@ -245,31 +245,12 @@ impl Browser {
             .detach();
     }
 
-    /// The menu of Recent's item `item`, at its card or row, from the keys.
-    fn recent_menu_key(
-        &mut self,
-        item: Option<crate::recent::Item>,
-        current: Option<usize>,
-        held: bool,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(item) = item.filter(|_| !held) {
-            let at = self
-                .recent_bounds
-                .borrow()
-                .get(&current.unwrap_or(0))
-                .map_or(point(px(0.), px(0.)), |b| b.center());
-            self.choice_menu(self.recent_choices(&item), at, w, cx);
-        }
-    }
-
-    /// The keys Recent answers itself, on its own items: moving between them,
-    /// opening, quick look, properties and their menu, choosing them all
-    /// (Ctrl+A) and none (Escape). Keys for the folder's items (copy, cut,
-    /// rename, Trash) do nothing here, as there is no folder; everything
-    /// else, from Ctrl+\\ to Ctrl+W, goes on as anywhere. True when the key
-    /// was Recent's.
+    /// The keys Recent answers itself, on its own items, while it has the
+    /// focus: moving between them and choosing them, opening, quick look,
+    /// properties and their menu. Keys for the folder's items (rename,
+    /// paste, Trash) do nothing here, as there is no folder; everything
+    /// else, from Ctrl+\\ to Ctrl+W, goes on as anywhere, and an arrow at
+    /// an edge to what's nearest that way. True when the key was Recent's.
     pub(crate) fn recent_key(
         &mut self,
         k: &str,
@@ -281,114 +262,138 @@ impl Browser {
         let n = self.recent_items.len();
         let current = self.recent_focus.filter(|i| *i < n);
         let item = current.map(|i| self.recent_items[i].clone());
-        if m.control {
-            return match k {
-                "enter" => {
-                    if let Some(item) = item.filter(|_| !held) {
-                        self.dispatch(Cmd::OpenMatch(recent_hit(&item)), w, cx);
-                    }
-                    true
-                }
-                // Ctrl+M, the menu, as the Menu key.
-                "m" => {
-                    self.recent_menu_key(item, current, held, w, cx);
-                    true
-                }
-                "a" => {
-                    self.recent_selected = self
-                        .recent_items
-                        .iter()
-                        .map(|i| (i.path.clone(), i.inode))
-                        .collect();
-                    cx.notify();
-                    true
-                }
-                // Picked items copy and cut as a folder's do.
-                "c" | "x" => {
-                    if !held {
-                        let cut = k == "x";
-                        self.dispatch(if cut { Cmd::Cut(None) } else { Cmd::Copy(None) }, w, cx);
-                    }
-                    true
-                }
-                // Rename has nothing to rename here.
-                "v" | "space" | "r" => true,
-                _ => false,
-            };
+        if let Some(to) = self.recent_step(k, m, current) {
+            self.recent_move(to, m);
+            cx.notify();
+            return true;
         }
-        if m.alt {
-            if k == "enter" {
-                if let Some(item) = item.filter(|_| !held) {
-                    self.dispatch(Cmd::Inspect(Self::recent_entry(&item)), w, cx);
+        let cmd = match k {
+            "enter" if m.alt => item.map(|item| Cmd::Inspect(Self::recent_entry(&item))),
+            _ if m.alt => return false,
+            "enter" => {
+                if let Some(item) = item.as_ref().filter(|_| !held && !m.control) {
+                    self.key_tap(item.path.as_os_str(), item.inode, item.directory);
+                }
+                item.map(|item| Cmd::OpenMatch(recent_hit(&item)))
+            }
+            "menu" | "m" if k == "menu" || m.control => {
+                if let (Some(at), Some(item), false) = (current, item, held) {
+                    let bounds = self.recent_bounds.borrow().get(&at).copied();
+                    let view = self.recent_scroll.handle.bounds();
+                    let point = bounds.unwrap_or(view).center();
+                    let entry = Self::recent_entry(&item);
+                    self.item_menu(super::item::Source::Recent(at), &entry, point, cx);
                 }
                 return true;
             }
-            return false;
+            "space" if m.control => {
+                if let (Some(at), Some(item), false) = (current, item, held) {
+                    let entry = Self::recent_entry(&item);
+                    self.toggle_pick(super::item::Source::Recent(at), &entry);
+                }
+                return true;
+            }
+            "space" => item.map(|item| Cmd::QuickLook(Self::recent_entry(&item))),
+            "a" if m.control => {
+                self.recent_selected = self
+                    .recent_items
+                    .iter()
+                    .map(|i| (i.path.clone(), i.inode))
+                    .collect();
+                return true;
+            }
+            // The chosen items, or the one the keyboard is on, as in a folder.
+            "c" | "x" if m.control => {
+                let one = item
+                    .filter(|_| self.recent_selected.is_empty())
+                    .map(|item| Self::recent_entry(&item));
+                Some(if k == "x" {
+                    Cmd::Cut(one)
+                } else {
+                    Cmd::Copy(one)
+                })
+            }
+            // Nothing to rename, paste into or put in Trash here.
+            "v" | "r" if m.control => None,
+            "delete" if !m.control => None,
+            "escape" if !self.recent_selected.is_empty() => {
+                self.recent_selected.clear();
+                return true;
+            }
+            _ => return false,
+        };
+        if let Some(cmd) = cmd.filter(|_| !held) {
+            self.dispatch(cmd, w, cx);
+        }
+        true
+    }
+
+    /// Where `k` moves the keyboard in Recent; `None` for another key, or at
+    /// an edge. The cards sit in a row above the list: across them, Left and
+    /// Right move, Down goes to the list, and Up from it to the card last
+    /// on. At phone width they're a grid.
+    fn recent_step(&self, k: &str, m: Modifiers, current: Option<usize>) -> Option<usize> {
+        let n = self.recent_items.len();
+        let last = n.checked_sub(1)?;
+        if m.alt || !crate::focus::navigation_key(k) || k == "tab" {
+            return None;
+        }
+        // Extractions take the first places, and aren't items to go to.
+        let lead = self.recent_lead();
+        let cards = self.recent_cards() - lead;
+        let Some(i) = current else {
+            return Some(if k == "end" { last } else { 0 });
+        };
+        if self.phone {
+            let columns = self.recent_cards();
+            let shape = skaera::widgets::collections::Shape {
+                count: n + lead,
+                columns,
+                page_rows: 2,
+            };
+            if k == "left" && (i + lead).is_multiple_of(columns) {
+                return None;
+            }
+            return shape.step(k, Some(i + lead))?.checked_sub(lead);
         }
         match k {
-            "escape" if !self.recent_selected.is_empty() => {
-                self.leave_select();
-                self.recent_selected.clear();
-                cx.notify();
-                true
-            }
-            "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" => {
-                if n == 0 {
-                    return true;
-                }
-                let i = current.unwrap_or(0);
-                // Extractions take the first places, and aren't items to go
-                // to.
-                let lead = self.recent_lead();
-                let cards = self.recent_cards() - lead;
-                // The cards sit in a row above the list: across them, left
-                // and right move; down from them goes to the list. At phone
-                // width they're a grid: up and down move a row.
-                let grid = self.phone;
-                let j = match (k, current) {
-                    (_, None) => 0,
-                    ("up" | "down", _) if grid => {
-                        let columns = cards + lead;
-                        let place =
-                            crate::focus::vertical_item(i + lead, columns, n + lead, k == "down");
-                        place.checked_sub(lead).unwrap_or(i)
-                    }
-                    ("home", _) => 0,
-                    ("end", _) => n - 1,
-                    ("left", _) => i.saturating_sub(1),
-                    ("right", _) => (i + 1).min(n - 1),
-                    ("up", _) if i < cards => i,
-                    ("up", _) => i - 1,
-                    ("down", _) if i < cards => cards.min(n - 1),
-                    ("down", _) => (i + 1).min(n - 1),
-                    ("pageup", _) => i.saturating_sub(8),
-                    _ => (i + 8).min(n - 1),
-                };
-                self.recent_focus = Some(j);
-                self.reveal_recent(j);
-                cx.notify();
-                true
-            }
-            "enter" => {
-                if let Some(item) = item.filter(|_| !held) {
-                    self.key_tap(item.path.as_os_str(), item.inode, item.directory);
-                    self.dispatch(Cmd::OpenMatch(recent_hit(&item)), w, cx);
-                }
-                true
-            }
-            "space" => {
-                if let Some(item) = item.filter(|_| !held) {
-                    self.dispatch(Cmd::QuickLook(Self::recent_entry(&item)), w, cx);
-                }
-                true
-            }
-            "menu" => {
-                self.recent_menu_key(item, current, held, w, cx);
-                true
-            }
-            "delete" => true,
-            _ => false,
+            "home" => Some(0),
+            "end" => Some(last),
+            "left" if i < cards => i.checked_sub(1),
+            "left" => None,
+            "right" => Some((i + 1).min(last)),
+            "up" if i < cards => None,
+            "up" if i == cards => Some(self.recent_card.min(i.saturating_sub(1))),
+            "up" => Some(i - 1),
+            "down" if i < cards => (cards <= last).then_some(cards),
+            "down" => (i < last).then_some(i + 1),
+            "pageup" => Some(i.saturating_sub(8)),
+            _ => Some((i + 8).min(last)),
         }
+    }
+
+    /// The keyboard moves to item `to`: with Shift, choosing all the way
+    /// from where that began; with Ctrl or in selection mode, choosing
+    /// nothing.
+    fn recent_move(&mut self, to: usize, m: Modifiers) {
+        if m.shift {
+            let from = self.range_from.or(self.recent_focus).unwrap_or(to);
+            self.range_from = Some(from);
+            self.recent_selected = aera_core::selection::range(&self.recent_items, from, to)
+                .iter()
+                .map(|i| (i.path.clone(), i.inode))
+                .collect();
+        } else {
+            self.range_from = None;
+            if !m.control && !self.select {
+                self.recent_selected.clear();
+            }
+        }
+        if to < self.recent_card_items() {
+            self.recent_card = to;
+        }
+        self.recent_focus = Some(to);
+        self.reveal_recent(to);
     }
 
     /// An item's picture at `zoom`, drawn as a tile's is, sinking with a
@@ -736,6 +741,9 @@ impl Browser {
     }
 
     pub(super) fn recent_choices(&self, item: &crate::recent::Item) -> Vec<(String, Cmd)> {
+        if let Some(rows) = self.picked_choices(&item.path, item.inode) {
+            return rows;
+        }
         let e = Self::recent_entry(item);
         let mut rows = vec![("Open".to_string(), Cmd::OpenMatch(recent_hit(item)))];
         if !item.directory {
@@ -1167,9 +1175,9 @@ impl Browser {
             .recent_scroll
             .attach(div().id("recent-page"))
             .debug_selector(|| "recent-page".into())
-            // It holds the keyboard as the file view does, so window keys
-            // such as Ctrl+W and Ctrl+Q reach it.
-            .track_focus(&self.focus)
+            // With no items to hold the keyboard, it does, so window keys
+            // such as Ctrl+W and Ctrl+Q have somewhere to go.
+            .when(items.is_empty(), |page| page.track_focus(&self.focus))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|s, e: &MouseDownEvent, w, cx| {
@@ -1258,6 +1266,11 @@ impl Browser {
                 lazy: self.recent_lazy.clone(),
                 scroll: self.recent_scroll.handle.clone(),
                 rows_top: self.recent_rows_top.clone(),
+                focus: self.focus.clone(),
+                current: self
+                    .recent_focus
+                    .filter(|at| *at < items.len())
+                    .map(|at| lead + at),
             });
         }
         // It scrolls as the file view and the sidebar do: eased, with the
@@ -1299,6 +1312,11 @@ struct RecentViews {
     /// Where the list starts down the page, for the keyboard to find a row
     /// not built.
     rows_top: std::rc::Rc<std::cell::Cell<Option<f32>>>,
+    /// The page's focus, which the view with the keyboard's item holds, for
+    /// screen readers to hear that item.
+    focus: FocusHandle,
+    /// The keyboard's item, by its place after the extractions.
+    current: Option<usize>,
 }
 
 impl RenderOnce for RecentViews {
@@ -1313,6 +1331,8 @@ impl RenderOnce for RecentViews {
             lazy,
             scroll,
             rows_top,
+            focus,
+            current,
         } = self;
         let style = skaera::widgets::Style::current();
         let in_page = Windowing::in_page(&lazy, &scroll);
@@ -1327,20 +1347,25 @@ impl RenderOnce for RecentViews {
         // Selection and keys are Aera's (`recent_key`): the views place
         // and fill the items.
         macro_rules! shown {
-            ($view:expr) => {
-                $view
-                    .mode(SelectionMode::None)
+            ($view:expr, $current:expr, $focused:expr) => {{
+                let view = $view;
+                let view = if $focused { view.focus(&focus) } else { view };
+                view.cursor($current)
+                    .mode(SelectionMode::Multiple)
                     .item_presses(false)
                     .keys(false)
                     .rubber_band(false)
                     .build(&style, w, cx)
-            };
+            }};
         }
+        let in_cards = current.is_none_or(|at| at < cards);
         let id = if phone { "recent-grid" } else { "recent-cards" };
         let grid = shown!(
             GridView::new(id, in_page.clone(), cards, layout, card)
                 .label("Recent files")
-                .fill(Some(file_radius(false)))
+                .fill(Some(file_radius(false))),
+            current.filter(|_| in_cards),
+            in_cards
         );
         let mut views = div().flex().flex_col();
         if phone {
@@ -1352,6 +1377,7 @@ impl RenderOnce for RecentViews {
                 .child(sidebar_heading("Jump back in").px_0())
                 .child(grid);
             if !days.is_empty() {
+                let lead = cards - days[0].1[0];
                 let mut list = div()
                     .debug_selector(|| "recent-list".into())
                     .relative()
@@ -1378,6 +1404,9 @@ impl RenderOnce for RecentViews {
                     let browser = browser.clone();
                     let indices: std::rc::Rc<[usize]> = rows.into();
                     let count = indices.len();
+                    let here = current
+                        .filter(|_| !in_cards)
+                        .and_then(|at| indices.iter().position(|i| lead + i == at));
                     let item = move |at: usize, w: &mut Window, cx: &mut App| {
                         let index = indices[at];
                         browser
@@ -1396,7 +1425,9 @@ impl RenderOnce for RecentViews {
                             )
                             .gap(ROW_SPACING)
                             .label(day.title())
-                            .fill(Some(file_radius(true)))
+                            .fill(Some(file_radius(true))),
+                            here,
+                            here.is_some()
                         )),
                     );
                 }

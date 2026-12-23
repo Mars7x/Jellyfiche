@@ -17,44 +17,18 @@ pub use skaera::widgets::motion::freeze_clock;
 /// not depend on scheduling.
 pub use skaera::widgets::motion::{elapsed, now};
 use std::time::Instant;
-#[derive(Clone, Copy)]
-pub enum Kind {
-    ItemRemove,
-    Dialog,
-    DialogClose,
-}
-pub struct Motion {
-    pub kind: Kind,
-    start: Instant,
-}
+/// An item removed from the folder, shrinking a little as it fades.
+pub struct Removal(Instant);
 /// The ease-out every glide in Aera shares, the core's so its curves match.
 pub use aera_core::drag_motion::ease;
-/// Symmetric ease-in-out (smootherstep): no velocity jump at either end.
-pub use skaera::widgets::motion::ease_in_out;
-impl Motion {
-    pub fn new(kind: Kind) -> Self {
-        Self { kind, start: now() }
+impl Removal {
+    pub fn new() -> Self {
+        Self(now())
     }
-    /// How far through it is, 0 to 1, as the clock runs.
-    pub fn progress(&self) -> f32 {
-        (elapsed(self.start).as_secs_f32() * 1000. / self.duration_ms()).min(1.)
-    }
-    fn duration_ms(&self) -> f32 {
-        match self.kind {
-            Kind::ItemRemove => 70.,
-            // Skaera's: a dialog snaps in on its spring over SNAP and goes
-            // over EXIT, as Skaera times its own.
-            Kind::DialogClose => skaera::widgets::motion::EXIT * 1000.,
-            Kind::Dialog => skaera::widgets::motion::SNAP * 1000.,
-        }
-    }
-    pub fn sample(&self) -> (f32, f32, f32, bool) {
-        let t = self.progress();
-        match self.kind {
-            Kind::ItemRemove => (0., 1. - ease(t), 1. - 0.04 * ease(t), t < 1.),
-            Kind::Dialog => (0., ease(t), 1., t < 1.),
-            Kind::DialogClose => (0., 1. - ease(t), 1., t < 1.),
-        }
+    /// Its opacity, its scale, and whether it's still going.
+    pub fn sample(&self) -> (f32, f32, bool) {
+        let t = (elapsed(self.0).as_secs_f32() / 0.07).min(1.);
+        (1. - ease(t), 1. - 0.04 * ease(t), t < 1.)
     }
 }
 
@@ -97,20 +71,22 @@ impl FilePress {
 }
 
 pub struct VisibilityFade {
-    duration_ms: f32,
+    /// How long it takes to come, and to go.
+    duration_ms: [f32; 2],
     from: f32,
     to: f32,
     start: Instant,
-    curve: fn(f32) -> f32,
+    /// The curve it comes on, and goes on.
+    curve: [fn(f32) -> f32; 2],
 }
 impl Default for VisibilityFade {
     fn default() -> Self {
         Self {
-            duration_ms: 140.,
+            duration_ms: [140.; 2],
             from: 0.,
             to: 0.,
             start: now(),
-            curve: ease,
+            curve: [ease; 2],
         }
     }
 }
@@ -132,12 +108,29 @@ impl VisibilityFade {
     }
     pub fn with_duration(duration_ms: f32) -> Self {
         Self {
-            duration_ms,
+            duration_ms: [duration_ms; 2],
+            ..Self::default()
+        }
+    }
+    /// Coming over `enter` seconds and going over `exit`: Skaera's times.
+    pub fn over(enter: f32, exit: f32) -> Self {
+        Self {
+            duration_ms: [enter * 1000., exit * 1000.],
             ..Self::default()
         }
     }
     pub fn with_curve(self, curve: fn(f32) -> f32) -> Self {
-        Self { curve, ..self }
+        Self {
+            curve: [curve; 2],
+            ..self
+        }
+    }
+    /// Snapping in on Skaera's spring, and easing out: its search bar's.
+    pub fn snapping() -> Self {
+        use skaera::widgets::motion::{EXIT, SNAP, snap};
+        let mut fade = Self::over(SNAP, EXIT);
+        fade.curve[0] = snap;
+        fade
     }
     pub fn retarget(&mut self, target: f32, animate: bool) {
         if !animate {
@@ -153,9 +146,10 @@ impl VisibilityFade {
         self.start = now();
     }
     pub fn sample(&self) -> (f32, bool) {
-        let t = elapsed(self.start).as_secs_f32() * 1000. / self.duration_ms;
+        let way = usize::from(self.to < self.from);
+        let t = elapsed(self.start).as_secs_f32() * 1000. / self.duration_ms[way];
         (
-            self.from + (self.to - self.from) * (self.curve)(t),
+            self.from + (self.to - self.from) * (self.curve[way])(t),
             t < 1. && self.from != self.to,
         )
     }
@@ -172,23 +166,5 @@ mod fade_tests {
         assert!(fade.sample().1);
         fade.start = Instant::now() - std::time::Duration::from_millis(150);
         assert_eq!(fade.sample(), (0., false));
-    }
-}
-
-#[cfg(test)]
-mod switch_tests {
-    use super::*;
-    #[test]
-    fn ease_in_out_is_symmetric_and_starts_and_ends_at_rest() {
-        assert_eq!(ease_in_out(0.), 0.);
-        assert_eq!(ease_in_out(1.), 1.);
-        assert!((ease_in_out(0.5) - 0.5).abs() < 1e-6);
-        for i in 1..50 {
-            let t = i as f32 / 100.;
-            assert!((ease_in_out(t) + ease_in_out(1. - t) - 1.).abs() < 1e-5);
-            assert!(ease_in_out(t + 0.01) > ease_in_out(t));
-        }
-        // Near-zero slope at both ends: no jump when a transition starts or settles.
-        assert!(ease_in_out(0.02) < 0.001 && ease_in_out(0.98) > 0.999);
     }
 }

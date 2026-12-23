@@ -177,16 +177,15 @@ impl Browser {
         source: Source,
         entry: &Entry,
         point: Point<Pixels>,
-        w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match source {
-            Source::Folder => self.context(Some(entry.clone()), point, w, cx),
-            Source::Search(pos) => self.search_context(pos, point, w, cx),
+            Source::Folder => self.context(Some(entry.clone()), point, cx),
+            Source::Search(pos) => self.search_context(pos, point, cx),
             Source::Recent(index) => {
                 if let Some(item) = self.recent_items.get(index) {
                     let choices = self.recent_choices(item);
-                    self.choice_menu(choices, point, w, cx);
+                    self.choice_menu(choices, point, cx);
                 }
             }
         }
@@ -310,10 +309,10 @@ impl Browser {
             }))
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |s, ev: &MouseDownEvent, w, cx| {
+                cx.listener(move |s, ev: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
                     if epoch == s.epoch {
-                        s.item_menu(source, &menu, ev.position, w, cx);
+                        s.item_menu(source, &menu, ev.position, cx);
                     }
                 }),
             )

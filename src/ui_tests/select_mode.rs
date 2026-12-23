@@ -33,21 +33,8 @@ pub(super) fn select_from_menu(
     w: &mut VisualTestContext,
     selector: &'static str,
 ) {
-    let select = item_menu(browser, w, selector)
-        .into_iter()
-        .find(|(name, _)| name == "Select");
-    let (_, cmd) = select.expect("Select is offered");
-    w.update(|win, c| {
-        browser.update(c, |s, c| {
-            // A result's menu leaves the search open under it.
-            if !matches!(s.surface, Some(crate::Surface::Search)) {
-                s.close(win);
-            }
-            s.dispatch(cmd, win, c);
-            c.notify();
-        })
-    });
-    w.run_until_parked();
+    item_menu(browser, w, selector);
+    choose(browser, w, "Select");
 }
 
 /// Right-clicks the item `selector` names: what its menu offers.
@@ -57,18 +44,11 @@ fn item_menu(
     selector: &'static str,
 ) -> Vec<(String, Cmd)> {
     let at = w.debug_bounds(selector).unwrap().center();
-    w.update(|_, c| browser.update(c, |s, _| s.test_menu.clear()));
     w.simulate_mouse_move(at, None, Modifiers::default());
     w.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
     w.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
     w.run_until_parked();
-    w.update(|_, c| {
-        let s = browser.read(c);
-        match s.surface {
-            Some(crate::Surface::Context(..)) => s.choices(),
-            _ => s.test_menu.clone(),
-        }
-    })
+    w.update(|_, c| menu_choices(browser.read(c)))
 }
 
 fn launches(browser: &Entity<Browser>, w: &mut VisualTestContext) -> usize {
@@ -282,7 +262,7 @@ fn ticks_keep_their_size_and_circles_fade_out_whole(cx: &mut TestAppContext) {
     at_ms(w, 2000);
     let full = w.debug_bounds("pick-circle").unwrap().size.width;
     w.update(|_, c| browser.update(c, |s, _| s.leave_select()));
-    at_ms(w, 2000 + (crate::view::select_mode::REVEAL_MS / 2.) as u64);
+    at_ms(w, 2000 + (skaera::widgets::motion::ENTER * 500.) as u64);
     let half = w
         .debug_bounds("pick-circle")
         .expect("still fading")

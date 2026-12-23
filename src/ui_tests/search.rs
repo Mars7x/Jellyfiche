@@ -80,8 +80,8 @@ fn clipboard_background_margin_and_search_button(cx: &mut TestAppContext) {
     w.simulate_mouse_down(margin, MouseButton::Right, Modifiers::default());
     w.update(|_, c| {
         let s = browser.read(c);
-        assert!(matches!(s.surface, Some(Surface::Context(None, ..))));
-        assert!(!s.choices().iter().any(|(_, c)| matches!(c, Cmd::Paste)));
+        assert_eq!(context_of(s), Some((None, 0)));
+        assert!(!menu_choices(s).iter().any(|(_, c)| matches!(c, Cmd::Paste)));
     });
     w.simulate_keystrokes("escape");
     w.update(|_, c| {
@@ -90,9 +90,7 @@ fn clipboard_background_margin_and_search_button(cx: &mut TestAppContext) {
     w.simulate_mouse_down(margin, MouseButton::Right, Modifiers::default());
     w.update(|_, c| {
         assert!(
-            browser
-                .read(c)
-                .choices()
+            menu_choices(browser.read(c))
                 .iter()
                 .any(|(_, c)| matches!(c, Cmd::Paste))
         )
@@ -150,8 +148,8 @@ fn arrow_keys_select_like_search_except_in_selection_mode(cx: &mut TestAppContex
     };
     w.update(|win, c| browser.update(c, |s, _| s.focus.focus(win)));
     w.simulate_keystrokes("right");
-    assert_eq!(selected(w), ["b"]);
-    w.simulate_keystrokes("right");
+    assert_eq!(selected(w), ["a"], "the first arrow goes to the first item");
+    w.simulate_keystrokes("right right");
     assert_eq!(selected(w), ["c"], "the selection moves with the focus");
     w.simulate_keystrokes("shift-left");
     assert_eq!(selected(w), ["b", "c"], "Shift still extends");
@@ -164,15 +162,12 @@ fn typeahead_reaches_rename_without_activating_the_file(cx: &mut TestAppContext)
     fs::write(root.path().join("test.txt"), []).unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().to_owned(), w, c));
     until(w, |w| w.debug_bounds("entry-test.txt").is_some());
-    w.simulate_keystrokes("ctrl-m");
+    w.simulate_keystrokes("right ctrl-m");
     w.run_until_parked();
     // The menu has the keys once it's open: typing goes to its Rename.
     w.simulate_keystrokes("r e n");
     w.update(|_, c| {
-        assert!(matches!(
-            browser.read(c).surface,
-            Some(Surface::Context(..))
-        ))
+        assert!(context_of(browser.read(c)).is_some());
     });
     assert_eq!(
         w.a11y_focused()
@@ -382,23 +377,9 @@ fn search_results_have_a_menu_and_open_their_location(cx: &mut TestAppContext) {
         assert_eq!(s.result_index, Some(0));
         s.search_hits[0].clone()
     });
-    // Choosing from the real popup leaves the search open.
+    // Choosing leaves the search open.
     let path = folder.join("report.txt");
-    w.update(|win, c| {
-        browser.update(c, |s, c| {
-            let rows = s.label_rows(s.search_choices(&hit), true);
-            s.open_native_context(point, rows, win, c);
-        })
-    });
-    w.run_until_parked();
-    let popup = w.update(|_, c| browser.read(c).native_context.unwrap());
-    let copy = choice_id(w, &browser, &hit, "Copy path");
-    w.cx.update(|c| {
-        popup
-            .update(c, |p, win, c| p.choose(&copy, win, c))
-            .unwrap()
-    });
-    w.run_until_parked();
+    choose(&browser, w, "Copy path");
     w.update(|_, c| {
         assert!(matches!(browser.read(c).surface, Some(Surface::Search)));
         assert_eq!(
@@ -409,21 +390,10 @@ fn search_results_have_a_menu_and_open_their_location(cx: &mut TestAppContext) {
     // Open with… asks for an app and leaves the search as it was: it
     // doesn't close it into the folder, as Open item location does.
     w.update(|_, c| browser.update(c, |s, _| s.test_launches = Some(vec![])));
-    let open_with = choice_id(w, &browser, &hit, "Open with…");
-    w.update(|win, c| {
-        browser.update(c, |s, c| {
-            let rows = s.label_rows(s.search_choices(&hit), true);
-            s.open_native_context(point, rows, win, c);
-        })
-    });
+    w.simulate_mouse_down(point, MouseButton::Right, Default::default());
+    w.simulate_mouse_up(point, MouseButton::Right, Default::default());
     w.run_until_parked();
-    let popup = w.update(|_, c| browser.read(c).native_context.unwrap());
-    w.cx.update(|c| {
-        popup
-            .update(c, |p, win, c| p.choose(&open_with, win, c))
-            .unwrap()
-    });
-    w.run_until_parked();
+    choose(&browser, w, "Open with…");
     w.update(|_, c| {
         let s = browser.read(c);
         assert_eq!(s.test_launches.as_deref().unwrap(), &[(path.clone(), true)]);
@@ -737,7 +707,7 @@ fn moving_through_results_drops_the_chosen_set(cx: &mut TestAppContext) {
     });
     w.simulate_keystrokes("down ctrl-a");
     w.update(|_, c| assert_eq!(browser.read(c).chosen_results().len(), 2));
-    w.simulate_keystrokes("down");
+    w.simulate_keystrokes("right");
     w.update(|_, c| assert!(browser.read(c).chosen_results().is_empty()));
 }
 
@@ -777,26 +747,6 @@ fn open_item_location_from_search_shows_the_item(cx: &mut TestAppContext) {
                 .contains_key(std::ffi::OsStr::new("f290.txt"))
         );
     });
-}
-
-/// The id of a search result's menu row called `name`, as `Browser::menu_of`
-/// names it: `choice-{i}`.
-fn choice_id(
-    w: &VisualTestContext,
-    browser: &skaera::Entity<Browser>,
-    hit: &aera_core::search::Hit,
-    name: &str,
-) -> String {
-    let index =
-        w.cx.read(|c| {
-            browser
-                .read(c)
-                .search_choices(hit)
-                .iter()
-                .position(|(n, _)| n == name)
-        })
-        .unwrap();
-    format!("choice-{index}")
 }
 #[skaera::test]
 fn escape_empties_the_search_then_closes_it(cx: &mut TestAppContext) {

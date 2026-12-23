@@ -282,7 +282,7 @@ impl Browser {
                         s.trash_view = Some(path.clone());
                         s.go(path, Navigation::Open, cx)
                     }
-                    Err(e) => s.surface = Some(Surface::Notice(e.to_string())),
+                    Err(e) => s.trouble = Some(e.to_string()),
                 }
                 cx.notify()
             });
@@ -303,7 +303,7 @@ impl Browser {
         let items: Vec<_> = if let Some(items) = items {
             items.to_vec()
         } else if self.here().selected.is_empty() {
-            self.focused()
+            self.keyed_item()
                 .map(|e| (e.name, e.inode))
                 .into_iter()
                 .collect()
@@ -520,15 +520,6 @@ impl Browser {
                 self.close(w);
                 self.go(path, Navigation::Open, cx)
             }
-            Some(Surface::Search) => {
-                if let Some(hit) = self
-                    .result_index
-                    .and_then(|i| self.search_hits.get(i))
-                    .cloned()
-                {
-                    self.dispatch(Cmd::OpenMatch(hit), w, cx)
-                }
-            }
             Some(Surface::Rename(e)) if e.name == std::ffi::OsStr::new(&v) => self.close(w),
             Some(Surface::Rename(e)) => {
                 let parent = self.here().path.clone();
@@ -651,7 +642,7 @@ impl Browser {
                 .map(|e| (self.here().path.join(&e.name), Some(e.inode)))
                 .collect()
         } else {
-            self.focused()
+            self.keyed_item()
                 .map(|e| vec![(self.here().path.join(e.name), Some(e.inode))])
                 .unwrap_or_default()
         };

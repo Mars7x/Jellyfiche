@@ -268,7 +268,6 @@ of the logos in `assets/LICENSE`.
 | --- | --- |
 | Checking a name is free, then renaming plainly | ntfs-3g and some network drives refuse a rename that never replaces. Another program could take the name in between. Until they support it |
 | New files under a hidden name | The same drives have no unnamed temporary files |
-| No popup grab for menus opened by touch | GNOME's mutter 51 crashes on one. It's in Skaera |
 
 Not supported yet:
 

@@ -1,6 +1,6 @@
 //! Dragging and dropping items.
 use super::browser::*;
-use crate::{Browser, Cmd, Surface};
+use crate::{Browser, Cmd};
 use skaera::{TestAppContext, VisualTestContext};
 use std::fs;
 #[skaera::test]
@@ -935,9 +935,9 @@ fn header_drag_retires_pressed_controls(cx: &mut TestAppContext) {
         w.update(|_, c| {
             let s = browser.read(c);
             assert_eq!(
-                match s.surface {
-                    Some(Surface::Menu) => "Menu",
-                    Some(Surface::Sort) => "Sort",
+                match s.menu_shown().map(|menu| &menu.of) {
+                    Some(crate::MenuOf::Main) => "Menu",
+                    Some(crate::MenuOf::Sort) => "Sort",
                     _ => "",
                 },
                 surface
@@ -987,6 +987,11 @@ fn pointer_target_survives_click_and_cancelled_drag_for_delete(cx: &mut TestAppC
             );
             assert!(!s.keyboard, "Pointer focus must not show a keyboard ring");
         });
+        // Nothing shows it's chosen, so Delete leaves it; chosen, it goes.
+        w.simulate_keystrokes("delete");
+        w.run_until_parked();
+        assert!(w.update(|_, c| !browser.read(c).busy));
+        w.simulate_click(at, skaera::Modifiers::control());
         w.simulate_keystrokes("delete");
         until(w, |w| {
             w.update(|_, c| !browser.read(c).busy && !folder.join("second.png").exists())
@@ -1073,36 +1078,6 @@ fn empty_folder_drag_rectangle_follows_the_pointer(cx: &mut TestAppContext) {
         let s = browser.read(c);
         assert!(s.band.is_none() && s.here().selected.is_empty());
     });
-}
-#[skaera::test]
-fn native_context_menu_closes_without_an_in_window_copy(cx: &mut TestAppContext) {
-    use skaera::{MouseButton, point, px};
-    let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join("file.txt"), b"").unwrap();
-    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
-    until(w, |w| w.debug_bounds("entry-file.txt").is_some());
-    let mut clock = TestClock::freeze();
-    let at = w.debug_bounds("directory-content").unwrap().center();
-    w.update(|_, c| browser.update(c, |s, _| s.animations = true));
-    open_native_menu(&browser, w, at);
-    assert_eq!(w.cx.windows().len(), 2);
-    // Pressing in the main window dismisses the compositor popup. Its menu
-    // was never drawn in the window, so no folding copy may appear there.
-    w.simulate_mouse_down(
-        point(at.x, at.y + px(200.)),
-        MouseButton::Left,
-        Default::default(),
-    );
-    w.run_until_parked();
-    w.update(|_, c| {
-        let s = browser.read(c);
-        assert!(s.native_context.is_none() && s.surface.is_none());
-        assert!(s.closing.is_none());
-    });
-    // Like GNOME's menus, the popup goes at once, without a fade.
-    draw_all_windows(w);
-    assert_eq!(w.cx.windows().len(), 1);
-    clock.advance(200);
 }
 #[skaera::test]
 fn pressing_a_sidebar_place_never_drags_the_window(cx: &mut TestAppContext) {
