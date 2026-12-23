@@ -16,7 +16,6 @@ toolkit, and runs on Linux with Wayland.
 
 ## Features
 
-- Grid and list views, sorted by name, date, size or type
 - Previews of pictures, videos, album art and camera raw files, and small
   pictures of what's inside a folder
 - Search that starts as you type, in one folder or everything under it
@@ -28,9 +27,6 @@ toolkit, and runs on Linux with Wayland.
 - USB drives, encrypted drives, disk images, phones and cameras
 - Network folders over SMB, SFTP, FTP and WebDAV
 - Recent, for files you opened, downloaded or captured lately
-- Swiping back and forward, on a touchpad or a touchscreen
-- Full keyboard use, and names for screen readers on every control
-- Light and dark styles that follow your desktop
 
 ## Install
 
