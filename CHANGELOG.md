@@ -36,13 +36,13 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ### Menus and dialogs
 
-- Menus are frosted glass, and their dividing lines take on the colour beneath.
 - Right-click menus are shorter. Open, Quick look, Copy path, Hide from Recent and
   Pin to sidebar are gone from them.
 - To pin a folder, drag it onto the sidebar between or below the places.
 - Files dropped onto a folder in the sidebar go into it, as in the file view.
 - Recent is there at once when you swipe to it, pictures and all.
 - Settings, Sidebar lists your pinned folders, and you can add and remove them there.
+- A message at the window's foot shows over an open dialog, not behind it.
 - Desktop, Public and Templates can be dragged to the sidebar as well, which shows
   them there again.
 - Settings, Privacy lists the folders kept out of Recent, and you can add more

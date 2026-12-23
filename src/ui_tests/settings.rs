@@ -409,6 +409,15 @@ fn settings_lists_pinned_folders(cx: &mut TestAppContext) {
     assert!(w.debug_bounds("pinned-0-row").is_some());
     assert!(w.debug_bounds("pinned-add").is_some());
     assert!(w.debug_bounds("pinned-empty").is_none());
+    // The toast saying so is over Settings: closing it leaves them open.
+    let close = w.debug_bounds("toast-dismiss").unwrap().center();
+    w.simulate_click(close, Default::default());
+    w.run_until_parked();
+    w.update(|_, c| {
+        let s = browser.read(c);
+        assert!(s.toasts.read(c).current().is_none());
+        assert!(matches!(s.surface, Some(Surface::Settings)));
+    });
     let remove = w.debug_bounds("pinned-0").unwrap().center();
     w.simulate_click(remove, Default::default());
     until(w, |w| w.update(|_, c| !browser.read(c).is_pinned(&work)));

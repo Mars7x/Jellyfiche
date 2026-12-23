@@ -876,17 +876,7 @@ impl Render for Browser {
         let view = self
             .page_view(main, pages, results, w)
             .child(left)
-            .child(status)
-            // A section of their own, for Tab to reach their buttons; over
-            // every page, Recent's too.
-            .child(
-                div()
-                    .id("toasts")
-                    .focus_section()
-                    .absolute()
-                    .inset_0()
-                    .child(self.operation_feedback(cx)),
-            );
+            .child(status);
         // At phone width, the page view is a page of the stack, which
         // comes and goes as a whole under the header.
         let (mut main, shell) = match &phone_outer {
@@ -979,6 +969,22 @@ impl Render for Browser {
         if let Some(dialog) = self.dialogs(w, cx) {
             root = root.child(self.ring.raise()).child(dialog);
         }
+        // Toasts are over everything, a dialog too, which may be what they're
+        // about: a folder pinned in Settings. They stay over the page's foot,
+        // clear of the tabs and of selection mode's bar. A section of their
+        // own, for Tab to reach their buttons.
+        let tabs = if phone { header_height(self.touch) } else { 0. };
+        root = root.child(
+            div()
+                .id("toasts")
+                .focus_section()
+                .absolute()
+                .top_0()
+                .left(px(side_w))
+                .right(px(pane_w.unwrap_or(0.)))
+                .bottom(px(tabs + self.selection_bar_room()))
+                .child(self.operation_feedback(cx)),
+        );
         let root = root.child(self.ring.overlay(self.ring_shown(), self.animations));
         if is_pane {
             return root.into_any_element();
