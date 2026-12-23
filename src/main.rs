@@ -152,8 +152,12 @@ enum Cmd {
     Rename(Entry),
     /// Stops the running job with this id.
     CancelOperation(u64),
-    /// Shows the failure at the window's foot in full.
+    /// Shows the failure at the window's foot in full, or what was left out.
     NoticeDetails,
+    /// Answers what the job with this id asked ([`Surface::Skip`]).
+    Answer(u64, progress::Answer),
+    /// Tries what was left out again.
+    RetrySkipped(Arc<[progress::Skipped]>),
     Launch(Entry, bool),
     Go(PathBuf),
     Back,
@@ -275,6 +279,11 @@ enum Surface {
     EmptyTrash(Arc<trash::EmptyPlan>),
     /// Names in the destination that a transfer would clash with.
     Conflict(Arc<Transfer>, Arc<[OsString]>),
+    /// An item that the job with this id couldn't take: whether to leave it
+    /// out. Its tick is `Browser::skip_alike`.
+    Skip(u64, progress::Problem),
+    /// What a job left out.
+    Skipped(Arc<[progress::Skipped]>),
     /// Asks for the passphrase of this encrypted volume.
     Unlock(String),
     /// The password for an encrypted archive, at this path and inode, to
@@ -311,6 +320,8 @@ enum MenuOf {
 #[derive(Clone, Copy)]
 enum MenuAt {
     Point(Point<Pixels>),
+    /// By the item a finger is held on, which is lifted while it's open.
+    Item(Bounds<Pixels>),
     /// From the button of this id.
     Button(&'static str),
 }
@@ -760,8 +771,12 @@ pub(crate) struct NoticeExtra {
     pub(crate) subject: Option<Subject>,
     pub(crate) undo: bool,
     pub(crate) error: Option<String>,
+    /// What it left out, as the person said to.
+    pub(crate) skipped: Option<Arc<[progress::Skipped]>>,
 }
 struct Browser {
+    /// Ticked: leave out every item with the same problem too.
+    skip_alike: bool,
     undo_history: undo::History,
     /// The menu open, or fading out.
     menu: Option<OpenMenu>,
@@ -1098,8 +1113,7 @@ struct Browser {
     /// The item the next operation creates, to focus once it exists.
     pending_created: Option<PathBuf>,
     paste_available: bool,
-    search_reveal: motion::VisibilityFade,
-    search_drawn_progress: f32,
+    search_slide: skaera::widgets::SearchSlide,
     /// Whether the default sort order menu is open.
     sort_menu: bool,
     /// Where the default sort order button is, to open its menu under it.
@@ -1151,7 +1165,8 @@ impl Browser {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
         let (drive_tx, drive_rx) = async_channel::bounded(1);
         let drive_monitor = cx.background_executor().spawn(async move {
-            loop {
+            // Tests have drives of their own, not this computer's.
+            while !cfg!(test) {
                 let _ = drives::monitor(drive_tx.clone()).await;
                 if drive_tx.send(Vec::new()).await.is_err() {
                     break;
@@ -1362,6 +1377,7 @@ impl Browser {
             undo_history: Default::default(),
             menu: None,
             reflow: None,
+            skip_alike: false,
             skip_remove_once: false,
             file_bar: Default::default(),
             scrollbar_context: None,
@@ -1537,8 +1553,7 @@ impl Browser {
             pending_cut: None,
             pending_created: None,
             paste_available: false,
-            search_reveal: motion::VisibilityFade::snapping(),
-            search_drawn_progress: 0.,
+            search_slide: skaera::widgets::SearchSlide::new(false),
             location_reveal: motion::VisibilityFade::over(ENTER, EXIT),
             range_from: None,
             recent_card: 0,
@@ -2309,6 +2324,42 @@ impl Browser {
         }
     }
 
+    /// Puts a job's question to the person, once no other dialog is open,
+    /// and takes it away if the job no longer waits for it.
+    fn ask_about_problems(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let waiting = self.operations.iter().find_map(|job| {
+            let state = job.progress.lock().ok()?;
+            Some((job.id, state.waiting()?.clone()))
+        });
+        if let Some(Surface::Skip(id, problem)) = &self.surface {
+            let asked = self.operations.iter().any(|job| {
+                job.id == *id
+                    && job
+                        .progress
+                        .lock()
+                        .is_ok_and(|state| state.waiting() == Some(problem))
+            });
+            if !asked {
+                cx.defer_in(w, |s, w, cx| {
+                    if matches!(s.surface, Some(Surface::Skip(..))) {
+                        s.close(w);
+                        cx.notify();
+                    }
+                });
+            }
+        } else if let Some((id, problem)) = waiting
+            && self.surface.as_ref().is_none_or(|s| !s.is_dialog())
+        {
+            cx.defer_in(w, move |s, w, cx| {
+                if s.surface.as_ref().is_none_or(|s| !s.is_dialog()) {
+                    s.skip_alike = false;
+                    s.open(Surface::Skip(id, problem), w, cx);
+                    cx.notify();
+                }
+            });
+        }
+    }
+
     fn persist_window_size(&self) {
         if let Some(path) = &self.settings_path
             && let Err(error) = preferences::save(path, &self.preferences)
@@ -2391,10 +2442,10 @@ impl Browser {
         self.page_slide = (self.phone && self.animations).then(|| {
             let old = if side == 0. {
                 None
-            } else if list && !self.here().recent {
-                Some(view::OldPage::Browse)
             } else if self.here().recent {
-                None
+                Some(view::OldPage::Recent)
+            } else if list {
+                Some(view::OldPage::Browse)
             } else {
                 Some(view::OldPage::Folder {
                     snapshot: Box::new(self.capture_directory()),
@@ -2403,6 +2454,11 @@ impl Browser {
             };
             view::PageSlide::new(side, old)
         });
+        if self.page_slide.is_some() && side != 0. {
+            // The page coming in has a header of its own, whose edge starts
+            // at the top; the old one's goes with it.
+            self.header_fade.retarget(0., false);
+        }
     }
     fn go(&mut self, path: PathBuf, navigation: Navigation, cx: &mut Context<Self>) {
         // Going anywhere leaves Browse's list of places, and the start.
@@ -3135,10 +3191,11 @@ impl Browser {
         });
     }
     /// Shows `message` at the window's foot with `extra`: for a few
-    /// seconds, its line draining meanwhile, longer while the pointer is on
+    /// seconds, its ring emptying meanwhile, longer while the pointer is on
     /// it; a failure until it's closed.
     fn report(&mut self, message: String, extra: NoticeExtra, cx: &mut Context<Self>) {
-        let failed = extra.error.is_some();
+        // Something needs a look: it stays until it's closed.
+        let failed = extra.error.is_some() || extra.skipped.is_some();
         // What it acted on, unless the message names it already.
         let detail = match (&extra.error, &extra.subject) {
             (Some(error), _) => error.lines().next().map(str::to_owned),
@@ -3253,6 +3310,10 @@ impl Browser {
         let cancel = std::mem::take(&mut self.cancel);
         let shared = progress::Shared::default();
         let undoing = matches!(title.as_str(), "Undoing" | "Redoing");
+        // Undone in part, it couldn't be done again.
+        if let Ok(mut state) = shared.lock() {
+            state.asks = !undoing;
+        }
         // What an undo acts on isn't what's chosen now: its card names no
         // item rather than the wrong one.
         let subject = if undoing {
@@ -3431,18 +3492,35 @@ impl Browser {
                             subject: done_subject,
                             undo: false,
                             error: Some(e.to_string()),
+                            skipped: None,
                         },
                         cx,
                     ),
                     Ok(()) => {
-                        if let Some(message) = message {
-                            let undo = !undoing && undo::can_undo(&s.undo_history);
+                        let undo = !undoing && undo::can_undo(&s.undo_history);
+                        let skipped = planned
+                            .lock()
+                            .map(|mut state| std::mem::take(&mut state.skipped))
+                            .unwrap_or_default();
+                        if !skipped.is_empty() {
+                            let count = skipped.len();
+                            let were = if count == 1 { "was" } else { "were" };
+                            s.report(
+                                format!("{count} {} {were} skipped", names::items_word(count)),
+                                NoticeExtra {
+                                    undo,
+                                    skipped: Some(skipped.into()),
+                                    ..Default::default()
+                                },
+                                cx,
+                            )
+                        } else if let Some(message) = message {
                             s.report(
                                 message,
                                 NoticeExtra {
                                     subject: done_subject,
                                     undo,
-                                    error: None,
+                                    ..Default::default()
                                 },
                                 cx,
                             )

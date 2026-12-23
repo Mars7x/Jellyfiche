@@ -10,6 +10,8 @@ use skaera::widgets::{NavigationPage, NavigationView, ViewSwitcherBar, ViewSwitc
 pub(crate) enum OldPage {
     /// Browse's list of places.
     Browse,
+    /// Recent, as it last listed its files.
+    Recent,
     /// A folder: its title and the files that were in view.
     Folder {
         snapshot: Box<crate::DepartingDirectory>,
@@ -17,11 +19,11 @@ pub(crate) enum OldPage {
     },
 }
 
-/// At phone width, a page coming in as a phone's do: going in, it slides
-/// across the window from the right over the page before, which stays
-/// where it is and dims under it; going back, the page on top slides
-/// away to the right, uncovering the one before. Changing tabs, the page
-/// fades in where it is.
+/// At phone width, a page coming in as a phone's do, its header and search
+/// field with it: going in, it slides across the window from the right over
+/// the page before, which stays where it is and dims under it; going back,
+/// the page on top slides away to the right, uncovering the one before.
+/// Changing tabs, what's under the header fades in where it is.
 pub(crate) struct PageSlide {
     start: std::time::Instant,
     /// 1 going in, -1 going back, 0 changing tabs.
@@ -29,11 +31,6 @@ pub(crate) struct PageSlide {
     old: Option<OldPage>,
 }
 impl PageSlide {
-    /// Whether the page it replaces was a folder's, which has the header's
-    /// sort button too.
-    pub(crate) fn leaves_a_folder(&self) -> bool {
-        matches!(self.old, Some(OldPage::Folder { .. }))
-    }
     pub(crate) fn new(side: f32, old: Option<OldPage>) -> Self {
         Self {
             start: crate::motion::now(),
@@ -41,6 +38,16 @@ impl PageSlide {
             old,
         }
     }
+}
+
+/// What a page's header has at phone width.
+pub(super) struct PhoneHead {
+    title: String,
+    back: Option<Cmd>,
+    sort: bool,
+    menu: bool,
+    /// How far Back and Sort have faded in: they do as the tab changes.
+    shown: f32,
 }
 
 /// The room Cancel takes beside the search field, with the gap before it.
@@ -127,57 +134,30 @@ impl Browser {
         Some((name, Cmd::Back))
     }
 
-    /// How far the page coming in has come, eased, or None once it's in.
-    pub(super) fn page_progress(&mut self, w: &mut Window) -> Option<f32> {
+    /// Where the page coming in has got to, or None once it's in.
+    pub(super) fn page_transition(&mut self, w: &mut Window) -> Option<PageTransition> {
         let slide = self.page_slide.as_ref().filter(|_| self.phone)?;
+        let side = slide.side;
         let (progress, moving) = skaera::widgets::motion::page_progress(slide.start);
         if !moving {
             self.page_slide = None;
             return None;
         }
         w.request_animation_frame();
-        Some(progress)
+        Some(PageTransition { side, progress })
     }
 
-    /// The pages under the header, on the shared navigation view: the one
-    /// shown, `page`, and while one is coming in, the one it replaces,
-    /// moving as every app's pages do (a page going in slides over the
-    /// one before, which stays where it is and dims; going back, it slides
-    /// off; changing tabs, the page fades in where it is). Jellyfiche times the
-    /// move itself (`page_slide`), and draws the page left from what it
-    /// showed. Clipped to the window, so nothing slides past its edges.
-    pub(super) fn page_stack(
-        &self,
-        page: Div,
-        progress: Option<f32>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let layer = |content: Div| {
-            div()
-                .size_full()
-                .px(px(MARGIN))
-                .flex()
-                .flex_col()
-                .bg(rgb(MAIN()))
-                .child(content.flex_1().min_h_0())
-        };
-        let slide = progress.zip(self.page_slide.as_ref());
-        let transition = slide.map(|(progress, slide)| PageTransition {
-            side: slide.side,
-            progress,
-        });
-        // Changing tabs, the page fades in alone.
-        let leaving = slide
-            .and_then(|(_, slide)| slide.old.as_ref().filter(|_| slide.side != 0.))
-            .map(|old| layer(self.old_page(old, w, cx)));
-        let view = NavigationView::new("page")
-            .page(
-                NavigationPage::new("page", "")
-                    .no_header()
-                    .content(layer(page)),
-            )
-            .transition(transition);
+    /// What's under the header, `page`; changing tabs, it fades in there.
+    /// (A page going in or back slides as a whole, header and all:
+    /// `swiped`.)
+    pub(super) fn page_stack(&self, page: Div, fade: Option<PageTransition>) -> Div {
+        let layer = div()
+            .size_full()
+            .px(px(MARGIN))
+            .flex()
+            .flex_col()
+            .bg(rgb(MAIN()))
+            .child(page.flex_1().min_h_0());
         div()
             .debug_selector(|| "page-stack".into())
             .relative()
@@ -185,67 +165,138 @@ impl Browser {
             .min_h_0()
             .mx(px(-MARGIN))
             .overflow_hidden()
-            .child(match leaving {
-                Some(old) => view.leaving(old),
-                None => view,
-            })
+            .child(
+                NavigationView::new("page")
+                    .page(NavigationPage::new("page", "").no_header().content(layer))
+                    .transition(fade),
+            )
     }
 
-    /// The page a slide leaves, as it was: its search field and what it
-    /// showed. Its title is the header's, which doesn't move.
-    pub(super) fn old_page(&self, old: &OldPage, w: &mut Window, cx: &mut Context<Self>) -> Div {
-        match old {
-            OldPage::Browse => div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .overflow_hidden()
+    /// The page a slide leaves, header and all, as it was. It's on its way
+    /// out, so it takes no presses.
+    pub(super) fn page_leaving(
+        &mut self,
+        room: HeaderRoom,
+        corner: Pixels,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let mut slide = self.page_slide.take()?;
+        let old = slide.old.take();
+        let page = old.as_ref().map(|old| {
+            let head = match old {
+                OldPage::Browse => PhoneHead {
+                    title: "Browse".into(),
+                    back: None,
+                    sort: false,
+                    menu: true,
+                    shown: 1.,
+                },
+                OldPage::Recent => PhoneHead {
+                    title: "Recent".into(),
+                    back: None,
+                    sort: false,
+                    menu: false,
+                    shown: 1.,
+                },
+                OldPage::Folder { title, .. } => PhoneHead {
+                    title: title.clone(),
+                    back: Some(Cmd::Back),
+                    sort: true,
+                    menu: false,
+                    shown: 1.,
+                },
+            };
+            let header = self.phone_header(room, head, w, cx);
+            div()
+                .id("page-left")
+                .size_full()
                 .child(
-                    // Scrolled to where it was.
-                    self.browse_sections(cx)
-                        .flex_none()
-                        .relative()
-                        .top(self.browse_scroll.handle.offset().y),
-                ),
-            OldPage::Folder { snapshot, title } => div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .flex_none()
-                        .mb(px(SPACE_S))
-                        .child(self.search_look(title, true, cx)),
+                    page_layer()
+                        .child(header)
+                        .child(self.old_page(old, corner, w, cx)),
                 )
-                .child(self.departing_page(snapshot, w, cx)),
+                .child(div().absolute().inset_0().occlude())
+        });
+        slide.old = old;
+        self.page_slide = Some(slide);
+        page
+    }
+
+    /// What was under a page's header, as it was: its search field, what it
+    /// showed, and the edge between them where that was scrolled.
+    pub(super) fn old_page(
+        &mut self,
+        old: &OldPage,
+        corner: Pixels,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let frame =
+            |over, page, edge, titles| page_frame(over, page, edge, titles).into_any_element();
+        let over = div().flex_none().flex().flex_col();
+        match old {
+            OldPage::Browse => {
+                // Scrolled to where it was.
+                let top = self.browse_scroll.handle.offset().y;
+                let list = div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .child(self.browse_sections(cx).flex_none().relative().top(top));
+                frame(over, list, header_edge(-f32::from(top)), false)
+            }
+            OldPage::Recent => {
+                let edge = header_edge(-f32::from(self.recent_scroll.handle.offset().y));
+                let recent = std::mem::replace(&mut self.here_mut().recent, true);
+                let page = self.recent_page(true, corner, cx);
+                self.here_mut().recent = recent;
+                frame(over, page, edge, false)
+            }
+            OldPage::Folder { snapshot, title } => {
+                let search = div()
+                    .flex_none()
+                    .mb(px(SPACE_S))
+                    .child(self.search_look(title, true, cx));
+                let files = self.departing_page(snapshot, w, cx);
+                let titles = snapshot.list && !snapshot.entries.is_empty();
+                frame(
+                    over.child(search),
+                    files,
+                    header_edge(snapshot.depth),
+                    titles,
+                )
+            }
+        }
+    }
+
+    /// What the header of the page shown has at phone width.
+    pub(super) fn phone_head(&self, shown: f32) -> PhoneHead {
+        PhoneHead {
+            title: self.page_title(),
+            back: self.page_back().map(|(_, cmd)| cmd),
+            sort: !self.browse_root && !self.here().recent,
+            // The main menu (☰) is the places page's, as the sidebar's
+            // header has it where the sidebar shows.
+            menu: self.browse_root,
+            shown,
         }
     }
 
     /// The header's buttons at phone width: back on the left, sort and the
-    /// menu on the right, the window's own buttons at either end.
+    /// menu on the right, as `head` says, the window's own buttons at either
+    /// end.
     pub(super) fn phone_bar(
         &mut self,
-        mut bar: Stateful<Div>,
+        bar: Stateful<Div>,
         caps: &WindowControls,
         csd: bool,
-        alpha: f32,
+        head: PhoneHead,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        // In selection mode the header is the mode's: done, the count and
-        // Select all, as a phone's file app has it.
-        if self.select {
-            if csd {
-                bar = bar.children(self.csd_buttons(false, caps, w, cx));
-            }
-            bar = bar.child(self.selection_header(cx));
-            if csd {
-                bar = bar.children(self.csd_buttons(true, caps, w, cx));
-            }
-            return bar;
-        }
         // As Skaera's header bar: the two sides share the room the title
         // leaves equally, so the title sits on the bar's middle whatever is
         // at either end (centred in what was left, it sat to one side).
@@ -254,27 +305,22 @@ impl Browser {
         if csd {
             start.extend(self.csd_buttons(false, caps, w, cx));
         }
-        if let Some((_, cmd)) = self.page_back() {
+        if let Some(cmd) = head.back {
             start.push(
                 self.page_back_button(cmd, cx)
-                    .opacity(alpha)
+                    .opacity(head.shown)
                     .into_any_element(),
             );
         }
-        if !self.browse_root && !self.here().recent {
-            // On both pages, folder to folder, it stays as it is: it fades
-            // only coming in from a page without it, such as Browse's list.
-            // Faded with the slide, it blinked though it never changed.
+        if head.sort {
             end.push(
                 div()
-                    .opacity(self.sort_opacity(alpha))
+                    .opacity(head.shown)
                     .child(self.control("sort", "arrow-down-up", None, Cmd::SortMenu, cx))
                     .into_any_element(),
             );
         }
-        // The main menu (☰) is the places page's, as the sidebar's header
-        // has it where the sidebar shows.
-        if self.browse_root {
+        if head.menu {
             end.push(self.control("actions", "open-menu", None, Cmd::Menu, cx));
         }
         if csd {
@@ -295,23 +341,9 @@ impl Browser {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(page_title("page-title", self.page_title(), &style)),
+                    .child(page_title("page-title", head.title, &style)),
             )
             .child(side().justify_end().children(end))
-    }
-
-    /// How much the header's sort button shows while a page slides in,
-    /// `alpha` of the way: fully, when the page it replaces had one too.
-    pub(crate) fn sort_opacity(&self, alpha: f32) -> f32 {
-        if self
-            .page_slide
-            .as_ref()
-            .is_some_and(PageSlide::leaves_a_folder)
-        {
-            1.
-        } else {
-            alpha
-        }
     }
 
     /// Back: an icon alone, as every page's header has it (the shared
@@ -356,9 +388,8 @@ impl Browser {
     /// file view's search row does.
     pub(super) fn phone_search_progress(&mut self, w: &mut Window) -> f32 {
         let searching = matches!(self.surface, Some(Surface::Search));
-        self.search_reveal
-            .retarget(if searching { 1. } else { 0. }, self.animations);
-        let (open, moving) = self.search_reveal.sample();
+        self.search_slide.head_for(searching, self.animations);
+        let (open, moving) = self.search_slide.sample();
         if moving {
             w.request_animation_frame();
         }

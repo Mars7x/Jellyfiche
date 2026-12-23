@@ -717,3 +717,52 @@ fn recent_keys_are_its_items_only_while_they_have_the_focus(cx: &mut TestAppCont
     w.simulate_keystrokes("right");
     assert!(on_files(w, &browser));
 }
+
+#[skaera::test]
+fn a_finger_held_on_an_item_opens_its_menu_beside_it(cx: &mut TestAppContext) {
+    let (_root, browser, w) = open(cx, &["a.txt", "b.txt"]);
+    let item = w.debug_bounds("entry-a.txt").unwrap();
+    // As Skaera reads a touchscreen: a finger down, then held.
+    w.simulate_event(skaera::ScrollWheelEvent {
+        position: item.center(),
+        touch_phase: skaera::TouchPhase::Started,
+        ..Default::default()
+    });
+    right_click(w, "entry-a.txt");
+    assert_eq!(menu(w, &browser), Some((Some("a.txt".into()), 1)));
+    let open = w.debug_bounds("menu").unwrap();
+    assert!(open.top() >= item.bottom() || open.bottom() <= item.top());
+    w.simulate_keystrokes("escape");
+    // The mouse's opens at the pointer.
+    w.simulate_event(skaera::MouseExitEvent::default());
+    right_click(w, "entry-a.txt");
+    // On a whole pixel, so within one of it.
+    let off = w.debug_bounds("menu").unwrap().origin - item.center();
+    assert!(off.x.abs() < px(1.) && off.y.abs() < px(1.), "{off:?}");
+}
+/// Held, a file can be dragged: its menu goes as the finger moves off with it.
+#[skaera::test]
+fn a_finger_drags_what_it_holds(cx: &mut TestAppContext) {
+    let (_root, browser, w) = open(cx, &["a.txt", "b.txt"]);
+    w.update(|_, c| browser.update(c, |s, _| s.touch = true));
+    until(w, |w| w.debug_bounds("entry-a.txt").is_some());
+    let at = w.debug_bounds("entry-a.txt").unwrap().center();
+    let hold = |phase| skaera::TouchHoldEvent {
+        position: at,
+        phase,
+    };
+    w.simulate_event(skaera::ScrollWheelEvent {
+        position: at,
+        touch_phase: skaera::TouchPhase::Started,
+        ..Default::default()
+    });
+    w.simulate_event(hold(skaera::TouchHold::Held));
+    right_click(w, "entry-a.txt");
+    assert!(menu(w, &browser).is_some());
+    w.simulate_event(hold(skaera::TouchHold::Pulled));
+    assert!(menu(w, &browser).is_none());
+    w.simulate_mouse_down(at, skaera::MouseButton::Left, Default::default());
+    let on = at + skaera::point(px(12.), px(12.));
+    w.simulate_mouse_move(on, skaera::MouseButton::Left, Default::default());
+    w.update(|_, c| assert!(c.has_active_drag()));
+}

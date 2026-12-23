@@ -137,7 +137,20 @@ impl Browser {
             .gap(px(4.));
         let header = div().flex_none().flex().flex_col();
         if self.phone {
-            return header.child(self.phone_bar(bar, &caps, csd, alpha, w, cx));
+            if !self.select {
+                let head = self.phone_head(alpha);
+                return self.phone_header(room, head, w, cx);
+            }
+            // In selection mode the header is the mode's: done, the count and
+            // Select all, as a phone's file app has it.
+            if csd {
+                bar = bar.children(self.csd_buttons(false, &caps, w, cx));
+            }
+            bar = bar.child(self.selection_header(cx));
+            if csd {
+                bar = bar.children(self.csd_buttons(true, &caps, w, cx));
+            }
+            return header.child(bar);
         }
         if csd && !split_chrome && !self.is_pane() {
             bar = bar.children(self.csd_buttons(false, &caps, w, cx));
@@ -178,6 +191,26 @@ impl Browser {
         header
             .children(split_chrome.then(|| self.split_chrome_row(&caps, w, cx)))
             .child(bar)
+    }
+
+    /// A page's header at phone width, with what `head` says.
+    pub(super) fn phone_header(
+        &mut self,
+        room: HeaderRoom,
+        head: PhoneHead,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let caps = w.window_controls();
+        let bar = self
+            .header_bar("navigation-live")
+            .mx(px(-MARGIN))
+            .gap(px(4.));
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(self.phone_bar(bar, &caps, room.csd, head, w, cx))
     }
 
     /// The Trash's own row under the header: emptying it.

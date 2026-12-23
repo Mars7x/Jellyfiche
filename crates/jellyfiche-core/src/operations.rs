@@ -286,12 +286,136 @@ struct Copied {
     inode: u64,
     content: Option<(u64, i64, u64)>,
 }
+/// Why a transfer stopped.
+struct Halt {
+    error: io::Error,
+    /// Nothing is left to ask: it was answered, or can't be tried again.
+    settled: bool,
+}
+impl Halt {
+    fn settled(error: io::Error) -> Self {
+        Self {
+            error,
+            settled: true,
+        }
+    }
+}
+impl<E: Into<io::Error>> From<E> for Halt {
+    fn from(error: E) -> Self {
+        Self {
+            error: error.into(),
+            settled: false,
+        }
+    }
+}
+/// Whether `error` is of the whole job, not of one item: every other would
+/// fail the same way.
+fn ends_the_job(error: &io::Error) -> bool {
+    use rustix::io::Errno;
+    error.kind() == io::ErrorKind::Interrupted
+        || Errno::from_io_error(error).is_some_and(|e| {
+            matches!(
+                e,
+                Errno::NOSPC
+                    | Errno::DQUOT
+                    | Errno::ROFS
+                    | Errno::NODEV
+                    | Errno::NXIO
+                    | Errno::NOTCONN
+                    | Errno::HOSTDOWN
+            )
+        })
+}
+/// Why an item can't be copied, for the person: the same words for the same
+/// cause, whichever item it is.
+fn reason(error: &io::Error) -> String {
+    use rustix::io::Errno;
+    match Errno::from_io_error(error) {
+        Some(Errno::ACCESS | Errno::PERM) => "You don't have permission".into(),
+        Some(Errno::NOENT) => "It isn't there any more".into(),
+        Some(Errno::IO) => "The drive couldn't read or write it".into(),
+        Some(Errno::FBIG) => "It's too large for this drive".into(),
+        Some(Errno::NAMETOOLONG | Errno::INVAL) => "Its name can't be used here".into(),
+        _ => error.to_string(),
+    }
+}
 struct Copier<'a, C: Fn() -> bool> {
     cancelled: &'a C,
     entries: usize,
     copied: Vec<Copied>,
+    /// The folder the item is in, and what it becomes, for what's left out.
+    from: std::path::PathBuf,
+    becomes: std::path::PathBuf,
+    moving: bool,
+    /// What was left out, each by its folders and name under `from`.
+    left: Vec<(Vec<std::ffi::OsString>, crate::progress::Skipped)>,
+    /// A failure further in was already asked about.
+    settled: bool,
 }
 impl<C: Fn() -> bool> Copier<'_, C> {
+    /// [`Copier::entry`] for something in a folder being copied: if it fails,
+    /// it can be left out, and the rest of the folder still goes.
+    fn child(
+        &mut self,
+        src: &File,
+        name: &OsStr,
+        dest: &File,
+        parents: &mut Vec<std::ffi::OsString>,
+    ) -> io::Result<()> {
+        use crate::progress::{Answer, Skipped};
+        let (depth, copied, left) = (parents.len(), self.copied.len(), self.left.len());
+        loop {
+            let Err(error) = self.entry(src, name, dest, name, parents) else {
+                return Ok(());
+            };
+            if self.settled || ends_the_job(&error) {
+                self.settled = true;
+                return Err(error);
+            }
+            // What it had made so far goes, so it can start afresh.
+            parents.truncate(depth);
+            self.copied.truncate(copied);
+            self.left.truncate(left);
+            let mut place = parents.clone();
+            place.push(name.to_os_string());
+            let source = self.from.join(place.iter().collect::<std::path::PathBuf>());
+            let reason = reason(&error);
+            let answer = crate::progress::ask(source.clone(), &reason, self.moving, self.cancelled);
+            if matches!(answer, Some(Answer::Skip { .. } | Answer::Retry))
+                && fs::statat(dest, name, AtFlags::SYMLINK_NOFOLLOW).is_ok()
+            {
+                discard_staged(dest, name)?;
+            }
+            match answer {
+                Some(Answer::Retry) => (),
+                Some(Answer::Skip { .. }) => {
+                    // The bar passes over it.
+                    crate::progress::copied(tree_bytes(src, name, &mut 0));
+                    let into = self
+                        .becomes
+                        .join(parents.iter().skip(1).collect::<std::path::PathBuf>());
+                    self.left.push((
+                        place,
+                        Skipped {
+                            source,
+                            into,
+                            moving: self.moving,
+                            reason,
+                        },
+                    ));
+                    return Ok(());
+                }
+                Some(Answer::Stop) => {
+                    self.settled = true;
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                None => {
+                    self.settled = true;
+                    return Err(error);
+                }
+            }
+        }
+    }
     /// Copies `name` from `src` to `target` in `dest`. Links are copied as
     /// links and never followed; devices, sockets and pipes are refused.
     fn entry(
@@ -338,7 +462,7 @@ impl<C: Fn() -> bool> Copier<'_, C> {
                 self.copied.push(record);
                 parents.push(name.to_os_string());
                 for child in children(&from)? {
-                    self.entry(&from, &child, &to, &child, parents)?;
+                    self.child(&from, &child, &to, parents)?;
                 }
                 parents.pop();
                 let modified = std::fs::FileTimes::new().set_modified(
@@ -350,10 +474,7 @@ impl<C: Fn() -> bool> Copier<'_, C> {
                 to.sync_all()?;
             }
             _ => {
-                return Err(other(format!(
-                    "{} is a special file and can't be copied",
-                    crate::names::label(name)
-                )));
+                return Err(io::Error::other("A special file, which can't be copied"));
             }
         }
         Ok(())
@@ -479,7 +600,7 @@ fn transfer(
     moving: bool,
     conflict: Conflict,
     cancelled: &impl Fn() -> bool,
-) -> io::Result<()> {
+) -> Result<(), Halt> {
     leaf(name)?;
     leaf(target)?;
     if cancelled() {
@@ -487,11 +608,11 @@ fn transfer(
     }
     let st = fs::statat(src, name, AtFlags::SYMLINK_NOFOLLOW)?;
     if inode.is_some_and(|i| i != st.st_ino) {
-        return Err(io::Error::other("Source changed"));
+        return Err(io::Error::other("Source changed").into());
     }
     let folder = is_dir(&st);
     if folder && inside(dest, ident(&st))? {
-        return Err(io::Error::other("A folder can't be put inside itself"));
+        return Err(io::Error::other("A folder can't be put inside itself").into());
     }
     let mut target = target.to_os_string();
     let mut replace = None;
@@ -507,10 +628,10 @@ fn transfer(
         }
         Ok(existing) => match conflict {
             Conflict::Fail => {
-                return Err(io::Error::new(
+                return Err(Halt::settled(io::Error::new(
                     io::ErrorKind::AlreadyExists,
                     format!("{} already exists", crate::names::label(&target)),
-                ));
+                )));
             }
             Conflict::Skip => return Ok(()),
             Conflict::KeepBoth => target = free_name(dest, &target, folder, false)?,
@@ -518,7 +639,8 @@ fn transfer(
                 if is_dir(&existing) && inside(src, ident(&existing))? {
                     return Err(io::Error::other(
                         "An item can't replace the folder that contains it",
-                    ));
+                    )
+                    .into());
                 }
                 replace = Some(existing.st_ino);
             }
@@ -537,8 +659,8 @@ fn transfer(
             match crate::linux::rename_noreplace(src, name, dest, target.as_os_str()) {
                 Ok(()) => {
                     crate::undo::moved(src, name, dest, &target);
-                    synced(dest)?;
-                    return synced(src);
+                    synced(dest).map_err(Halt::settled)?;
+                    return synced(src).map_err(Halt::settled);
                 }
                 Err(rustix::io::Errno::XDEV) => (),
                 Err(e) => return Err(e.into()),
@@ -550,6 +672,11 @@ fn transfer(
         cancelled,
         entries: 0,
         copied: Vec::new(),
+        from: std::fs::read_link(crate::linux::fd_path(src))?,
+        becomes: std::fs::read_link(crate::linux::fd_path(dest))?.join(&target),
+        moving,
+        left: Vec::new(),
+        settled: false,
     };
     let built = copier
         .entry(src, name, dest, &staged, &mut Vec::new())
@@ -567,13 +694,29 @@ fn transfer(
         });
     if let Err(e) = built {
         discard(dest, &staged);
-        return Err(e);
+        return Err(Halt {
+            error: e,
+            settled: copier.settled,
+        });
     }
     crate::undo::created(dest, &target);
-    synced(dest)?;
+    let Copier { copied, left, .. } = copier;
+    // A folder that something was left out of stays, holding it.
+    let gone: Vec<_> = copied
+        .into_iter()
+        .filter(|item| {
+            let folder: Vec<_> = item.parents.iter().chain([&item.name]).collect();
+            item.content.is_some()
+                || !left.iter().any(|(place, _)| {
+                    folder.iter().zip(place).filter(|(a, b)| **a == *b).count() == folder.len()
+                })
+        })
+        .collect();
+    crate::progress::skipped(left.into_iter().map(|(_, skipped)| skipped));
+    synced(dest).map_err(Halt::settled)?;
     if moving {
-        remove_copied(src, &copier.copied)
-            .map_err(|e| other(format!("Copied, but the original was kept: {e}")))?;
+        remove_copied(src, &gone)
+            .map_err(|e| Halt::settled(other(format!("Copied, but the original was kept: {e}"))))?;
     }
     Ok(())
 }
@@ -666,10 +809,95 @@ fn source(path: &Path) -> io::Result<(File, std::ffi::OsString)> {
     let parent = directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
     Ok((parent, name.to_os_string()))
 }
-/// Runs item `index`'s transfer, counting its bytes, and marks it done.
-fn tracked(index: usize, f: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
-    crate::progress::item(index, f)?;
-    crate::progress::finish(index);
+/// Runs the transfer of item `index` of `count`, `path`, into the folder
+/// `into`, counting its bytes, and marks it done. If it fails and there are
+/// others, it can be left out.
+fn tracked(
+    (index, count): (usize, usize),
+    path: &Path,
+    into: &Path,
+    moving: bool,
+    cancelled: &impl Fn() -> bool,
+    f: impl Fn() -> Result<(), Halt>,
+) -> io::Result<()> {
+    use crate::progress::{Answer, Skipped, ask, finish, item, left_out, skipped};
+    loop {
+        let Err(halt) = item(index, &f) else {
+            finish(index);
+            return Ok(());
+        };
+        if halt.settled || count < 2 || ends_the_job(&halt.error) {
+            return Err(halt.error);
+        }
+        let reason = reason(&halt.error);
+        match ask(path.to_owned(), &reason, moving, cancelled) {
+            Some(Answer::Retry) => (),
+            Some(Answer::Skip { .. }) => {
+                left_out(index);
+                skipped([Skipped {
+                    source: path.to_owned(),
+                    into: into.to_owned(),
+                    moving,
+                    reason,
+                }]);
+                return Ok(());
+            }
+            Some(Answer::Stop) => return Err(io::ErrorKind::Interrupted.into()),
+            None => return Err(halt.error),
+        }
+    }
+}
+/// How a batch ended early: `done` of `total` were `verb`, and `path` failed.
+/// Cancelled, it says only that.
+fn unfinished(done: usize, total: usize, verb: &str, path: &OsStr, error: io::Error) -> io::Error {
+    if error.kind() == io::ErrorKind::Interrupted {
+        return error;
+    }
+    let name = crate::names::label(path);
+    other(format!("{done} of {total} {verb} — {name} — {error}"))
+}
+/// Tries what a copy or move left out once more, each into the folder it was
+/// going to. Nothing there is replaced: one whose name has been taken since
+/// gets a number.
+pub fn retry(items: &[crate::progress::Skipped], cancelled: impl Fn() -> bool) -> io::Result<()> {
+    let planned = items
+        .iter()
+        .map(|item| {
+            let name = item.source.file_name().unwrap_or_default().to_os_string();
+            let total = source(&item.source)
+                .map(|(dir, name)| tree_bytes(&dir, &name, &mut 0))
+                .unwrap_or(0);
+            crate::progress::Item {
+                dir: item.into.clone(),
+                name,
+                directory: item.source.is_dir(),
+                total,
+                done: 0,
+                finished: false,
+                zip: None,
+            }
+        })
+        .collect();
+    crate::progress::plan(planned);
+    for (done, item) in items.iter().enumerate() {
+        let place = (done, items.len());
+        tracked(
+            place,
+            &item.source,
+            &item.into,
+            item.moving,
+            &cancelled,
+            || {
+                let (from, name) = source(&item.source)?;
+                let dest = directory(&item.into)?;
+                let (moving, conflict) = (item.moving, Conflict::KeepBoth);
+                transfer(
+                    &from, &name, None, &dest, &name, moving, conflict, &cancelled,
+                )
+            },
+        )
+        .map_err(|e| unfinished(done, items.len(), "completed", item.source.as_os_str(), e))?;
+    }
     Ok(())
 }
 /// Names among `sources` that already exist in `dest` as a different item:
@@ -710,6 +938,7 @@ pub fn copy(
         Conflict::Fail,
         &cancelled,
     )
+    .map_err(|halt| halt.error)
 }
 pub fn drop_files(
     moving: bool,
@@ -736,7 +965,9 @@ pub fn drop_files(
         .collect();
     plan(&dest, moving, conflict, &planned);
     for (done, (name, inode)) in sources.iter().enumerate() {
-        tracked(done, || {
+        let (from, into) = (parent.join(name), parent.join(target));
+        let place = (done, sources.len());
+        tracked(place, &from, &into, moving, &cancelled, || {
             transfer(
                 &base,
                 name,
@@ -748,13 +979,7 @@ pub fn drop_files(
                 &cancelled,
             )
         })
-        .map_err(|err| {
-            io::Error::other(format!(
-                "{done} of {} completed — {} — {err}",
-                sources.len(),
-                crate::names::label(name)
-            ))
-        })?;
+        .map_err(|e| unfinished(done, sources.len(), "completed", name, e))?;
     }
     Ok(())
 }
@@ -785,9 +1010,10 @@ pub fn import_files(
     let planned: Vec<_> = paths.iter().map(|p| source(p).ok()).collect();
     plan(&dest, false, conflict, &planned);
     for (done, path) in paths.iter().enumerate() {
-        let result = tracked(done, || {
+        let place = (done, paths.len());
+        let result = tracked(place, path, target, false, &cancelled, || {
             if !path.is_absolute() {
-                return Err(io::Error::other("Drop requires a local absolute path"));
+                return Err(io::Error::other("Drop requires a local absolute path").into());
             }
             let name = path
                 .file_name()
@@ -797,13 +1023,7 @@ pub fn import_files(
                 &parent, name, None, &dest, name, false, conflict, &cancelled,
             )
         });
-        result.map_err(|e| {
-            io::Error::other(format!(
-                "{done} of {} copied — {} — {e}",
-                paths.len(),
-                crate::names::label(path.as_os_str())
-            ))
-        })?;
+        result.map_err(|e| unfinished(done, paths.len(), "copied", path.as_os_str(), e))?;
     }
     Ok(())
 }
@@ -818,11 +1038,12 @@ pub fn paste_files(
         return Err(io::Error::other("Paste requires 1–1024 items"));
     }
     let dest = directory(target)?;
-    paste_into(items, &dest, cut, conflict, cancelled)
+    paste_into(items, target, &dest, cut, conflict, cancelled)
 }
 
 fn paste_into(
     items: &[(std::path::PathBuf, Option<u64>)],
+    target: &Path,
     dest: &File,
     cut: bool,
     conflict: Conflict,
@@ -831,7 +1052,8 @@ fn paste_into(
     let planned: Vec<_> = items.iter().map(|(p, _)| source(p).ok()).collect();
     plan(dest, cut, conflict, &planned);
     for (done, (path, expected)) in items.iter().enumerate() {
-        let result = tracked(done, || {
+        let place = (done, items.len());
+        let result = tracked(place, path, target, cut, &cancelled, || {
             let name = path
                 .file_name()
                 .ok_or_else(|| io::Error::other("Source has no filename"))?;
@@ -843,13 +1065,7 @@ fn paste_into(
                 &parent, name, *expected, dest, name, cut, conflict, &cancelled,
             )
         });
-        result.map_err(|e| {
-            io::Error::other(format!(
-                "{done} of {} completed — {} — {e}",
-                items.len(),
-                crate::names::label(path.as_os_str())
-            ))
-        })?;
+        result.map_err(|e| unfinished(done, items.len(), "completed", path.as_os_str(), e))?;
     }
     Ok(())
 }
@@ -1328,6 +1544,11 @@ mod transfer_tests {
             cancelled: &|| false,
             entries: 0,
             copied: Vec::new(),
+            from: d.path().into(),
+            becomes: dest.join("album-2"),
+            moving: true,
+            left: Vec::new(),
+            settled: false,
         };
         copier
             .entry(
@@ -1396,5 +1617,163 @@ mod transfer_tests {
         );
         assert!(state.items.iter().all(|i| i.dir == dest));
         assert_eq!(state.fraction(), Some(1.));
+    }
+
+    /// `f` with someone to answer each problem in turn, and what was asked
+    /// and left out.
+    fn answering(
+        answers: &[crate::progress::Answer],
+        between: impl Fn(usize) + Sync,
+        f: impl FnOnce() -> io::Result<()>,
+    ) -> (io::Result<()>, Vec<String>, Vec<crate::progress::Skipped>) {
+        let shared = crate::progress::Shared::default();
+        shared.lock().unwrap().asks = true;
+        let over = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let asked = scope.spawn(|| {
+                let mut asked = Vec::new();
+                while !over.load(std::sync::atomic::Ordering::Acquire) {
+                    let question = shared.lock().unwrap().question.clone();
+                    if let Some(question) = question {
+                        let n = asked.len();
+                        asked.push(question.path.file_name().unwrap().to_str().unwrap().into());
+                        between(n);
+                        shared.lock().unwrap().answer(answers[n]);
+                        while shared.lock().unwrap().question.as_ref() == Some(&question)
+                            && !over.load(std::sync::atomic::Ordering::Acquire)
+                        {
+                            std::thread::yield_now();
+                        }
+                    }
+                    std::thread::yield_now();
+                }
+                asked
+            });
+            let result = crate::progress::run(&shared, f);
+            over.store(true, std::sync::atomic::Ordering::Release);
+            let asked = asked.join().unwrap();
+            let skipped = shared.lock().unwrap().skipped.clone();
+            (result, asked, skipped)
+        })
+    }
+    /// A folder with two sockets in it, which can't be copied, and a file.
+    fn troubled(root: &Path) -> std::path::PathBuf {
+        let folder = root.join("from/photos");
+        fs::create_dir_all(folder.join("inner")).unwrap();
+        fs::write(folder.join("keep.txt"), b"keep").unwrap();
+        fs::write(folder.join("inner/also.txt"), b"also").unwrap();
+        for name in ["a.sock", "inner/b.sock"] {
+            drop(std::os::unix::net::UnixListener::bind(folder.join(name)).unwrap());
+        }
+        fs::create_dir(root.join("to")).unwrap();
+        folder
+    }
+    #[test]
+    fn a_folder_is_copied_without_what_was_skipped() {
+        use crate::progress::Answer;
+        let t = tempdir().unwrap();
+        let folder = troubled(t.path());
+        let to = t.path().join("to");
+        let items = [(folder.clone(), None)];
+        let paste = || paste_files(&items, &to, false, Conflict::Fail, || false);
+        // The tick: the second is the same trouble, so it isn't asked about.
+        let (result, asked, skipped) = answering(&[Answer::Skip { alike: true }], |_| {}, paste);
+        result.unwrap();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(skipped.len(), 2);
+        assert!(to.join("photos/keep.txt").exists() && to.join("photos/inner/also.txt").exists());
+        assert!(!to.join("photos/a.sock").exists());
+        let inner = skipped
+            .iter()
+            .find(|s| s.source.ends_with("inner/b.sock"))
+            .unwrap();
+        assert_eq!(inner.into, to.join("photos/inner"));
+        assert!(hidden(&to).is_empty());
+        // Fixed since, they go where they were going.
+        for item in &skipped {
+            fs::remove_file(&item.source).unwrap();
+            fs::write(&item.source, b"fixed").unwrap();
+        }
+        retry(&skipped, || false).unwrap();
+        assert_eq!(fs::read(to.join("photos/inner/b.sock")).unwrap(), b"fixed");
+        assert_eq!(fs::read(to.join("photos/a.sock")).unwrap(), b"fixed");
+    }
+    #[test]
+    fn stopping_or_no_one_to_ask_leaves_nothing() {
+        use crate::progress::Answer;
+        let t = tempdir().unwrap();
+        let items = [(troubled(t.path()), None)];
+        let to = t.path().join("to");
+        let paste = || paste_files(&items, &to, false, Conflict::Fail, || false);
+        let (result, asked, _) = answering(&[Answer::Stop], |_| {}, paste);
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert_eq!(asked.len(), 1);
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 0);
+        assert!(paste().is_err());
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 0);
+    }
+    #[test]
+    fn trying_again_copies_what_was_put_right() {
+        use crate::progress::Answer;
+        let t = tempdir().unwrap();
+        let folder = troubled(t.path());
+        fs::remove_file(folder.join("inner/b.sock")).unwrap();
+        let (items, to) = ([(folder.clone(), None)], t.path().join("to"));
+        let mend = |_| {
+            fs::remove_file(folder.join("a.sock")).unwrap();
+            fs::write(folder.join("a.sock"), b"mended").unwrap();
+        };
+        let (result, asked, skipped) = answering(&[Answer::Retry], mend, || {
+            paste_files(&items, &to, false, Conflict::Fail, || false)
+        });
+        result.unwrap();
+        assert_eq!((asked.len(), skipped.len()), (1, 0));
+        assert_eq!(fs::read(to.join("photos/a.sock")).unwrap(), b"mended");
+    }
+    #[test]
+    fn a_move_between_drives_keeps_what_was_skipped() {
+        use crate::progress::Answer;
+        let t = tempdir().unwrap();
+        let folder = troubled(t.path());
+        let (items, to) = ([(folder.clone(), None)], t.path().join("to"));
+        TEST_CROSS_DEVICE.with(|c| c.set(true));
+        let (result, _, skipped) = answering(
+            &[Answer::Skip { alike: true }],
+            |_| {},
+            || paste_files(&items, &to, true, Conflict::Fail, || false),
+        );
+        TEST_CROSS_DEVICE.with(|c| c.set(false));
+        result.unwrap();
+        assert_eq!(skipped.len(), 2);
+        // What went is gone, and what was left out is where it was.
+        assert!(!folder.join("keep.txt").exists() && !folder.join("inner/also.txt").exists());
+        assert!(folder.join("a.sock").exists() && folder.join("inner/b.sock").exists());
+        assert_eq!(fs::read(to.join("photos/inner/also.txt")).unwrap(), b"also");
+    }
+    #[test]
+    fn one_of_several_items_can_be_skipped() {
+        use crate::progress::Answer;
+        let t = tempdir().unwrap();
+        let folder = troubled(t.path());
+        let to = t.path().join("to");
+        let items = [
+            (folder.join("a.sock"), None),
+            (folder.join("keep.txt"), None),
+        ];
+        let (result, asked, skipped) = answering(
+            &[Answer::Skip { alike: false }],
+            |_| {},
+            || paste_files(&items, &to, false, Conflict::Fail, || false),
+        );
+        result.unwrap();
+        assert_eq!((asked.len(), skipped.len()), (1, 1));
+        assert!(to.join("keep.txt").exists() && !to.join("a.sock").exists());
+        // On its own there's nothing to go on with: it fails, unasked.
+        let (result, asked, _) = answering(
+            &[],
+            |_| {},
+            || paste_files(&items[..1], &to, false, Conflict::Fail, || false),
+        );
+        assert!(result.is_err() && asked.is_empty());
     }
 }

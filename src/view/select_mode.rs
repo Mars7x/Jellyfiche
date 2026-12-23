@@ -397,9 +397,9 @@ impl Browser {
         } else {
             Cmd::TrashItems(None)
         };
-        // The floating bar is frosted; docked, they're on the page.
+        // The floating bar is raised; docked, they're on the page.
         let style = skaera::widgets::Style::current();
-        let style = &if docked { style } else { style.on_glass() };
+        let style = &if docked { style } else { style.raised() };
         let (shown, _) = self.select_shown();
         let grow = |pill: Stateful<Div>| {
             if docked {

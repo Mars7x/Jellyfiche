@@ -154,7 +154,7 @@ desktop's animations off, everything happens at once.
 
 | What | Time |
 | --- | --- |
-| Selecting, pressing, the focus ring | 160 ms |
+| Selecting, pressing | 160 ms |
 | A header's shadow, items gliding to a new place, a drag gliding back | 240 ms |
 | Selection mode and the location field, in and out | 200 ms and 140 ms |
 | A folder opening under a drag | 1.2 s |
@@ -173,7 +173,8 @@ Moving pictures land on whole pixels, so their edges stay sharp.
 - The focus ring fades after three seconds without a key press.
 - Tab in a dialog passes over Close, which Escape does.
 - Swiping sideways goes back or forward, and the page follows the fingers.
-- On a touchscreen, holding an item opens its menu.
+- On a touchscreen, holding an item lifts it to be dragged, and holding on opens its
+  menu.
 
 ## Accessibility
 

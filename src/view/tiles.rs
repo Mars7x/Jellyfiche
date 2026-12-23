@@ -656,8 +656,12 @@ impl Browser {
             let fill = fading_fill(fill, opacity, opaque);
             frame = frame.when(opacity < 1., |f| f.bg(fill)).relative();
             if opacity < 1. {
+                // A small frame of its own, a message's picture or a row
+                // dragged, has the list's icon: the grid's filled it.
+                let icon = if list || w < 72. { 16. } else { 32. };
                 frame = frame.child(
-                    frame_icon(kind(e), if list { 16. } else { 32. }, 1., centre.clone())
+                    frame_icon(kind(e), icon, 1., centre.clone())
+                        .debug_selector(|| "file-icon".into())
                         .text_color(ink)
                         .opacity(1. - opacity),
                 );
@@ -813,7 +817,7 @@ impl Browser {
         } else {
             (None, pick_circle)
         };
-        let draggable = !self.touch && !self.viewing_trash();
+        let draggable = !self.viewing_trash();
         self.item_surface(
             super::item::ItemView {
                 id: ElementId::Path(identity.clone().into()),
@@ -1145,7 +1149,7 @@ impl Browser {
         );
         let format = (list && !e.directory).then(|| type_label(&e));
         let cells = list.then(|| self.list_cells(&e, format.clone(), cx));
-        let draggable = !self.touch && self.surface.is_none() && !self.viewing_trash();
+        let draggable = self.surface.is_none() && !self.viewing_trash();
         let target = e.clone();
         let pick_circle = self.pick_circle(&e, selected, list, cx);
         let (row_circle, pick_circle) = if list {

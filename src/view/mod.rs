@@ -27,6 +27,7 @@ mod scroll;
 mod settings;
 mod tiles;
 mod transition;
+use compact::PhoneHead;
 pub(crate) use compact::{OldPage, PageSlide, RestSearch};
 pub(crate) use drag::DropTarget;
 #[cfg(all(test, feature = "ui-tests"))]
@@ -598,6 +599,7 @@ impl Render for Browser {
         {
             cx.defer_in(w, |s, w, cx| s.open(Surface::Notice(trouble), w, cx));
         }
+        self.ask_about_problems(w, cx);
         self.advance_motion(w, cx);
         let floating = skaera::widgets::window::floating(w);
         let csd =
@@ -730,8 +732,12 @@ impl Render for Browser {
         if phone && std::mem::replace(&mut self.at_start, false) && !self.here().recent {
             self.browse_root = true;
         }
-        let progress = if phone { self.page_progress(w) } else { None };
-        let slide_alpha = progress.unwrap_or(1.);
+        // Going in or back, the whole page slides; changing tabs, what's under
+        // the header fades in.
+        let (slide, fade) = match self.page_transition(w) {
+            Some(moving) if moving.side == 0. => (None, Some(moving)),
+            moving => (moving, None),
+        };
         let split_chrome = !phone
             && csd
             && !is_pane
@@ -750,7 +756,7 @@ impl Render for Browser {
         // At phone width the location shows only while it's being typed, in
         // place of the page's title.
         let mut path = phone.then(|| self.location_stack(w, cx));
-        let header = self.header(room, slide_alpha, w, cx);
+        let header = self.header(room, fade.map_or(1., |fade| fade.progress), w, cx);
         let shell = div()
             .flex_1()
             .min_w_0()
@@ -877,8 +883,7 @@ impl Render for Browser {
             .page_view(main, pages, results, w)
             .child(left)
             .child(status);
-        // At phone width, the page view is a page of the stack, which
-        // comes and goes as a whole under the header.
+        // At phone width, the page view goes under a header of its own.
         let (mut main, shell) = match &phone_outer {
             Some(_) => (
                 div().flex_1().min_h_0().flex().flex_col().child(view),
@@ -887,7 +892,10 @@ impl Render for Browser {
             // Wider, the header goes with its folder.
             None => {
                 let page = page_layer().child(view);
-                (shell.child(self.swiped(page, room, corner, w, cx)), None)
+                (
+                    shell.child(self.swiped(page, None, room, corner, w, cx)),
+                    None,
+                )
             }
         };
         // What's picked in selection mode can be acted on from a bar rising
@@ -899,14 +907,12 @@ impl Render for Browser {
             w.request_animation_frame();
         }
         if let Some((outer, shell)) = phone_outer.zip(shell) {
-            // At phone width, the header over the pages, which slide under
-            // it (a swipe takes both), and the tabs along the foot, with the
-            // edge every tab bar has while the page runs on beneath.
+            // At phone width, the page, its header and all, which comes and
+            // goes as a whole, and the tabs along the foot, with the edge
+            // every tab bar has while the page runs on beneath.
             let edge = self.tab_bar_edge(w);
-            let page = page_layer()
-                .child(outer)
-                .child(self.page_stack(main, progress, w, cx));
-            let page = self.swiped(page, room, window_corner, w, cx);
+            let page = page_layer().child(outer).child(self.page_stack(main, fade));
+            let page = self.swiped(page, slide, room, window_corner, w, cx);
             let tabs = self.tab_bar(window_corner, cx);
             main = shell.child(out_over_margins(
                 toolbar_view("phone-view")

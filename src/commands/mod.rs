@@ -448,7 +448,22 @@ impl Browser {
                 if let Some(error) = self.notice.error.clone() {
                     self.dismiss_notice(cx);
                     self.open(Surface::Notice(error), w, cx);
+                } else if let Some(skipped) = self.notice.skipped.clone() {
+                    self.dismiss_notice(cx);
+                    self.open(Surface::Skipped(skipped), w, cx);
                 }
+            }
+            Cmd::Answer(id, answer) => {
+                self.close(w);
+                if let Some(job) = self.operations.iter().find(|j| j.id == id)
+                    && let Ok(mut state) = job.progress.lock()
+                {
+                    state.answer(answer);
+                }
+            }
+            Cmd::RetrySkipped(skipped) => {
+                self.close(w);
+                self.retry_skipped(skipped, cx);
             }
             Cmd::CancelOperation(id) => {
                 if let Some(job) = self.operations.iter().find(|j| j.id == id) {

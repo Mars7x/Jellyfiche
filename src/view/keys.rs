@@ -658,8 +658,7 @@ impl Browser {
             // opening. Keep the viewport at its last drawn position while
             // the pointer owns the selection, then resume.
             if matches!(self.surface, Some(Surface::Search)) && !self.phone {
-                self.search_reveal
-                    .retarget(self.search_drawn_progress, false);
+                self.search_slide.hold();
             }
         }
         // A band dropped (the folder changed under it) chooses nothing more.

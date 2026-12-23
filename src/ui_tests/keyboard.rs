@@ -288,8 +288,10 @@ fn keyboard_ring_tracks_the_owning_scope(cx: &mut TestAppContext) {
     until(w, |w| w.debug_bounds("entry-alpha").is_some());
     w.update(|_, c| browser.update(c, |s, _| s.animations = true));
     let mut clock = TestClock::freeze();
-    // The ring lies just outside its item (option C).
-    let ring_for = |b: skaera::Bounds<skaera::Pixels>| b.dilate(skaera::px(3.));
+    // The ring lies outside its item, with a gap between.
+    let ring_for = |b: skaera::Bounds<skaera::Pixels>| {
+        b.dilate(skaera::px(skaera::widgets::focus::REACH))
+    };
     w.simulate_keystrokes("right right");
     w.run_until_parked();
     let beta = w.debug_bounds("entry-beta").unwrap();
@@ -301,17 +303,24 @@ fn keyboard_ring_tracks_the_owning_scope(cx: &mut TestAppContext) {
     w.simulate_mouse_move(point(px(20.), px(50.)), None, Modifiers::default());
     w.run_until_parked();
     assert!(ring.trajectory().is_some());
-    // As in GNOME, the ring does not slide: the new one appears at its item,
-    // tightening from 4 px out, while the old one leaves from where it was.
+    // It slides on from the last item to the next.
     w.simulate_keystrokes("right");
     w.run_until_parked();
     let gamma = w.debug_bounds("entry-gamma").unwrap();
     assert_eq!(
         ring.trajectory().unwrap(),
-        (ring_for(gamma).dilate(px(4.)), ring_for(gamma))
+        (ring_for(beta), ring_for(gamma))
     );
-    assert_eq!(ring.leaving(), Some(ring_for(beta)));
-    clock.advance(400);
+    assert_eq!(ring.leaving(), None);
+    clock.advance(50);
+    w.update(|_, c| browser.update(c, |_, c| c.notify()));
+    w.run_until_parked();
+    let (now, _) = ring.trajectory().unwrap();
+    assert!(
+        now.left() > ring_for(beta).left() && now.right() < ring_for(gamma).right(),
+        "{now:?}"
+    );
+    clock.advance(1000);
     w.update(|_, c| browser.update(c, |_, c| c.notify()));
     w.run_until_parked();
     assert_eq!(

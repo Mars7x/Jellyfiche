@@ -117,6 +117,7 @@ These are promises. Don't weaken one without saying so to the person using Jelly
 | Copy | Built under a hidden name, checked, written to disk, and only then given its real name. It never replaces an existing file |
 | Move on one drive | A rename that never replaces, after checking the item is still the same one |
 | Move between drives | A copy, then the originals are removed only if they're exactly as they were copied |
+| Skipping an item | Only when the person says so. In a move, a skipped original and the folders it's in stay |
 | Trash | The desktop's standard Trash, with the record written before the item moves |
 | Restore | Refuses a name that's taken |
 | Empty Trash | Removes only what was shown when asked, never follows links and never leaves the drive |

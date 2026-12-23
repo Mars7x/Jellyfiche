@@ -533,7 +533,11 @@ fn a_finished_job_reports_with_its_item_and_undo(cx: &mut TestAppContext) {
         assert!(s.notice.error.is_none());
     });
     w.run_until_parked();
-    assert!(w.debug_bounds("toast-picture").is_some());
+    // Its icon has room round it in the small picture.
+    let picture = w.debug_bounds("toast-picture").unwrap();
+    let icon = w.debug_bounds("file-icon").unwrap();
+    assert!(icon.size.height < picture.size.height * 0.6, "{icon:?}");
+    assert!(icon.top() > picture.top() && icon.bottom() < picture.bottom());
     assert!(w.debug_bounds("notice-undo").is_some());
     assert!(w.debug_bounds("toast-dismiss").is_some());
     // Undo puts it back, its card naming no item: what's chosen now isn't
@@ -744,4 +748,115 @@ fn a_long_path_in_properties_wraps_under_its_name(cx: &mut TestAppContext) {
     // but nowhere near the name's eight letters each on a line.
     let more = path.size.height - kind.size.height;
     assert!(more > skaera::px(0.) && more < skaera::px(90.), "{more:?}");
+}
+/// An item that can't be copied asks what to do, over the window, and hears
+/// each answer: Escape stops, and the tick goes with Skip.
+#[skaera::test]
+fn an_item_that_cannot_be_copied_asks_to_be_skipped(cx: &mut TestAppContext) {
+    use jellyfiche_core::progress::{Answer, Problem, Shared};
+    let root = tempfile::tempdir().unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    let progress = Shared::default();
+    w.update(|_, c| {
+        browser.update(c, |s, _| {
+            s.operations.push(crate::Job {
+                id: 7,
+                title: "Copying 3 items".into(),
+                progress: progress.clone(),
+                cancel: Default::default(),
+                visible: true,
+                subject: None,
+            });
+            s.busy = true;
+        })
+    });
+    let ask = |w: &mut skaera::VisualTestContext| {
+        {
+            let mut state = progress.lock().unwrap();
+            state.answer = None;
+            state.question = Some(Problem {
+                path: root.path().join("photos/a.jpg"),
+                reason: "You don't have permission".into(),
+                moving: false,
+            });
+        }
+        until(w, |w| w.debug_bounds("skip-alike").is_some());
+    };
+    let answer = || progress.lock().unwrap().answer;
+    ask(w);
+    w.simulate_keystrokes("escape");
+    assert_eq!(answer(), Some(Answer::Stop));
+    // Answered, it isn't asked again before the copy hears.
+    w.run_until_parked();
+    w.update(|_, c| assert!(browser.read(c).surface.is_none()));
+    ask(w);
+    let tick = w.debug_bounds("skip-alike").unwrap().center();
+    w.simulate_click(tick, Default::default());
+    w.run_until_parked();
+    let skip = w.debug_bounds("skip").unwrap().center();
+    w.simulate_click(skip, Default::default());
+    assert_eq!(answer(), Some(Answer::Skip { alike: true }));
+    // The next problem is another: it starts unticked.
+    ask(w);
+    w.update(|_, c| assert!(!browser.read(c).skip_alike));
+    // Cancelled from its card meanwhile, the question goes.
+    progress.lock().unwrap().question = None;
+    until(w, |w| w.update(|_, c| browser.read(c).surface.is_none()));
+}
+/// What was skipped is on the card at the end, which lists it and tries it
+/// again.
+#[skaera::test]
+fn what_was_skipped_is_listed_and_tried_again(cx: &mut TestAppContext) {
+    use jellyfiche_core::progress::Answer;
+    let fixture = tempfile::tempdir().unwrap();
+    let (folder, to) = (fixture.path().join("photos"), fixture.path().join("to"));
+    fs::create_dir_all(&folder).unwrap();
+    fs::create_dir(&to).unwrap();
+    fs::write(folder.join("keep.txt"), b"keep").unwrap();
+    // Sockets, which can't be copied.
+    for name in ["a.sock", "b.sock"] {
+        drop(std::os::unix::net::UnixListener::bind(folder.join(name)).unwrap());
+    }
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(to.clone(), w, c));
+    let (items, into) = ([(folder.clone(), None)], to.clone());
+    let progress = w.update(|_, c| {
+        browser.update(c, |s, c| {
+            let title = "Copying 1 item to to".to_owned();
+            let conflict = crate::operations::Conflict::Fail;
+            s.operation(
+                title,
+                move || crate::operations::paste_files(&items, &into, false, conflict, || false),
+                c,
+            );
+            s.operations.last().unwrap().progress.clone()
+        })
+    });
+    // A test's window and its copy share a thread, so another answers.
+    let person = std::thread::spawn(move || {
+        while progress.lock().unwrap().waiting().is_none() {
+            std::thread::yield_now();
+        }
+        progress.lock().unwrap().answer(Answer::Skip { alike: true });
+    });
+    until(w, |w| w.update(|_, c| !browser.read(c).busy));
+    person.join().unwrap();
+    assert!(to.join("photos/keep.txt").exists());
+    assert!(!to.join("photos/a.sock").exists());
+    w.update(|_, c| {
+        let s = browser.read(c);
+        let message = s.operation_message(c);
+        assert_eq!(message.as_deref(), Some("2 items were skipped"));
+        assert_eq!(s.notice.skipped.as_ref().unwrap().len(), 2);
+    });
+    // Put right, they go where they were going.
+    for name in ["a.sock", "b.sock"] {
+        fs::remove_file(folder.join(name)).unwrap();
+        fs::write(folder.join(name), b"mended").unwrap();
+    }
+    w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::NoticeDetails, win, c)));
+    until(w, |w| w.debug_bounds("retry-skipped").is_some());
+    let again = w.debug_bounds("retry-skipped").unwrap().center();
+    w.simulate_click(again, Default::default());
+    until(w, |w| w.update(|_, c| !browser.read(c).busy));
+    assert_eq!(fs::read(to.join("photos/b.sock")).unwrap(), b"mended");
 }

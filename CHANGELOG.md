@@ -12,6 +12,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ### Keyboard
 
+- The focus ring stands clear of its item, and slides from one to the next.
 - Ctrl+Q closes the window from anywhere: the location bar, a menu or a dialog too.
 - Delete, Enter and Rename act only on an item you can see is chosen. In a folder
   you've just opened, the first arrow goes to the first item.
@@ -42,12 +43,26 @@ Changes that someone using Jellyfiche would notice, newest first.
 - Files dropped onto a folder in the sidebar go into it, as in the file view.
 - Recent is there at once when you swipe to it, pictures and all.
 - Settings, Sidebar lists your pinned folders, and you can add and remove them there.
-- A message at the window's foot shows over an open dialog, not behind it.
+- A message at the window's foot shows over an open dialog, not behind it. A ring
+  round its close button shows how long it has left.
+- A file's icon fits its picture in a message, with room round it.
+- Nothing is blurred any more. Messages and the file name at the window's foot are
+  solid, as menus are.
+- Menus and sheets move more smoothly.
 - Desktop, Public and Templates can be dragged to the sidebar as well, which shows
   them there again.
 - Settings, Privacy lists the folders kept out of Recent, and you can add more
   there.
-- Menus fade in and out, and dialogs grow and fade, as in Cubby and Henday.
+- The search bar settles in without shaking the files.
+- Menus grow out of the pointer or the button that opens them, and dialogs grow and
+  fade, as in Cubby and Henday.
+- With a finger, hold an item and it lifts, there to be dragged. Hold on and its menu
+  comes beside it.
+- When an item can't be copied or moved, you can skip it, or every one with the same
+  problem, and the rest still goes. What was skipped is listed at the end, to try
+  again.
+- A place in the sidebar no longer flickers as a swipe to it ends.
+- The choice of single or double click in Settings has its background again.
 - A closed menu or dialog leaves the keyboard on the button that opened it.
 - With several items chosen, Copy and Cut in their menu take them all.
 - In selection mode, right-clicking an item you haven't picked keeps your picks.
@@ -71,8 +86,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 - Select, in an item's menu, starts picking several. With a finger, hold the item
   to open its menu. Pressing and holding with the mouse no longer does it.
 - In a narrow window, the tabs at the foot have the same room on every side.
-- Copy, Cut and Trash are on frosted glass, and the bottom row of files stays in
-  view behind them.
+- The bottom row of files stays in view behind Copy, Cut and Trash.
 
 ### About Jellyfiche
 
@@ -90,6 +104,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ### Tooltips
 
+- Tooltips show for the pointer, not as you move with the keyboard.
 - Tooltips stay away while a button's menu is open.
 - A tooltip waits half a second each time, even on coming straight back to a
   button.
@@ -97,6 +112,8 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ### Narrow windows
 
+- Opening a folder slides the whole page in, its title and search field too, as
+  swiping back does. No item lights up as it comes.
 - In a narrow window, Settings no longer squeezes the words beside Open items
   with.
 - A narrow window works like a phone's file app, with Recent and Browse tabs and

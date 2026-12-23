@@ -42,14 +42,60 @@ impl Item {
     }
 }
 
+/// An item a copy or move can't take, and why, put to the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    pub path: PathBuf,
+    pub reason: String,
+    pub moving: bool,
+}
+/// What to do about a [`Problem`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// Leave it out: with `alike`, every other with the same reason too.
+    Skip {
+        alike: bool,
+    },
+    Retry,
+    Stop,
+}
+/// An item left out of a copy or move, and what it takes to try it again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Skipped {
+    pub source: PathBuf,
+    /// The folder it was going into.
+    pub into: PathBuf,
+    pub moving: bool,
+    pub reason: String,
+}
+
 #[derive(Debug, Default)]
 pub struct State {
     pub items: Vec<Item>,
+    /// Someone is there to answer: without, a problem ends the operation.
+    pub asks: bool,
+    /// The problem waiting for an answer.
+    pub question: Option<Problem>,
+    pub answer: Option<Answer>,
+    /// The reasons whose items are left out unasked.
+    spared: Vec<String>,
+    /// What was left out.
+    pub skipped: Vec<Skipped>,
     /// Counted steps for operations without items, such as moving to Trash.
     pub steps: Option<(usize, usize)>,
     started: Option<Instant>,
 }
 impl State {
+    /// The question, until it's answered.
+    pub fn waiting(&self) -> Option<&Problem> {
+        self.question.as_ref().filter(|_| self.answer.is_none())
+    }
+    /// Answers the question.
+    pub fn answer(&mut self, answer: Answer) {
+        if self.question.is_some() {
+            self.answer = Some(answer);
+        }
+    }
     fn bytes(&self) -> (u64, u64) {
         self.items
             .iter()
@@ -150,6 +196,7 @@ pub fn run<T>(shared: &Shared, f: impl FnOnce() -> T) -> T {
     if let Ok(mut s) = shared.lock() {
         *s = State {
             started: Some(Instant::now()),
+            asks: s.asks,
             ..Default::default()
         };
     }
@@ -168,6 +215,70 @@ fn with(change: impl FnOnce(&mut State)) {
             change(&mut s)
         }
     })
+}
+
+/// Asks what to do about `path`, which failed for `reason`, and waits: `None`
+/// if there's no one to ask, and `Stop` once `cancelled`.
+pub(crate) fn ask(
+    path: PathBuf,
+    reason: &str,
+    moving: bool,
+    cancelled: &impl Fn() -> bool,
+) -> Option<Answer> {
+    let mut asked = None;
+    with(|s| {
+        if s.spared.iter().any(|spared| spared == reason) {
+            asked = Some(Some(Answer::Skip { alike: true }));
+        } else if s.asks {
+            asked = Some(None);
+            s.answer = None;
+            s.question = Some(Problem {
+                path,
+                reason: reason.to_owned(),
+                moving,
+            });
+        }
+    });
+    let since = Instant::now();
+    let mut answer = asked?;
+    while answer.is_none() {
+        if cancelled() {
+            answer = Some(Answer::Stop);
+        } else {
+            std::thread::sleep(Duration::from_millis(30));
+            // Taken with its question, which else would seem unanswered.
+            with(|s| {
+                answer = s.answer.take();
+                if answer.is_some() {
+                    s.question = None;
+                }
+            });
+        }
+    }
+    with(|s| {
+        s.question = None;
+        // The wait says nothing of how fast it copies.
+        s.started = s.started.map(|started| started + since.elapsed());
+        if answer == Some(Answer::Skip { alike: true })
+            && !s.spared.iter().any(|spared| spared == reason)
+        {
+            s.spared.push(reason.to_owned());
+        }
+    });
+    answer
+}
+/// These were left out.
+pub(crate) fn skipped(items: impl IntoIterator<Item = Skipped>) {
+    with(|s| s.skipped.extend(items));
+}
+/// Item `index` won't arrive.
+pub(crate) fn left_out(index: usize) {
+    with(|s| {
+        if let Some(i) = s.items.get_mut(index) {
+            i.name = OsString::new();
+        }
+    });
+    finish(index);
 }
 
 /// The items this operation will bring in, before any of them starts.

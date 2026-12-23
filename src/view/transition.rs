@@ -1,7 +1,7 @@
 //! The folder left behind while navigation slides to the next, and swiping
 //! back to one.
 use super::*;
-use skaera::widgets::navigation::{is_back_key, is_forward_key};
+use skaera::widgets::navigation::{PageTransition, is_back_key, is_forward_key};
 use skaera::widgets::{NavigationPage, NavigationView};
 use std::rc::Rc;
 
@@ -127,15 +127,19 @@ impl Browser {
     }
 
     /// `page`, header and all, which a swipe takes back and forward: the page
-    /// before under it, and the one after coming in over it.
+    /// before under it, and the one after coming in over it. At phone width,
+    /// gone to by a tap, it slides the same way over the page before, or
+    /// that off it (`slide`).
     pub(super) fn swiped(
         &mut self,
         page: Div,
+        slide: Option<PageTransition>,
         room: HeaderRoom,
         corner: Pixels,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        let leaving = slide.and_then(|_| self.page_leaving(room, corner, w, cx));
         let (back, forward) = self.swipes_to();
         let under = (back && self.swipe.uncovered() > 0.)
             .then(|| self.page_elsewhere(false, room, corner, w, cx));
@@ -151,7 +155,8 @@ impl Browser {
             |tag: String, page: Div| NavigationPage::new(tag, "").no_header().content(page);
         let view = NavigationView::new("swiped")
             .page(page_of(self.page_tag(), page))
-            .transition(None)
+            .transition(slide)
+            .when_some(leaving, |view, page| view.leaving(page))
             .swipe(&self.swipe)
             .forward_follows(true)
             .pop_on_escape(false)
@@ -238,14 +243,14 @@ impl Browser {
         let header = self.header(room, 1., w, cx);
         let page = if self.phone {
             let page = match left {
-                _ if to_list => self.old_page(&OldPage::Browse, w, cx),
+                _ if to_list => self.old_page(&OldPage::Browse, corner, w, cx),
                 Some(left) => {
                     let title = self.folder_title(&left.path);
                     let snapshot = Box::new(left);
-                    self.old_page(&OldPage::Folder { snapshot, title }, w, cx)
+                    self.old_page(&OldPage::Folder { snapshot, title }, corner, w, cx)
                 }
-                None if to_recent => self.recent_page(true, corner, cx),
-                None => div(),
+                None if to_recent => self.old_page(&OldPage::Recent, corner, w, cx),
+                None => div().into_any_element(),
             };
             page_layer().child(header).child(page)
         } else {

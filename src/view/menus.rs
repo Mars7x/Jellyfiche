@@ -2,7 +2,8 @@
 //! Skaera's `PopoverMenu`.
 use super::*;
 use crate::{MenuAt, MenuOf, OpenMenu};
-use skaera::widgets::{ItemKind, Menu, MenuItem, PopoverMenu};
+use skaera::widgets::menu::Align;
+use skaera::widgets::{ItemKind, Lift, Menu, MenuItem, PopoverMenu};
 
 impl Browser {
     pub(super) fn context(
@@ -33,7 +34,7 @@ impl Browser {
         };
         self.open_menu(
             MenuOf::Context(item, targets.into()),
-            MenuAt::Point(point),
+            Self::asked_at(point, cx),
             cx,
         );
     }
@@ -144,7 +145,13 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         let rows = self.label_rows(choices, true);
-        self.show_menu(MenuOf::Choices, MenuAt::Point(point), rows, cx);
+        self.show_menu(MenuOf::Choices, Self::asked_at(point, cx), rows, cx);
+    }
+
+    /// Where the menu asked for at `point` opens from: by the item, if a
+    /// finger is held on one.
+    fn asked_at(point: Point<Pixels>, cx: &App) -> MenuAt {
+        Lift::anchor(cx).map_or(MenuAt::Point(point), MenuAt::Item)
     }
 
     fn show_menu(
@@ -245,6 +252,7 @@ impl Browser {
         };
         let popover = match menu.at {
             MenuAt::Point(at) => popover.at(at),
+            MenuAt::Item(bounds) => popover.anchor(bounds).align(Align::Start),
             MenuAt::Button(id) => match self.menu_buttons.borrow().get(id) {
                 Some(bounds) => popover.anchor(*bounds),
                 None => popover,

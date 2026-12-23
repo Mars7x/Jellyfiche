@@ -5,7 +5,8 @@ use super::*;
 use crate::ShownDialog;
 use skaera::widgets::motion::Phase;
 use skaera::widgets::{
-    AlertDialog, Button, ButtonRole, ComparedFile, Dialog, ResponseAppearance, ShortcutsDialog,
+    ActionRow, AlertDialog, Button, ButtonRole, CheckRow, ComparedFile, Dialog, PreferencesGroup,
+    ResponseAppearance, ShortcutsDialog,
 };
 
 impl Browser {
@@ -162,6 +163,23 @@ impl Browser {
                     [] => ("Items already exist", String::new()),
                 }
             }
+            Surface::Skip(_, problem) => (
+                if problem.moving {
+                    "Can't move an item"
+                } else {
+                    "Can't copy an item"
+                },
+                "Skip it to carry on with the rest.".into(),
+            ),
+            Surface::Skipped(items) => (
+                "Skipped items",
+                if items.iter().any(|item| item.moving) {
+                    "Everything else was moved. These are still where they were."
+                } else {
+                    "Everything else was copied. These weren't."
+                }
+                .into(),
+            ),
             Surface::EmptyTrash(plan) => (
                 "Empty Trash?",
                 format!(
@@ -240,6 +258,8 @@ impl Browser {
             | Surface::EmptyTrash(_)
             | Surface::Conflict(..)
             | Surface::Question(..)
+            | Surface::Skip(..)
+            | Surface::Skipped(_)
             | Surface::ArchivePassword(..) => self.alert(&s, field, title, msg, phase, w, cx),
             Surface::Inspect(_) | Surface::InspectMany(_) | Surface::QuickLook(_) => {
                 self.info_dialog(&s, title, msg, phase, w, cx)
@@ -274,6 +294,7 @@ impl Browser {
         let mut answers: Vec<(SharedString, &str, ResponseAppearance, Cmd)> = Vec::new();
         let mut alert = AlertDialog::new("dialog-surface", title);
         let mut default = None;
+        let mut close = "dismiss";
         match s {
             Surface::Notice(_) => {
                 answers.push(("dismiss".into(), "Close", Plain, Cmd::Close));
@@ -364,6 +385,79 @@ impl Browser {
                     );
                 }
             }
+            Surface::Skip(id, problem) => {
+                use jellyfiche_core::progress::Answer;
+                let alike = self.skip_alike;
+                close = "skip-stop";
+                answers.push((close.into(), "Stop", Plain, Cmd::Answer(*id, Answer::Stop)));
+                answers.push((
+                    "skip-retry".into(),
+                    "Try Again",
+                    Plain,
+                    Cmd::Answer(*id, Answer::Retry),
+                ));
+                answers.push((
+                    "skip".into(),
+                    "Skip",
+                    Suggested,
+                    Cmd::Answer(*id, Answer::Skip { alike }),
+                ));
+                default = Some("skip");
+                let style = dialog_style();
+                let browser = cx.entity().downgrade();
+                let every = CheckRow::new("skip-alike", "Skip every item with this problem", alike)
+                    .focus_ring(&self.ring)
+                    .on_toggle(move |on, _, cx| {
+                        let on = *on;
+                        let _ = browser.update(cx, |s, cx| {
+                            s.skip_alike = on;
+                            cx.notify();
+                        });
+                    })
+                    .build(&style, cx);
+                alert = alert.extra_child(
+                    PreferencesGroup::new()
+                        .rows([
+                            problem_row("skip-item", &problem.path, &problem.reason),
+                            every.into_any_element(),
+                        ])
+                        .build(&style),
+                );
+            }
+            Surface::Skipped(items) => {
+                /// More than anyone reads: the rest are counted.
+                const SHOWN: usize = 200;
+                answers.push(("dismiss".into(), "Close", Plain, Cmd::Close));
+                answers.push((
+                    "retry-skipped".into(),
+                    "Try Again",
+                    Suggested,
+                    Cmd::RetrySkipped(items.clone()),
+                ));
+                default = Some("dismiss");
+                let mut rows: Vec<AnyElement> = items
+                    .iter()
+                    .take(SHOWN)
+                    .enumerate()
+                    .map(|(i, item)| {
+                        problem_row(&format!("skipped-{i}"), &item.source, &item.reason)
+                    })
+                    .collect();
+                if let Some(more) = items.len().checked_sub(SHOWN).filter(|more| *more > 0) {
+                    rows.push(
+                        ActionRow::new(format!("And {more} more"))
+                            .id("skipped-more")
+                            .build(&dialog_style())
+                            .into_any_element(),
+                    );
+                }
+                alert = alert.extra_child(
+                    self.dialog_scroll
+                        .attach(div().id("skipped-items"))
+                        .max_h(px(280.))
+                        .child(PreferencesGroup::new().rows(rows).build(&dialog_style())),
+                );
+            }
             Surface::Question(uri, login, _, choices) => {
                 const IDS: [&str; 4] = [
                     "question-choice-0",
@@ -385,6 +479,10 @@ impl Browser {
             .iter()
             .map(|(id, _, _, cmd)| (id.clone(), cmd.clone()))
             .collect();
+        let on_close = commands
+            .iter()
+            .find(|(id, _)| id == close)
+            .map_or(Cmd::Close, |(_, cmd)| cmd.clone());
         let browser = cx.entity().downgrade();
         for (id, label, look, _) in answers {
             alert = alert.response(id, label.to_owned(), look);
@@ -392,7 +490,7 @@ impl Browser {
         alert
             .when(!msg.is_empty(), |alert| alert.body(msg))
             .when_some(default, |alert, id| alert.default_response(id))
-            .close_response("dismiss")
+            .close_response(close)
             .phase(phase)
             .touch(self.touch)
             .focus_ring(&self.ring)
@@ -406,7 +504,7 @@ impl Browser {
                     }
                 });
             })
-            .on_close(self.act(Cmd::Close, cx))
+            .on_close(self.act(on_close, cx))
             .into_any_element()
     }
 
@@ -708,6 +806,24 @@ impl Browser {
         }
         body
     }
+}
+
+/// An item that couldn't be copied, and why: a row called `id`.
+fn problem_row(id: &str, path: &Path, reason: &str) -> AnyElement {
+    let style = dialog_style();
+    let name = path.file_name().map(label).unwrap_or_default();
+    let symbol = crate::file_types::icon(&crate::file_types::type_key(
+        path.file_name().unwrap_or_default(),
+    ));
+    ActionRow::new(name)
+        .id(id.to_owned())
+        .prefix(skaera::widgets::icons::icon(symbol, 16.).text_color(style.muted))
+        .subtitle(match path.parent().and_then(Path::file_name) {
+            Some(folder) => format!("In {}. {reason}.", label(folder)),
+            None => format!("{reason}."),
+        })
+        .build(&style)
+        .into_any_element()
 }
 
 /// Properties' facts as rows of a group (Skaera's `PreferencesGroup` of

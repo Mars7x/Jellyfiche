@@ -358,6 +358,39 @@ fn at_phone_width_pages_stack_under_two_tabs(cx: &mut TestAppContext) {
     assert!(w.debug_bounds("tab-bar").is_none());
     assert!(w.debug_bounds("location").is_some());
 }
+/// A folder opened from Recent slides over it, as over any page.
+#[skaera::test]
+fn at_phone_width_a_folder_slides_over_recent(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir(root.path().join("child")).unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    let handle = w.cx.windows()[0];
+    w.cx.simulate_window_resize(handle, skaera::size(skaera::px(390.), skaera::px(800.)));
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            s.animations = false;
+            s.dispatch(Cmd::ShowRecent, win, c)
+        })
+    });
+    w.run_until_parked();
+    let mut clock = super::browser::TestClock::freeze();
+    let child = root.path().join("child");
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            s.animations = true;
+            s.dispatch(Cmd::Go(child), win, c)
+        })
+    });
+    clock.advance(120);
+    w.update(|_, c| browser.update(c, |_, c| c.notify()));
+    w.run_until_parked();
+    let coming = w.debug_bounds("swiped-coming").unwrap();
+    assert!(coming.left() > skaera::px(0.), "{coming:?}");
+    let recent = w.debug_bounds("recent-page").unwrap();
+    assert!(recent.left() < skaera::px(30.), "{recent:?}");
+    // It's there still, not Recent, under it.
+    w.update(|_, c| assert!(!browser.read(c).here().recent));
+}
 #[skaera::test]
 fn at_phone_width_pages_slide_in_and_the_tabs_edge_shows_over_content(cx: &mut TestAppContext) {
     use super::browser::TestClock;
@@ -391,28 +424,40 @@ fn at_phone_width_pages_slide_in_and_the_tabs_edge_shows_over_content(cx: &mut T
         })
     });
     w.run_until_parked();
-    // At first the folder left is just where it was, drawn as it was: its
-    // files (its title is the header's, which stays).
+    // At first the folder left is just where it was, drawn as it was.
     assert_eq!(w.debug_bounds("departing-file-00").unwrap(), tile);
     // The new page slides over it from the right, as it stays; all
     // within the window.
     clock.advance(120);
     w.update(|_, c| browser.update(c, |_, c| c.notify()));
     w.run_until_parked();
-    let coming = w.debug_bounds("page-coming").unwrap();
-    let leaving = w.debug_bounds("page-leaving").unwrap();
+    let coming = w.debug_bounds("swiped-coming").unwrap();
+    let leaving = w.debug_bounds("swiped-leaving").unwrap();
     assert!(
         coming.left() > px(0.) && coming.left() < px(390.),
         "{coming:?}"
     );
     assert_eq!(leaving.left(), px(0.));
-    let stack = w.debug_bounds("page-stack").unwrap();
+    // It comes as a whole: its title and search field are as far along.
+    let along = coming.left();
+    assert_eq!((coming.top(), leaving.top()), (px(0.), px(0.)));
+    let name = w.debug_bounds("page-title").unwrap();
+    assert!(
+        (name.center().x - along - px(195.)).abs() < px(1.),
+        "{name:?}"
+    );
+    let search = w.debug_bounds("page-search").unwrap();
+    assert!(
+        search.left() > along && search.left() < along + px(60.),
+        "{search:?}"
+    );
+    let stack = w.debug_bounds("swiped-page").unwrap();
     assert_eq!((stack.left(), stack.right()), (px(0.), px(390.)));
     clock.advance(600);
     w.update(|_, c| browser.update(c, |_, c| c.notify()));
     w.run_until_parked();
     assert_eq!(w.debug_bounds("page-title").unwrap().top(), title.top());
-    assert!(w.debug_bounds("page-coming").is_none());
+    assert!(w.debug_bounds("swiped-coming").is_none());
     w.update(|_, c| assert!(browser.read(c).page_slide.is_none()));
     // Going back, the folder slides off to the right, uncovering the one
     // before it.
@@ -420,8 +465,8 @@ fn at_phone_width_pages_slide_in_and_the_tabs_edge_shows_over_content(cx: &mut T
     clock.advance(120);
     w.update(|_, c| browser.update(c, |_, c| c.notify()));
     w.run_until_parked();
-    let leaving = w.debug_bounds("page-leaving").unwrap();
-    let coming = w.debug_bounds("page-coming").unwrap();
+    let leaving = w.debug_bounds("swiped-leaving").unwrap();
+    let coming = w.debug_bounds("swiped-coming").unwrap();
     assert!(leaving.left() > px(0.), "{leaving:?}");
     assert_eq!(coming.left(), px(0.));
     // The folder is read again on the way back: its edge shows once its

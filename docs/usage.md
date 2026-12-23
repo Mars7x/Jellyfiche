@@ -186,6 +186,24 @@ time left and a Cancel button. You can carry on working, and start other jobs.
 - If you close the window during a job, you can wait for it (Close When Done),
   stop it (Stop and Close) or go back (Keep Open).
 
+### Items that can't be copied
+
+If something in a copy or move can't go, such as a file you don't have permission
+to read, Jellyfiche asks what to do with it and waits:
+
+| Choice | What it does |
+| --- | --- |
+| Skip | Leaves it out and carries on with the rest |
+| Try Again | Tries it again, once you've put it right |
+| Stop | Ends the job. A folder that was partway leaves nothing behind |
+
+- Tick Skip every item with this problem to be asked only once for each kind of
+  problem.
+- At the end, a card says how many were skipped. Details lists them, with a button
+  to try them again.
+- In a move, a skipped item stays where it was.
+- If the drive is full or gone, the job ends without asking.
+
 ## Renaming, new files and other actions
 
 Right-click an item to find these actions, or an empty spot for New folder, New
@@ -347,10 +365,12 @@ first column, Left goes to the sidebar.
 
 - Tap to click, and tap twice for a double click.
 - Drag a finger to scroll.
-- Hold a finger still to open an item's menu.
+- Hold a finger on an item until it lifts, then move to drag it.
+- Keep holding to open its menu beside it. You can still drag the item from there,
+  and the menu closes.
 - Swipe right to go back and left to go forward.
 
-You can't yet drag items or pinch to zoom with your fingers.
+You can't yet pinch to zoom with your fingers.
 
 ## Screen readers
 

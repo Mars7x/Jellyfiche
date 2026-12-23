@@ -565,12 +565,11 @@ fn search_reveal_animates_open_and_close_and_settles(cx: &mut TestAppContext) {
     let reveal_height = w.debug_bounds("search-controls").unwrap().size.height;
     assert!(reveal_height > skaera::px(0.) && reveal_height < skaera::px(56.));
     w.update(|_, c| {
-        let progress = browser.read(c).search_reveal.sample().0;
-        assert!(progress > 0. && progress < 1.);
+        let mut slide = browser.read(c).search_slide;
+        let room = slide.sample().0;
+        assert!(room > 0. && room < 1.);
     });
-    // Settled once Skaera's spring has had its time (past its place and
-    // back on the way).
-    clock.advance((skaera::widgets::motion::SNAP * 1000.) as u64);
+    clock.advance(600);
     w.update(|_, c| browser.update(c, |_, c| c.notify()));
     w.run_until_parked();
     assert_eq!(
@@ -581,7 +580,7 @@ fn search_reveal_animates_open_and_close_and_settles(cx: &mut TestAppContext) {
     w.update(|_, c| assert!(browser.read(c).surface.is_none()));
     w.run_until_parked();
     assert!(w.debug_bounds("search-controls").is_some());
-    clock.advance(200);
+    clock.advance(600);
     w.update(|_, c| browser.update(c, |_, c| c.notify()));
     w.run_until_parked();
     assert!(w.debug_bounds("search-controls").is_none());

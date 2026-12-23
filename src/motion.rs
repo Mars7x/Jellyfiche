@@ -125,13 +125,6 @@ impl VisibilityFade {
             ..self
         }
     }
-    /// Snapping in on Skaera's spring, and easing out: its search bar's.
-    pub fn snapping() -> Self {
-        use skaera::widgets::motion::{EXIT, SNAP, snap};
-        let mut fade = Self::over(SNAP, EXIT);
-        fade.curve[0] = snap;
-        fade
-    }
     pub fn retarget(&mut self, target: f32, animate: bool) {
         if !animate {
             self.from = target;

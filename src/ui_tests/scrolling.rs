@@ -466,7 +466,7 @@ fn the_focus_ring_has_room_as_the_keyboard_scrolls(cx: &mut TestAppContext) {
             let selector: &'static str = format!("entry-{name}").leak();
             let file = w.debug_bounds(selector).expect("in view");
             assert!(
-                file.bottom() + skaera::px(3.) <= view.bottom(),
+                file.bottom() + skaera::px(skaera::widgets::focus::REACH) <= view.bottom(),
                 "{name}, list {list}, {key}: {file:?} in {view:?}"
             );
             let first = f32::from(file.top() - view.top());

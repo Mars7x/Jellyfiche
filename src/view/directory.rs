@@ -63,11 +63,9 @@ impl Browser {
     ) -> Option<AnyElement> {
         let searching = matches!(self.surface, Some(Surface::Search));
         if self.band.is_none() {
-            self.search_reveal
-                .retarget(if searching { 1. } else { 0. }, self.animations);
+            self.search_slide.head_for(searching, self.animations);
         }
-        let (search_progress, search_active) = self.search_reveal.sample();
-        self.search_drawn_progress = search_progress;
+        let (search_progress, search_active) = self.search_slide.sample();
         if search_active {
             w.request_animation_frame();
         }
@@ -95,7 +93,7 @@ impl Browser {
             // rubber-band selection is drawn.
             Some(
                 SearchBar::new("search-controls", searching)
-                    .progress(search_progress)
+                    .slide(self.search_slide)
                     .inset(MARGIN)
                     .entry(entry)
                     .into_any_element(),
@@ -446,7 +444,7 @@ impl Browser {
         };
         // The grid and the list take the same options.
         macro_rules! with_options {
-            ($view:expr) => {
+            ($w:expr, $view:expr) => {
                 $view
                     .mode(SelectionMode::Multiple)
                     .label(label)
@@ -460,19 +458,28 @@ impl Browser {
                     .rubber_band(band)
                     .band_margin(MARGIN)
                     .on_select(on_select)
-                    .build(&style, w, cx)
+                    .build(&style, $w, cx)
             };
         }
-        if list {
-            with_options!(
-                ListView::new(id, &handle, n, self.list_row(), item).fill(Some(file_radius(true)))
-            )
-        } else {
-            with_options!(
-                GridView::new(id, &handle, n, self.file_layout(lane), item)
-                    .fill(Some(file_radius(false)))
-            )
-        }
+        // Each folder's view keeps its own state: sharing it, the item now in
+        // the place of the last folder's, pressed or lit, came in lit as
+        // that was.
+        let folder = SharedString::from(self.here().path.display().to_string());
+        w.with_global_id(folder.into(), |_, w| {
+            if list {
+                with_options!(
+                    w,
+                    ListView::new(id, &handle, n, self.list_row(), item)
+                        .fill(Some(file_radius(true)))
+                )
+            } else {
+                with_options!(
+                    w,
+                    GridView::new(id, &handle, n, self.file_layout(lane), item)
+                        .fill(Some(file_radius(false)))
+                )
+            }
+        })
     }
 
     /// Where the file view's items go, its lanes `lane` wide: a list's rows,
@@ -538,13 +545,16 @@ impl Browser {
                 hit.inode,
             ));
             let chosen = picked || (self.result_index == Some(pos) && !self.result_clicked);
+            let hit_name = hit.path.clone().into_os_string();
             let tile = self.result_tile(pos, list, cx);
+            let tile = self.lifting(hit_name, list, tile).into_any_element();
             return Item::new(name, placed(tile)).selected(chosen);
         }
         let e = self.entries[self.order[pos]].clone();
         let name = label(&e.name);
         let selected = self.here().selected.get(&e.name) == Some(&e.inode);
-        let mut tile = self.tile(e.clone(), directory_focused, w, cx);
+        let tile = self.tile(e.clone(), directory_focused, w, cx);
+        let mut tile = self.lifting(e.name.clone(), list, tile).into_any_element();
         if let Some(flow) = &self.reflow {
             let cols = self.cols.max(1);
             let p = motion::reveal(crate::motion::elapsed(flow.start)).0;

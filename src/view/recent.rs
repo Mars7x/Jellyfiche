@@ -998,6 +998,7 @@ impl Browser {
         self.recent_built.push(item.path.clone().into_os_string());
         let name = label(item.path.file_name().unwrap_or(item.path.as_os_str()));
         let el = self.recent_glide(el, item.path.clone(), place, card, w);
+        let el = self.lifting(entry.name, !card, el);
         Item::new(name, el).selected(chosen)
     }
 

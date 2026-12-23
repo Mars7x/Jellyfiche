@@ -205,6 +205,29 @@ impl Browser {
         }
     }
 
+    /// Copies or moves what a job left out once more.
+    pub(super) fn retry_skipped(
+        &mut self,
+        skipped: Arc<[jellyfiche_core::progress::Skipped]>,
+        cx: &mut Context<Self>,
+    ) {
+        let cancel = self.cancel.clone();
+        let cancelled = move || cancel.load(std::sync::atomic::Ordering::Acquire);
+        let moving = skipped.iter().any(|item| item.moving);
+        let count = skipped.len();
+        let item = crate::names::items_word(count);
+        let (doing, done) = match moving {
+            true => ("Moving", "Moved"),
+            false => ("Copying", "Copied"),
+        };
+        self.operation_with_feedback(
+            format!("{doing} {count} skipped {item}"),
+            Some(format!("{done} {count} {item}")),
+            move || operations::retry(&skipped, cancelled),
+            cx,
+        );
+    }
+
     pub(super) fn empty_trash(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.trash_view.as_ref() != Some(&self.here().path) {
             return;

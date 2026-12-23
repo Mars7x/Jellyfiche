@@ -5,6 +5,7 @@
 //! A view says only what differs: where its picks are kept, how an item
 //! opens and what its menu offers (`Source`), and how the item is laid out.
 use super::*;
+use skaera::widgets::Lift;
 
 /// Which view an item is in, and so where its picks are kept.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -237,6 +238,15 @@ impl Browser {
                 ev.standard_click() && !super::moved_click(ev)
             }
         }
+    }
+
+    /// `item`, named `name`, as it answers a finger held on it: pressing in,
+    /// then lifted over the dimmed window with its menu beside it.
+    pub(crate) fn lifting(&self, name: OsString, list: bool, item: impl IntoElement) -> Lift {
+        let id = ElementId::Path(PathBuf::from(name).into());
+        Lift::new(id, item)
+            .radius(file_radius(list))
+            .open(self.menu_shown().is_some())
     }
 
     /// Item `entry`, drawn in `item.source`'s view: its surface, with the

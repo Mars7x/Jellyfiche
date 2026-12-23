@@ -698,7 +698,8 @@ fn about_pages_slide_under_a_stationary_close_button(cx: &mut TestAppContext) {
         w.cx.simulate_window_resize(window, skaera::size(px(width), px(700.)));
         w.run_until_parked();
         dispatch(w, Cmd::About);
-        tick(w, &mut clock, 400);
+        // As a sheet it takes a little longer than a dialog.
+        tick(w, &mut clock, 500);
         let bounds = w.debug_bounds("about").unwrap();
         let close = w.debug_bounds("about-close").unwrap();
         assert!(
