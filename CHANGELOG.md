@@ -43,7 +43,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 - Recent is there at once when you swipe to it, pictures and all.
 - Settings, Privacy lists the folders kept out of Recent, and you can add more
   there.
-- Menus fade in and out, and dialogs grow and fade, as in Skiff and Henday.
+- Menus fade in and out, and dialogs grow and fade, as in Cubby and Henday.
 - A closed menu or dialog leaves the keyboard on the button that opened it.
 - With several items chosen, Copy and Cut in their menu take them all.
 - In selection mode, right-clicking an item you haven't picked keeps your picks.
@@ -82,7 +82,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 - Tooltips stay away while a button's menu is open.
 - A tooltip waits half a second each time, even on coming straight back to a
   button.
-- The menu button's tooltip is Menu, as in Skiff and Henday.
+- The menu button's tooltip is Menu, as in Cubby and Henday.
 
 ### Narrow windows
 
@@ -97,7 +97,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ### Icons
 
-- Jellyfiche's icons are the set shared with Skiff and Henday, drawn to stay sharp.
+- Jellyfiche's icons are the set shared with Cubby and Henday, drawn to stay sharp.
 - Installed systems on your drives show their own logo, such as Windows, Fedora
   or Ubuntu.
 - The app icon is a folder with a preview of what's inside.

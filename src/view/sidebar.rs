@@ -70,7 +70,7 @@ impl Browser {
                         // a drag anywhere along the top moves the window. The app's
                         // name, centred, as every sidebar's header has it.
                         // The app's name centred, the main menu (☰) at its
-                        // end, as Skiff's sidebar has them: a space as wide
+                        // end, as Cubby's sidebar has them: a space as wide
                         // at its start keeps the name on the bar's middle.
                         self.header_bar("places-title")
                             .child(

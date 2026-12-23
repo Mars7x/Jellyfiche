@@ -15,7 +15,7 @@ publish = false
 
 [dependencies]
 jellyfiche-core = { path = "crates/jellyfiche-core" }
-# Skaera, the UI toolkit shared with Skiff: ../skaera (its README lists
+# Skaera, the UI toolkit shared with Cubby: ../skaera (its README lists
 # every change). Its widgets (`skaera::widgets`) hold the design tokens,
 # motion, the focus ring, icons and the typeface.
 skaera = { path = "../skaera/crates/skaera" }
@@ -43,7 +43,7 @@ unsafe_code = "deny"
 [features]
 ui-tests = ["skaera/test-support"]
 
-# Optimised as one program, as Skiff is: Skaera, Taffy and Jellyfiche inline into
+# Optimised as one program, as Cubby is: Skaera, Taffy and Jellyfiche inline into
 # one another. Keyboard navigation in 50,000 files took about a third less
 # time a key (December 2026), at the cost of release builds about four
 # times as long (the test binaries, 1.5 minutes to 7 on 16 threads).

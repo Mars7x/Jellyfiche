@@ -81,7 +81,7 @@ fn long_location_keeps_header_actions_reachable(cx: &mut TestAppContext) {
                 continue;
             }
             // The main menu (☰) is at the end of the sidebar's header, as
-            // Skiff's is.
+            // Cubby's is.
             let main_menu = w.debug_bounds("actions").expect("the main menu");
             let sidebar_header = w.debug_bounds("places-title").unwrap();
             assert!(
