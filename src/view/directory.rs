@@ -531,7 +531,7 @@ impl Browser {
                 hit.inode,
             ));
             let chosen = picked || (self.result_index == Some(pos) && !self.result_clicked);
-            let tile = self.result_tile(pos, list, w, cx);
+            let tile = self.result_tile(pos, list, cx);
             return Item::new(name, placed(tile)).selected(chosen);
         }
         let e = self.entries[self.order[pos]].clone();

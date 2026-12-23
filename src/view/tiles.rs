@@ -738,7 +738,6 @@ impl Browser {
         &mut self,
         pos: usize,
         list: bool,
-        w: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let hit = self.search_hits[pos].clone();
@@ -823,7 +822,6 @@ impl Browser {
                 list,
                 draggable,
             },
-            w,
             cx,
         )
         .debug_selector(move || format!("search-hit-{pos}"))
@@ -1163,7 +1161,6 @@ impl Browser {
                 list,
                 draggable,
             },
-            w,
             cx,
         )
         .debug_selector(move || format!("entry-{full_name}"))

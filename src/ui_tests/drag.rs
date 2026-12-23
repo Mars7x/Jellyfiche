@@ -87,39 +87,6 @@ fn pressing_a_file_selects_it_only_when_dragged(cx: &mut TestAppContext) {
     w.run_until_parked();
     assert_eq!(selected(w), ["a.txt"]);
 }
-#[skaera::test]
-fn dragging_a_folder_clears_its_long_press_outline(cx: &mut TestAppContext) {
-    use skaera::{Modifiers, MouseButton, point, px};
-    let root = tempfile::tempdir().unwrap();
-    fs::create_dir(root.path().join("folder")).unwrap();
-    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
-    until(w, |w| w.debug_bounds("entry-folder").is_some());
-
-    let mut clock = TestClock::freeze();
-    let from = w.debug_bounds("entry-folder").unwrap().center();
-    w.simulate_mouse_move(from, None, Modifiers::default());
-    w.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
-    clock.advance(180);
-    w.update(|win, _| win.refresh());
-    w.run_until_parked();
-    assert!(w.debug_bounds("hold-ring").is_some());
-
-    for distance in [8., 16.] {
-        w.simulate_mouse_move(
-            from + point(px(0.), px(distance)),
-            MouseButton::Left,
-            Modifiers::default(),
-        );
-    }
-    w.run_until_parked();
-    w.update(|_, c| {
-        let s = browser.read(c);
-        assert!(s.drag_files.is_some());
-        assert!(s.hold.is_none());
-    });
-    assert!(w.debug_bounds("hold-ring").is_none());
-}
-
 /// Presses and drags an item from `from`, past Skaera's drag threshold.
 pub(super) fn drag_from(w: &mut VisualTestContext, from: skaera::Point<skaera::Pixels>) {
     use skaera::{MouseButton, point, px};

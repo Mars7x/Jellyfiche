@@ -565,10 +565,11 @@ fn a_quick_click_opens_a_file_at_once_while_its_tap_plays(cx: &mut TestAppContex
     });
 }
 
-/// Resting on a file says its whole name and size at the page's foot; on a
-/// folder, how much is in it; on nothing, nothing.
+/// The file selected or under the keyboard is named in full, with its size, at
+/// the page's foot; a folder, with how much is in it. The pointer names
+/// nothing.
 #[skaera::test]
-fn whats_under_the_pointer_is_said_with_its_size(cx: &mut TestAppContext) {
+fn the_chosen_file_is_said_with_its_size(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("beach.jpg.bin"), vec![0; 131_700]).unwrap();
     fs::create_dir(root.path().join("album")).unwrap();
@@ -577,51 +578,43 @@ fn whats_under_the_pointer_is_said_with_its_size(cx: &mut TestAppContext) {
     }
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     until(w, |w| w.debug_bounds("entry-album").is_some());
-    let rest = |w: &mut VisualTestContext, at| {
-        w.simulate_mouse_move(at, None, skaera::Modifiers::default());
+    let rest = |w: &mut VisualTestContext| {
         w.run_until_parked();
         w.executor()
             .advance_clock(skaera::widgets::feedback::tooltip::DELAY * 2);
         w.run_until_parked();
     };
-    assert!(w.debug_bounds("hover-status").is_none());
-    let file = w.debug_bounds("entry-beach.jpg.bin").unwrap().center();
-    rest(w, file);
-    let pill = w.debug_bounds("hover-status").expect("the pill");
-    let page = w.debug_bounds("page-view").unwrap();
-    assert!(page.contains(&pill.center()) && pill.center().x > page.center().x);
     let says = |w: &mut VisualTestContext| {
         w.update(|_, c| {
             browser.update(c, |s, _| {
-                let entry = s.pointed_entry()?;
+                let entry = s.told_entry()?;
                 Some((entry.name.clone(), s.cell_texts(&entry).0))
             })
         })
     };
+    // The pointer resting on one says nothing.
+    let file = w.debug_bounds("entry-beach.jpg.bin").unwrap().center();
+    w.simulate_mouse_move(file, None, skaera::Modifiers::default());
+    rest(w);
+    assert!(w.debug_bounds("item-status").is_none());
+    // Selecting it does.
+    w.update(|_, c| {
+        browser.update(c, |s, c| {
+            let name = std::ffi::OsString::from("beach.jpg.bin");
+            let entry = s.entries.iter().find(|e| e.name == name).cloned().unwrap();
+            s.here_mut().selected.insert(entry.name, entry.inode);
+            c.notify();
+        })
+    });
+    rest(w);
+    let pill = w.debug_bounds("item-status").expect("the pill");
+    let page = w.debug_bounds("page-view").unwrap();
+    assert!(page.contains(&pill.center()) && pill.center().x > page.center().x);
     assert_eq!(says(w), Some(("beach.jpg.bin".into(), "131.7 kB".into())));
-    let folder = w.debug_bounds("entry-album").unwrap().center();
-    rest(w, folder);
-    until(w, |w| says(w) == Some(("album".into(), "2 items".into())));
-    // Onto nothing.
-    rest(w, pill.center());
-    until(w, |w| w.debug_bounds("hover-status").is_none());
-    // The keyboard's file is said too, wherever the pointer is.
+    // So does the keyboard, on another.
     w.simulate_keystrokes("end");
-    until(w, |w| {
-        says(w) == Some(("beach.jpg.bin".into(), "131.7 kB".into()))
-    });
-    // Not while the keyboard is on a button.
-    w.simulate_keystrokes("tab");
-    until(w, |w| w.debug_bounds("hover-status").is_none());
-    w.update(|w, c| w.focus(&browser.read(c).focus.clone()));
-    // And the pointer's again as it moves, then the keyboard's.
-    rest(w, folder);
-    until(w, |w| says(w) == Some(("album".into(), "2 items".into())));
     w.simulate_keystrokes("home");
-    w.simulate_keystrokes("end");
-    until(w, |w| {
-        says(w) == Some(("beach.jpg.bin".into(), "131.7 kB".into()))
-    });
+    until(w, |w| says(w) == Some(("album".into(), "2 items".into())));
 }
 /// Files scrolling under a still pointer: it's always the one there now
 /// that's lit and spoken of, never one that has gone.

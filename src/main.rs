@@ -182,6 +182,8 @@ enum Cmd {
     ClearFolderOrders,
     Hidden,
     View,
+    /// Begins selection mode with this item picked, from its menu.
+    Select(Entry),
     /// Leaves selection mode, letting go of what's picked.
     FinishSelection,
     /// Closes the window once every file operation has finished.
@@ -748,13 +750,12 @@ struct Browser {
     /// Whether an item drawn this frame is under the pointer
     /// (`pointer_over`): none, and `hovered` is let go.
     pointer_on_item: Rc<std::cell::Cell<bool>>,
-    /// The keyboard's item the pointer has moved over another since: the
-    /// pill speaks for whichever moved last.
-    pointed_past: Option<OsString>,
     /// Whether the files have the focus, as last drawn: not a button.
     files_focused: bool,
-    /// What `hovered` names, once it's been looked up (`pointed_entry`).
-    pointed: Option<Entry>,
+    /// What the pill at the page's foot is about (`told_entry`), and where
+    /// it was drawn.
+    told: Option<Entry>,
+    told_at: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     /// A drag of Aera's own files is over the places list, where a drop pins.
     drop_on_places: bool,
     /// The rename of several items being set up.
@@ -905,15 +906,10 @@ struct Browser {
     /// Held while a file operation runs: GNOME asks before logging out or
     /// switching user. Dropped, the hold ends.
     logout_hold: Option<async_channel::Sender<()>>,
-    /// Selection mode, entered by holding an item: a click picks rather
+    /// Selection mode, entered from an item's menu: a click picks rather
     /// than opens.
     select: bool,
     select_reveal: motion::VisibilityFade,
-    /// The item being held, before the mode begins.
-    hold: Option<view::select_mode::Hold>,
-    /// The item whose hold began the mode, whose click as it's let go is
-    /// the hold's, not a pick.
-    held: Option<OsString>,
     /// What was picked as the mode ended, its circles shown ticked while
     /// they fade.
     unticking: std::collections::HashSet<OsString>,
@@ -990,6 +986,9 @@ struct Browser {
     reconciling: bool,
     #[cfg(all(test, feature = "ui-tests"))]
     test_launches: Option<Vec<(PathBuf, bool)>>,
+    /// The last native menu's choices (`choice_menu`), which tests don't open.
+    #[cfg(all(test, feature = "ui-tests"))]
+    test_menu: Vec<(String, Cmd)>,
     pressed: Option<(u64, OsString, u64)>,
     press_origin: Option<PathBuf>,
     file_press: Option<motion::FilePress>,
@@ -1309,9 +1308,9 @@ impl Browser {
             frame_bounds: Default::default(),
             hovered: None,
             pointer_on_item: Rc::default(),
-            pointed_past: None,
             files_focused: false,
-            pointed: None,
+            told: None,
+            told_at: Rc::default(),
             drop_on_places: false,
             batch: None,
             shares: Vec::new(),
@@ -1408,8 +1407,6 @@ impl Browser {
             logout_hold: None,
             select: false,
             select_reveal: motion::VisibilityFade::with_duration(view::select_mode::REVEAL_MS),
-            hold: None,
-            held: None,
             unticking: Default::default(),
             cols: 1,
             sidebar_scroll: Default::default(),
@@ -1447,6 +1444,8 @@ impl Browser {
             reconciling: false,
             #[cfg(all(test, feature = "ui-tests"))]
             test_launches: None,
+            #[cfg(all(test, feature = "ui-tests"))]
+            test_menu: Vec::new(),
             pressed: None,
             press_origin: None,
             file_press: None,
@@ -1720,7 +1719,7 @@ impl Browser {
         self.reflow = None;
         self.skip_remove_once = false;
         self.hovered = None;
-        self.pointed = None;
+        self.told = None;
         self.reconciling = false;
         self.clear_previews(cx);
         self.invalidate_on_done = false;
@@ -2045,7 +2044,7 @@ impl Browser {
                 };
                 self.entries = v;
                 // Its size may have changed, or it may have gone.
-                self.pointed = None;
+                self.told = None;
                 for e in &changed {
                     self.refresh_folder_now(e);
                 }
@@ -2116,7 +2115,7 @@ impl Browser {
                 self.loading_feedback = None;
                 if self.reconciling {
                     self.entries.clear();
-                    self.pointed = None;
+                    self.told = None;
                     self.search_match_cache.clear();
                     self.order.clear();
                 }
@@ -2371,7 +2370,6 @@ impl Browser {
         tab.query.clear();
         tab.scroll = Default::default();
         self.leave_select();
-        self.hold = None;
         // A new directory is a new activation context, including quick returns.
         self.last_activation = None;
         self.reload(cx);
@@ -2666,9 +2664,13 @@ impl Browser {
     fn reset_search(&mut self) {
         self.search_task = None;
         self.search_worker.cancel();
+        // Picked among the results, the mode ends with them. Among the files
+        // it stays: a menu opening or closing over them ends up here too.
+        if !self.search_hits.is_empty() {
+            self.leave_select();
+        }
         self.search_hits.clear();
         self.search_selected.clear();
-        self.leave_select();
         self.result_index = None;
         self.result_scroll = Default::default();
         self.search_status.clear();

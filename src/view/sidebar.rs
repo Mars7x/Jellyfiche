@@ -511,6 +511,10 @@ impl Browser {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        #[cfg(all(test, feature = "ui-tests"))]
+        {
+            self.test_menu = choices.clone();
+        }
         let rows = self.label_rows(choices, true);
         #[cfg(not(feature = "ui-tests"))]
         self.open_native_context(point, rows, w, cx);

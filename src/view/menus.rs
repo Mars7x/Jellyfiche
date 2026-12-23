@@ -109,6 +109,9 @@ impl Browser {
         if hit.directory {
             rows.push(("Open terminal here", Cmd::OpenTerminal(path.clone())));
         }
+        if !self.select {
+            rows.push(("Select", Cmd::Select(e.clone())));
+        }
         if !self.viewing_trash() {
             rows.push(("Copy", Cmd::Copy(Some(e.clone()))));
             rows.push(("Cut", Cmd::Cut(Some(e))));
@@ -339,6 +342,9 @@ impl Browser {
                 rows.push(recent_choice(&self.preferences, &path));
                 rows.push(("Open terminal here", Cmd::OpenTerminal(path)));
             }
+            if !self.select {
+                rows.push(("Select", Cmd::Select(e.clone())));
+            }
             if !self.viewing_trash() {
                 rows.push(("Copy", Cmd::Copy(Some(e.clone()))));
                 rows.push(("Cut", Cmd::Cut(Some(e.clone()))));
@@ -425,8 +431,9 @@ impl Browser {
                     Cmd::OpenLocation(..) => ("folder", "", 0),
                     Cmd::TrashPaths(..) => ("trash-2", "", 2),
                     Cmd::Inspect(_) => ("info", "Alt+Enter", 0),
+                    Cmd::Select(_) => ("circle-check", "", 1),
                     Cmd::Copy(_) => ("copy", "Ctrl+C", 1),
-                    Cmd::Cut(_) => ("copy", "Ctrl+X", 1),
+                    Cmd::Cut(_) => ("scissors", "Ctrl+X", 1),
                     Cmd::Rename(_) => ("pencil", "Ctrl+R", 1),
                     Cmd::Compress(_) => ("file-archive", "", 1),
                     Cmd::TrashItems(_) => ("trash-2", "Delete", 2),

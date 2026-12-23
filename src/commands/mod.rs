@@ -603,6 +603,7 @@ impl Browser {
             Cmd::CloseView => self.close_view(w, cx),
             Cmd::Activate(e) => self.activate(e, w, cx),
             Cmd::Toggle(e) => self.toggle_pick(crate::view::item::Source::Folder, &e),
+            Cmd::Select(e) => self.select_from(&e),
             Cmd::FinishSelection => self.leave_select(),
             Cmd::CloseWhenDone => {
                 self.close_when_done = true;

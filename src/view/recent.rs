@@ -211,7 +211,6 @@ impl Browser {
         tab.anchor = None;
         tab.query.clear();
         self.leave_select();
-        self.hold = None;
         self.recent_focus = None;
         self.recent_bounds.borrow_mut().clear();
         self.recent_rows_top.set(None);
@@ -261,7 +260,7 @@ impl Browser {
                 .borrow()
                 .get(&current.unwrap_or(0))
                 .map_or(point(px(0.), px(0.)), |b| b.center());
-            self.choice_menu(Self::recent_choices(&item), at, w, cx);
+            self.choice_menu(self.recent_choices(&item), at, w, cx);
         }
     }
 
@@ -736,7 +735,7 @@ impl Browser {
         }
     }
 
-    pub(super) fn recent_choices(item: &crate::recent::Item) -> Vec<(String, Cmd)> {
+    pub(super) fn recent_choices(&self, item: &crate::recent::Item) -> Vec<(String, Cmd)> {
         let e = Self::recent_entry(item);
         let mut rows = vec![("Open".to_string(), Cmd::OpenMatch(recent_hit(item)))];
         if !item.directory {
@@ -747,9 +746,12 @@ impl Browser {
                 "Open item location".into(),
                 Cmd::OpenLocation(item.path.clone(), item.inode),
             ),
-            ("Properties".into(), Cmd::Inspect(e)),
-            ("Copy path".into(), Cmd::CopyPath(item.path.clone())),
+            ("Properties".into(), Cmd::Inspect(e.clone())),
         ]);
+        if !self.select {
+            rows.push(("Select".into(), Cmd::Select(e)));
+        }
+        rows.push(("Copy path".into(), Cmd::CopyPath(item.path.clone())));
         rows
     }
 
@@ -763,7 +765,6 @@ impl Browser {
         item: &crate::recent::Item,
         focused: bool,
         list: bool,
-        w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let index = id.1;
@@ -783,7 +784,6 @@ impl Browser {
                 // folder in the other pane or the sidebar.
                 draggable: true,
             },
-            w,
             cx,
         )
         // Where it is, for a press between items and for the keyboard to
@@ -817,7 +817,6 @@ impl Browser {
         item: &crate::recent::Item,
         now: i64,
         focused: bool,
-        w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let entry = Self::recent_entry(item);
@@ -829,7 +828,7 @@ impl Browser {
             .children(circle);
         let (_, height, _) = frame_size(false, self.zoom());
         let line = |el: Div| el.truncate().line_height(px(BODY_LINE));
-        self.recent_item(("recent-card", index), item, focused, false, w, cx)
+        self.recent_item(("recent-card", index), item, focused, false, cx)
             .debug_selector(move || format!("recent-card-{index}"))
             .w(px(self.recent_card_width()))
             .h(px(self.recent_card_height()))
@@ -881,7 +880,6 @@ impl Browser {
         item: &crate::recent::Item,
         now: i64,
         focused: bool,
-        w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         // Compact: the picture, the name over its folder, and when.
@@ -892,7 +890,7 @@ impl Browser {
         // At the row's start, as a list row's.
         let circle = self.pick_circle(&entry, picked, true, cx);
         let picture = self.recent_picture(&entry, false, ROW_PICTURE * zoom, cx);
-        self.recent_item(("recent-row", index), item, focused, true, w, cx)
+        self.recent_item(("recent-row", index), item, focused, true, cx)
             .debug_selector(move || format!("recent-row-{index}"))
             .w_full()
             .h(px(row_height(zoom)))
@@ -956,7 +954,7 @@ impl Browser {
             return Item::new("", div());
         };
         let keyed = self.recent_keyed(w);
-        let el = self.recent_card(index, &item, now(), keyed == Some(index), w, cx);
+        let el = self.recent_card(index, &item, now(), keyed == Some(index), cx);
         self.recent_view_item(index, &item, el, lead + index, true, keyed, w)
     }
 
@@ -967,7 +965,7 @@ impl Browser {
         };
         let lead = self.recent_incoming().len().min(self.recent_cards());
         let keyed = self.recent_keyed(w);
-        let el = self.recent_row(index, &item, now(), keyed == Some(index), w, cx);
+        let el = self.recent_row(index, &item, now(), keyed == Some(index), cx);
         self.recent_view_item(index, &item, el, lead + index, false, keyed, w)
     }
 

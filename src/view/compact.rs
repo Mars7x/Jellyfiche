@@ -594,7 +594,6 @@ impl Browser {
                     let id = ids[index];
                     tab.debug_selector(move || id.into())
                 })
-                .px_0()
         });
         div()
             .id("tab-bar")
@@ -602,7 +601,8 @@ impl Browser {
             .flex_none()
             .h(px(header_height(self.touch)))
             .mx(px(-MARGIN))
-            .px(px(MARGIN))
+            // The tabs keep their own room, the same on every side.
+            .when(self.select, |bar| bar.px(px(MARGIN)))
             .flex()
             .items_center()
             .gap(px(SPACE_S))

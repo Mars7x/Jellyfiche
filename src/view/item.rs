@@ -185,7 +185,7 @@ impl Browser {
             Source::Search(pos) => self.search_context(pos, point, w, cx),
             Source::Recent(index) => {
                 if let Some(item) = self.recent_items.get(index) {
-                    let choices = Self::recent_choices(item);
+                    let choices = self.recent_choices(item);
                     self.choice_menu(choices, point, w, cx);
                 }
             }
@@ -239,14 +239,9 @@ impl Browser {
     }
 
     /// Item `entry`, drawn in `item.source`'s view: its surface, with the
-    /// press, hold, picking, opening, menu and drag every item has. The view
+    /// press, picking, opening, menu and drag every item has. The view
     /// lays out what's in it.
-    pub(crate) fn item_surface(
-        &mut self,
-        item: ItemView,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    pub(crate) fn item_surface(&mut self, item: ItemView, cx: &mut Context<Self>) -> Stateful<Div> {
         let ItemView {
             id,
             source,
@@ -256,7 +251,6 @@ impl Browser {
             draggable,
         } = item;
         let epoch = self.epoch;
-        let hold_ring = self.hold_ring(&entry.name, list, w);
         let surface = self.file_highlight(id, highlight, list, cx);
         let surface = if draggable {
             self.file_drag(surface, entry.clone(), list, cx)
@@ -268,7 +262,6 @@ impl Browser {
         let menu = entry;
         surface
             .relative()
-            .children(hold_ring)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |s, ev: &MouseDownEvent, w, cx| {
@@ -279,15 +272,6 @@ impl Browser {
                     s.press_item(source, &pressed, ev.modifiers);
                     s.start_file_press(&pressed.name, pressed.inode, ev.position);
                     s.pressed = Some((epoch, pressed.name.clone(), pressed.inode));
-                    // Held, a plain press begins selection mode.
-                    if !s.select
-                        && matches!(s.surface, None | Some(Surface::Search))
-                        && !ev.modifiers.control
-                        && !ev.modifiers.shift
-                        && ev.click_count == 1
-                    {
-                        s.start_hold(source, &pressed.name, pressed.inode, ev.position, w, cx);
-                    }
                     // Recent's page lets the picks go on a press between
                     // its items, and hears its items' presses to know.
                     if !matches!(source, Source::Recent(_)) {
@@ -299,10 +283,6 @@ impl Browser {
             .on_click(cx.listener(move |s, ev: &ClickEvent, w, cx| {
                 if !matches!(source, Source::Recent(_)) {
                     cx.stop_propagation();
-                }
-                // Letting go of the hold that began the mode.
-                if s.held.take().is_some_and(|n| n == clicked.name) {
-                    return;
                 }
                 if s.surface.is_some() && !matches!(s.surface, Some(Surface::Search)) {
                     return;

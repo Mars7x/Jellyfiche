@@ -1258,17 +1258,8 @@ fn holding_a_recent_item_starts_selection_mode_as_in_a_folder(cx: &mut TestAppCo
         w.run_until_parked();
     };
 
-    // Held, a card starts the mode with it picked.
-    let at = w.debug_bounds("recent-card-0").unwrap().center();
-    w.simulate_mouse_move(at, None, Modifiers::default());
-    w.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
-    w.cx.executor()
-        .advance_clock(std::time::Duration::from_secs_f32(
-            crate::view::select_mode::HOLD_SECONDS * 1.5,
-        ));
-    w.run_until_parked();
-    w.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
-    w.run_until_parked();
+    // Select in a card's menu starts the mode with it picked.
+    super::select_mode::select_from_menu(&browser, w, "recent-card-0");
     assert!(w.update(|_, c| browser.read(c).select));
     assert_eq!(picked(w), 1);
     assert!(w.debug_bounds("pick-circle").is_some());

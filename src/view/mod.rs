@@ -853,7 +853,7 @@ impl Render for Browser {
             self.directory_pages(content, corner)
         };
         main = main.children(self.empty_trash_row(cx));
-        let status = self.hover_status(w, cx);
+        let status = self.item_status(w, cx);
         let left = self.pointer_left(cx);
         let view = self
             .page_view(main, pages, results, w)

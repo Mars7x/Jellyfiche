@@ -100,15 +100,6 @@ shared!(FILE_HOVER, fill);
 shared!(FILE_SELECTED, selected);
 shared!(BORDER, border);
 shared!(TEXT, text);
-/// A long press's ring, as strong as `strength` (0 to 1): the keyboard's
-/// focus ring's accent (Skaera's ring, option C), so the two read as one.
-pub fn focus_ring_colour(strength: f32) -> Rgba {
-    let accent = Rgba::from(skaera::widgets::Style::with_current(|style| style.accent));
-    Rgba {
-        a: accent.a * strength.clamp(0., 1.),
-        ..accent
-    }
-}
 
 shared!(MUTED, muted);
 themed!(
@@ -870,10 +861,6 @@ mod accent_tests {
             let blink = spring(true);
             assert!((blink.r - blink.g).abs() < 1e-3 && (blink.g - blink.b).abs() < 1e-3);
             assert_ne!(blink, spring(false));
-            // A long press's ring is the focus ring's accent.
-            let ring = super::focus_ring_colour(1.);
-            assert_eq!(ring, skaera::Rgba::from(style.accent));
-            assert_eq!(super::focus_ring_colour(0.).a, 0.);
 
             // The knob of a switch that's on is a pale tint of the accent
             // controls are drawn in (the desktop's, muted).

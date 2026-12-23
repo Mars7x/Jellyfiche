@@ -103,8 +103,6 @@ impl Browser {
                     cx.notify();
                 }
             }))
-            // However a press ends, its hold is over.
-            .capture_any_mouse_up(cx.listener(|s, _: &MouseUpEvent, _, _| s.cancel_hold()))
             .capture_any_mouse_down(cx.listener(move |s, e: &MouseDownEvent, w, cx| {
                 if let MouseButton::Navigate(direction) = e.button {
                     cx.stop_propagation();

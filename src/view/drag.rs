@@ -860,8 +860,6 @@ impl Browser {
                             g == generation && name == &entry.name && *i == entry.inode
                         });
                         s.pressed = None;
-                        // Once a drag starts, the long-press indicator is done.
-                        s.cancel_hold();
                         s.drop_target.finish_hover();
                         // A quick drag never shows the press; a longer press
                         // eases back out rather than snapping.

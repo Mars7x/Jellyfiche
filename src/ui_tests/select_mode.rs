@@ -1,4 +1,4 @@
-//! Selection mode: entered by holding an item.
+//! Selection mode: entered with Select in an item's menu.
 use super::browser::*;
 use crate::{Browser, Cmd};
 use skaera::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext};
@@ -27,12 +27,56 @@ fn click(w: &mut VisualTestContext, name: &'static str) {
     w.run_until_parked();
 }
 
+/// Chooses Select in the menu of the item `selector` names.
+pub(super) fn select_from_menu(
+    browser: &Entity<Browser>,
+    w: &mut VisualTestContext,
+    selector: &'static str,
+) {
+    let select = item_menu(browser, w, selector)
+        .into_iter()
+        .find(|(name, _)| name == "Select");
+    let (_, cmd) = select.expect("Select is offered");
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            // A result's menu leaves the search open under it.
+            if !matches!(s.surface, Some(crate::Surface::Search)) {
+                s.close(win);
+            }
+            s.dispatch(cmd, win, c);
+            c.notify();
+        })
+    });
+    w.run_until_parked();
+}
+
+/// Right-clicks the item `selector` names: what its menu offers.
+fn item_menu(
+    browser: &Entity<Browser>,
+    w: &mut VisualTestContext,
+    selector: &'static str,
+) -> Vec<(String, Cmd)> {
+    let at = w.debug_bounds(selector).unwrap().center();
+    w.update(|_, c| browser.update(c, |s, _| s.test_menu.clear()));
+    w.simulate_mouse_move(at, None, Modifiers::default());
+    w.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    w.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
+    w.run_until_parked();
+    w.update(|_, c| {
+        let s = browser.read(c);
+        match s.surface {
+            Some(crate::Surface::Context(..)) => s.choices(),
+            _ => s.test_menu.clone(),
+        }
+    })
+}
+
 fn launches(browser: &Entity<Browser>, w: &mut VisualTestContext) -> usize {
     w.update(|_, c| browser.read(c).test_launches.as_ref().unwrap().len())
 }
 
 #[skaera::test]
-fn holding_an_item_starts_selection_mode_where_clicks_pick(cx: &mut TestAppContext) {
+fn select_in_an_items_menu_starts_the_mode_where_clicks_pick(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     for name in ["a.png", "b.png", "c.png"] {
         fs::write(root.path().join(name), b"x").unwrap();
@@ -40,28 +84,21 @@ fn holding_an_item_starts_selection_mode_where_clicks_pick(cx: &mut TestAppConte
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     w.update(|_, c| browser.update(c, |s, _| s.test_launches = Some(vec![])));
     until(w, |w| w.debug_bounds("entry-a.png").is_some());
-    let hold = Duration::from_secs_f32(crate::view::select_mode::HOLD_SECONDS);
-
-    // Held, but not long enough: nothing yet.
-    let at = w.debug_bounds("entry-a.png").unwrap().center();
-    w.simulate_mouse_move(at, None, Modifiers::default());
-    w.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
-    w.cx.executor().advance_clock(hold / 2);
-    w.run_until_parked();
-    assert!(!w.update(|_, c| browser.read(c).select));
-    // Long enough: the mode, with the held item picked.
-    w.cx.executor().advance_clock(hold);
-    w.run_until_parked();
+    // In the menu, Select: the mode, with the item picked.
+    select_from_menu(&browser, w, "entry-a.png");
     assert!(w.update(|_, c| browser.read(c).select));
     assert_eq!(picked(&browser, w), ["a.png"]);
     assert!(w.debug_bounds("selection-header").is_some());
     assert!(w.debug_bounds("selection-bar").is_some());
     assert!(w.debug_bounds("pick-circle").is_some());
-    // Letting go doesn't open it or let go of it.
-    w.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    // In the mode it isn't offered.
+    assert!(
+        item_menu(&browser, w, "entry-a.png")
+            .iter()
+            .all(|(name, _)| name != "Select")
+    );
+    w.update(|win, c| browser.update(c, |s, _| s.close(win)));
     w.run_until_parked();
-    assert_eq!(picked(&browser, w), ["a.png"]);
-    assert_eq!(launches(&browser, w), 0);
 
     // A click picks rather than opens, and picks again to let go.
     click(w, "b.png");
@@ -86,14 +123,7 @@ fn select_all_picks_everything_and_escape_ends_the_mode(cx: &mut TestAppContext)
     }
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     until(w, |w| w.debug_bounds("entry-a.png").is_some());
-    let at = w.debug_bounds("entry-b.png").unwrap().center();
-    w.simulate_mouse_move(at, None, Modifiers::default());
-    w.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
-    w.cx.executor().advance_clock(Duration::from_secs_f32(
-        crate::view::select_mode::HOLD_SECONDS * 1.5,
-    ));
-    w.run_until_parked();
-    w.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    select_from_menu(&browser, w, "entry-b.png");
     w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::SelectAll, win, c)));
     assert_eq!(picked(&browser, w), ["a.png", "b.png", "c.png"]);
     w.simulate_keystrokes("escape");
@@ -103,26 +133,26 @@ fn select_all_picks_everything_and_escape_ends_the_mode(cx: &mut TestAppContext)
 }
 
 #[skaera::test]
-fn a_hold_that_moves_off_is_not_a_hold(cx: &mut TestAppContext) {
+fn holding_an_item_with_the_pointer_selects_nothing(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("a.png"), b"x").unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.update(|_, c| browser.update(c, |s, _| s.test_launches = Some(vec![])));
     until(w, |w| w.debug_bounds("entry-a.png").is_some());
     let at = w.debug_bounds("entry-a.png").unwrap().center();
     w.simulate_mouse_move(at, None, Modifiers::default());
     w.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
-    let away = at + skaera::point(skaera::px(30.), skaera::px(0.));
-    w.simulate_mouse_move(away, Some(MouseButton::Left), Modifiers::default());
-    w.cx.executor().advance_clock(Duration::from_secs_f32(
-        crate::view::select_mode::HOLD_SECONDS * 1.5,
-    ));
+    w.cx.executor().advance_clock(Duration::from_secs(1));
     w.run_until_parked();
     assert!(!w.update(|_, c| browser.read(c).select));
-    w.simulate_mouse_up(away, MouseButton::Left, Modifiers::default());
+    // Let go, it's a click like any other.
+    w.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    w.run_until_parked();
+    assert_eq!(launches(&browser, w), 1);
 }
 
 #[skaera::test]
-fn holding_a_search_result_starts_the_mode_on_the_results(cx: &mut TestAppContext) {
+fn select_in_a_results_menu_starts_the_mode_on_the_results(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     fs::create_dir(root.path().join("sub")).unwrap();
     for name in ["report-a.txt", "report-b.txt", "sub/report-c.txt"] {
@@ -140,15 +170,7 @@ fn holding_a_search_result_starts_the_mode_on_the_results(cx: &mut TestAppContex
     };
     let chosen =
         |w: &mut VisualTestContext| w.update(|_, c| browser.read(c).chosen_results().len());
-    let at = hit(w, 0);
-    w.simulate_mouse_move(at, None, Modifiers::default());
-    w.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
-    w.cx.executor().advance_clock(Duration::from_secs_f32(
-        crate::view::select_mode::HOLD_SECONDS * 1.5,
-    ));
-    w.run_until_parked();
-    w.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
-    w.run_until_parked();
+    select_from_menu(&browser, w, "search-hit-0");
     assert!(w.update(|_, c| browser.read(c).select));
     assert_eq!(chosen(w), 1);
     assert!(w.debug_bounds("pick-circle").is_some());
@@ -186,14 +208,7 @@ fn the_bar_never_covers_the_last_item(cx: &mut TestAppContext) {
     let handle = w.cx.windows()[0];
     w.cx.simulate_window_resize(handle, skaera::size(skaera::px(900.), skaera::px(500.)));
     until(w, |w| w.debug_bounds("entry-f00.png").is_some());
-    let at = w.debug_bounds("entry-f00.png").unwrap().center();
-    w.simulate_mouse_move(at, None, Modifiers::default());
-    w.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
-    w.cx.executor().advance_clock(Duration::from_secs_f32(
-        crate::view::select_mode::HOLD_SECONDS * 1.5,
-    ));
-    w.run_until_parked();
-    w.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    select_from_menu(&browser, w, "entry-f00.png");
     assert!(w.update(|_, c| browser.read(c).select));
     // Frame by frame: the bar rises, then End, and the scroll lands.
     let start = crate::motion::now();
@@ -298,7 +313,13 @@ fn at_phone_width_the_mode_takes_the_header_and_the_tab_bar(cx: &mut TestAppCont
         })
     });
     until(w, |w| w.debug_bounds("entry-a.png").is_some());
-    assert!(w.debug_bounds("tab-browse").is_some());
+    // The chosen tab has the same room beside it as under it.
+    let tabs = w.debug_bounds("tab-bar").unwrap();
+    let browse = w.debug_bounds("tab-browse").unwrap();
+    assert_eq!(
+        tabs.right() - browse.right(),
+        tabs.bottom() - browse.bottom()
+    );
     w.update(|_, c| {
         browser.update(c, |s, c| {
             let a = s

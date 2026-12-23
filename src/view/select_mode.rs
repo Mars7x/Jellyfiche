@@ -1,37 +1,16 @@
-//! Selection mode, as on a phone: holding an item picks it and enters the
-//! mode, where a click picks or lets go of items instead of opening them.
+//! Selection mode, as on a phone: Select in an item's menu (a right click, or
+//! a finger's hold) picks it and enters the mode, where a click picks or lets
+//! go of items instead of opening them.
 //! Each item has a circle to tick, the header counts what's picked, and a bar
-//! of actions rises from the bottom. Times are from `motion::now`, so tests
-//! can freeze them.
+//! of actions rises from the bottom.
 use super::*;
 use crate::motion;
-use std::time::Instant;
 
-/// How long an item is held before the mode starts, GNOME's long press.
-pub(crate) const HOLD_SECONDS: f32 = 0.5;
-/// How far the pointer may wander while held, in points, before it's a drag
-/// rather than a hold.
-pub(crate) const HOLD_SLOP: f32 = 6.;
 /// The header, the circles and the bar coming in, and going.
 pub(crate) const REVEAL_MS: f32 = 200.;
 /// The circle on a grid item, and on a list row's picture.
 const CIRCLE: f32 = 22.;
 const LIST_CIRCLE: f32 = 18.;
-
-/// An item being held: which, where the press began, and when.
-#[derive(Clone)]
-pub(crate) struct Hold {
-    pub source: super::item::Source,
-    pub name: OsString,
-    pub inode: u64,
-    pub origin: Point<Pixels>,
-    pub start: Instant,
-}
-
-/// How far through the hold it is, 0 to 1.
-pub(crate) fn hold_progress(start: Instant) -> f32 {
-    (motion::elapsed(start).as_secs_f32() / HOLD_SECONDS).clamp(0., 1.)
-}
 
 /// A pop in from nothing, a little past full and back, `t` 0 to 1.
 pub(crate) fn pop(t: f32) -> f32 {
@@ -41,61 +20,33 @@ pub(crate) fn pop(t: f32) -> f32 {
 }
 
 impl Browser {
-    /// A plain press on item `name`: the hold starts, and if it lasts with
-    /// the pointer still, selection mode begins with the item picked.
-    pub(super) fn start_hold(
-        &mut self,
-        source: super::item::Source,
-        name: &OsString,
-        inode: u64,
-        origin: Point<Pixels>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let hold = Hold {
-            source,
-            name: name.clone(),
-            inode,
-            origin,
-            start: motion::now(),
+    /// Select in item `entry`'s menu: selection mode begins with it picked,
+    /// or, picked already, with all that's picked.
+    pub(crate) fn select_from(&mut self, entry: &Entry) {
+        use super::item::Source;
+        let here = |path: &Path| path.as_os_str() == entry.name;
+        let source = match self.shown_source() {
+            Source::Recent(at) => {
+                let found = self.recent_items.iter().position(|i| here(&i.path));
+                Source::Recent(found.unwrap_or(at))
+            }
+            Source::Search(at) => {
+                let found = self.search_hits.iter().position(|h| here(&h.path));
+                Source::Search(found.unwrap_or(at))
+            }
+            Source::Folder => Source::Folder,
         };
-        let start = hold.start;
-        self.hold = Some(hold);
-        cx.spawn_in(w, async move |this, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs_f32(HOLD_SECONDS))
-                .await;
-            let _ = this.update_in(cx, |s, w, cx| {
-                if s.hold.as_ref().is_some_and(|h| h.start == start) {
-                    s.hold_ripe(w, cx);
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// The hold has lasted: unless the pointer has moved off into a drag,
-    /// the mode begins.
-    pub(crate) fn hold_ripe(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(hold) = self.hold.take() else { return };
-        let moved = (w.mouse_position() - hold.origin)
-            .x
-            .abs()
-            .max((w.mouse_position() - hold.origin).y.abs());
-        if cx.has_active_drag() || moved > px(HOLD_SLOP) {
-            return;
+        if self.is_picked(source, entry) {
+            self.begin_select();
+        } else {
+            self.enter_select(source, &entry.name, entry.inode);
         }
-        // The press's own click, as it's let go, mustn't let go of it again.
-        self.held = Some(hold.name.clone());
-        self.pressed = None;
-        self.file_press = None;
-        self.enter_select(hold.source, &hold.name, hold.inode);
-        cx.notify();
     }
 
-    /// The press ended or moved on: no hold.
-    pub(super) fn cancel_hold(&mut self) {
-        self.hold = None;
+    fn begin_select(&mut self) {
+        self.select = true;
+        self.select_reveal.retarget(1., self.animations);
+        self.unticking.clear();
     }
 
     /// Selection mode begins, item `name` picked.
@@ -105,9 +56,7 @@ impl Browser {
         name: &OsString,
         inode: u64,
     ) {
-        self.select = true;
-        self.select_reveal.retarget(1., self.animations);
-        self.unticking.clear();
+        self.begin_select();
         let entry = Entry {
             name: name.clone(),
             inode,
@@ -194,26 +143,6 @@ impl Browser {
     /// How far the mode has come in, 0 to 1, and whether it's still moving.
     pub(super) fn select_shown(&self) -> (f32, bool) {
         self.select_reveal.sample()
-    }
-
-    /// The ring filling around item `name` as it's held.
-    pub(super) fn hold_ring(&self, name: &OsString, list: bool, w: &mut Window) -> Option<Div> {
-        let hold = self.hold.as_ref().filter(|h| &h.name == name)?;
-        // A quick click shows nothing: the ring starts once it's clearly a
-        // hold.
-        let t = ((hold_progress(hold.start) - 0.2) / 0.8).clamp(0., 1.);
-        if t < 1. {
-            w.request_animation_frame();
-        }
-        Some(
-            div()
-                .debug_selector(|| "hold-ring".into())
-                .absolute()
-                .inset_0()
-                .rounded(px(file_radius(list)))
-                .border_2()
-                .border_color(focus_ring_colour(motion::ease(t))),
-        )
     }
 
     /// The check on item `e` in selection mode: Skaera's check drawn over
@@ -308,7 +237,7 @@ impl Browser {
 
     /// Whether anything in the mode is moving, so the window keeps drawing.
     pub(super) fn select_moving(&self) -> bool {
-        self.select_shown().1 || self.hold.is_some()
+        self.select_shown().1
     }
 
     /// A button in the mode's header or bar: an icon, and words if any
@@ -319,13 +248,13 @@ impl Browser {
         name: &'static str,
         text: Option<&'static str>,
         cmd: Option<Cmd>,
+        style: &skaera::widgets::Style,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let label = text.unwrap_or(match id {
             "select-done" => "Done",
             _ => "More",
         });
-        let style = cx.global::<skaera::widgets::Style>().clone();
         let button = skaera::widgets::Button::new(id)
             .size(if text.is_some() {
                 skaera::widgets::ButtonSize::Medium
@@ -345,7 +274,7 @@ impl Browser {
                     cx.notify();
                 }))
             })
-            .build(&style)
+            .build(style)
             .debug_selector(move || id.into())
             .flex_none()
             // A press on it is its own: the header behind doesn't move the
@@ -359,6 +288,7 @@ impl Browser {
     pub(super) fn selection_header(&self, cx: &mut Context<Self>) -> Div {
         let (shown, _) = self.select_shown();
         let count = self.picked_count();
+        let style = skaera::widgets::Style::current();
         div()
             .debug_selector(|| "selection-header".into())
             .flex_1()
@@ -370,7 +300,14 @@ impl Browser {
             .opacity(shown)
             // Settling down into place as it fades in.
             .mt(px(-6. * (1. - shown)))
-            .child(self.select_pill("select-done", "x", None, Some(Cmd::FinishSelection), cx))
+            .child(self.select_pill(
+                "select-done",
+                "x",
+                None,
+                Some(Cmd::FinishSelection),
+                &style,
+                cx,
+            ))
             .child(
                 div()
                     .debug_selector(|| "selection-count".into())
@@ -385,6 +322,7 @@ impl Browser {
                 "check",
                 Some("Select all"),
                 Some(Cmd::SelectAll),
+                &style,
                 cx,
             ))
     }
@@ -444,6 +382,9 @@ impl Browser {
         } else {
             Cmd::TrashItems(None)
         };
+        // The floating bar is frosted; docked, they're on the page.
+        let style = skaera::widgets::Style::current();
+        let style = &if docked { style } else { style.on_glass() };
         let (shown, _) = self.select_shown();
         let grow = |pill: Stateful<Div>| {
             if docked {
@@ -458,6 +399,7 @@ impl Browser {
                 "copy",
                 Some("Copy"),
                 Some(Cmd::Copy(None)),
+                style,
                 cx,
             )),
             grow(self.select_pill(
@@ -465,10 +407,18 @@ impl Browser {
                 "scissors",
                 Some("Cut"),
                 Some(Cmd::Cut(None)),
+                style,
                 cx,
             )),
-            grow(self.select_pill("select-trash", "trash-2", Some("Trash"), Some(trash), cx)),
-            self.select_pill("select-more", "ellipsis", None, None, cx)
+            grow(self.select_pill(
+                "select-trash",
+                "trash-2",
+                Some("Trash"),
+                Some(trash),
+                style,
+                cx,
+            )),
+            self.select_pill("select-more", "ellipsis", None, None, style, cx)
                 .when(docked, |el| el.opacity(shown))
                 .on_click(cx.listener(move |s, ev: &ClickEvent, w, cx| {
                     cx.stop_propagation();
