@@ -2,11 +2,11 @@ import pathlib,subprocess,os,json,statistics
 import argparse
 parser=argparse.ArgumentParser(description='Interleaved thumbnail preparation timings; no GPU/presentation claim.')
 parser.add_argument('--baseline', type=pathlib.Path, required=True)
-parser.add_argument('--current', type=pathlib.Path, default=pathlib.Path('target/release/aera'))
+parser.add_argument('--current', type=pathlib.Path, default=pathlib.Path('target/release/jellyfiche'))
 parser.add_argument('--output', type=pathlib.Path, required=True)
 args=parser.parse_args()
 root=pathlib.Path(__file__).resolve().parents[1]
-env=dict(os.environ,AERA_PRIVATE='1')
+env=dict(os.environ,JELLYFICHE_PRIVATE='1')
 rows=[]
 for i in range(20):
  for version in (['before','after'] if i%2==0 else ['after','before']):

@@ -1,5 +1,5 @@
 """Development-only FFmpeg fixtures for video poster choice. FFmpeg is never
-used by Aera. Each video opens on black, so a first-frame poster fails."""
+used by Jellyfiche. Each video opens on black, so a first-frame poster fails."""
 import pathlib
 import struct
 import subprocess

@@ -136,17 +136,19 @@ impl Browser {
             Source::Search(pos) => {
                 let here = self.here().path.clone();
                 let from = self.result_index.unwrap_or(pos);
-                self.search_selected = aera_core::selection::range(&self.search_hits, from, pos)
-                    .iter()
-                    .map(|h| (here.join(&h.path), h.inode))
-                    .collect();
+                self.search_selected =
+                    jellyfiche_core::selection::range(&self.search_hits, from, pos)
+                        .iter()
+                        .map(|h| (here.join(&h.path), h.inode))
+                        .collect();
             }
             Source::Recent(index) => {
                 let from = self.recent_focus.unwrap_or(index);
-                self.recent_selected = aera_core::selection::range(&self.recent_items, from, index)
-                    .iter()
-                    .map(|i| (i.path.clone(), i.inode))
-                    .collect();
+                self.recent_selected =
+                    jellyfiche_core::selection::range(&self.recent_items, from, index)
+                        .iter()
+                        .map(|i| (i.path.clone(), i.inode))
+                        .collect();
             }
         }
     }

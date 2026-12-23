@@ -1,8 +1,9 @@
 //! The Places sidebar, on the shared [`Sidebar`].
 use super::*;
+use skaera::widgets::collections::{drop_highlight_at, spring_fill};
 use skaera::widgets::{Sidebar, SidebarItem, SidebarSection};
 
-/// A place's row, and what Aera puts on it once the sidebar has built it:
+/// A place's row, and what Jellyfiche puts on it once the sidebar has built it:
 /// its drag springs, menu, focus ring and keys.
 type PlaceRow = (SidebarItem, Decorate);
 type Decorate = Box<dyn FnOnce(Stateful<Div>) -> Stateful<Div>>;
@@ -80,7 +81,7 @@ impl Browser {
                             .child(div().flex_1().min_w_0().flex().justify_center().child(
                                 skaera::widgets::navigation::page_title(
                                     "sidebar-title",
-                                    "Aera",
+                                    "Jellyfiche",
                                     &skaera::widgets::Style::current(),
                                 ),
                             ))
@@ -110,28 +111,27 @@ impl Browser {
                                             let inside =
                                                 event.bounds.contains(&event.event.position);
                                             if s.drop_on_places != inside {
-                                                s.drop_on_places = inside;
-                                                cx.notify();
+                                                s.over_places(inside, cx);
+                                            }
+                                        },
+                                    ))
+                                    .on_drag_move::<(u64, Entry)>(cx.listener(
+                                        |s, event: &DragMoveEvent<(u64, Entry)>, _, cx| {
+                                            let inside =
+                                                event.bounds.contains(&event.event.position);
+                                            if s.drop_on_places != inside {
+                                                s.over_places(inside, cx);
                                             }
                                         },
                                     ))
                                     .on_drop(cx.listener(|s, paths: &ExternalPaths, w, cx| {
                                         cx.stop_propagation();
-                                        s.cancel_file_drop(w, cx);
-                                        s.dispatch(Cmd::Pin(paths.paths().to_vec()), w, cx);
+                                        s.drop_in_sidebar(paths.paths().to_vec(), w, cx);
                                     }))
                                     .on_drop(cx.listener(|s, _: &(u64, Entry), w, cx| {
                                         cx.stop_propagation();
-                                        let folders = s.drag_files.as_ref().map(|drag| {
-                                            drag.sources
-                                                .iter()
-                                                .map(|(name, _)| drag.parent.join(name))
-                                                .collect::<Vec<_>>()
-                                        });
-                                        s.cancel_file_drop(w, cx);
-                                        if let Some(folders) = folders {
-                                            s.dispatch(Cmd::Pin(folders), w, cx);
-                                        }
+                                        let paths = s.dragged_paths(cx);
+                                        s.drop_in_sidebar(paths, w, cx);
                                     }))
                                     .flex_1()
                                     .flex()
@@ -286,7 +286,7 @@ impl Browser {
         })
     }
 
-    /// A place's row: the shared sidebar's, with Aera's own handling put on
+    /// A place's row: the shared sidebar's, with Jellyfiche's own handling put on
     /// it once it's built (`PlaceRow::1`). `id` is its debug selector (and
     /// what it's called, for its focus ring, where nothing names it
     /// better); `menu` what a right-click on it offers.
@@ -354,6 +354,11 @@ impl Browser {
             Cmd::OpenDevice(uri) => SharedString::from(uri.clone()).into(),
             _ => id.into(),
         };
+        // Ringed as it would take the drop, as a folder's tile is.
+        let ring = spring
+            .as_ref()
+            .map_or(0., |path| self.drop_target.ring(&path.clone().into()));
+        let folder = spring.clone();
         let spring = spring.map(|path| SpringTarget::Place(path, row_id.clone()));
         let countdown = spring.as_ref().and_then(|target| self.countdown_on(target));
         let handle = self.ring.handle(row_id.clone(), cx);
@@ -366,17 +371,49 @@ impl Browser {
             .icon(icon_name)
             .selected(selected)
             .dimmed(unmounted);
-        // A drag resting on a folder place opens it, the drag going on.
-        let springs = spring.map(|folder| {
-            let other = folder.clone();
-            (
-                cx.listener(move |s, e: &DragMoveEvent<ExternalPaths>, w, cx| {
-                    s.spring_rest(&folder, e.bounds.contains(&e.event.position), w, cx)
-                }),
-                cx.listener(move |s, e: &DragMoveEvent<(u64, Entry)>, w, cx| {
-                    s.spring_rest(&other, e.bounds.contains(&e.event.position), w, cx)
-                }),
+        // What a drag over it says goes behind its icon and name.
+        let item = if countdown.is_some() || ring > 0. {
+            let style = skaera::widgets::Style::current();
+            // A sidebar row's corners (Skaera's).
+            let radius = skaera::widgets::style::radius::ROW;
+            item.under(
+                div()
+                    .size_full()
+                    // Filling as the drag rests on it, before it opens.
+                    .when_some(countdown, |el, (fill, lit)| {
+                        el.child(spring_fill(fill, lit, radius, &style))
+                    })
+                    .when(ring > 0., |el| {
+                        el.child(
+                            drop_highlight_at(ring, radius, &style)
+                                .debug_selector(|| "drop-ring".into()),
+                        )
+                    }),
             )
+        } else {
+            item
+        };
+        // A drag over any place is over that, not the list around them,
+        // which pins; resting on a folder's it opens it, the drag going on.
+        let over = std::rc::Rc::new({
+            let id = row_id.clone();
+            move |s: &mut Self,
+                  at: Bounds<Pixels>,
+                  inside,
+                  w: &mut Window,
+                  cx: &mut Context<Self>| {
+                s.drag_over_place(&id, folder.as_deref(), at, inside, cx);
+                if let Some(spring) = &spring {
+                    s.spring_rest(spring, inside, w, cx);
+                }
+            }
+        });
+        let own = over.clone();
+        let external = cx.listener(move |s, e: &DragMoveEvent<ExternalPaths>, w, cx| {
+            over(s, e.bounds, e.bounds.contains(&e.event.position), w, cx)
+        });
+        let own = cx.listener(move |s, e: &DragMoveEvent<(u64, Entry)>, w, cx| {
+            own(s, e.bounds, e.bounds.contains(&e.event.position), w, cx)
         });
         let bounds = self.place_bounds.clone();
         let drawn_for = handle.clone();
@@ -447,20 +484,8 @@ impl Browser {
         });
         let decorate = move |row: Stateful<Div>| {
             row.debug_selector(move || id.to_owned())
-                // Filling as a drag rests on it, before it opens.
-                .when_some(countdown, |el, (fill, lit)| {
-                    el.child(skaera::widgets::collections::spring_fill(
-                        fill,
-                        lit,
-                        // A sidebar row's corners (Skaera's).
-                        skaera::widgets::style::radius::ROW,
-                        &skaera::widgets::Style::current(),
-                    ))
-                })
-                .when_some(springs, |el, (external, own)| {
-                    el.on_drag_move::<ExternalPaths>(external)
-                        .on_drag_move::<(u64, Entry)>(own)
-                })
+                .on_drag_move::<ExternalPaths>(external)
+                .on_drag_move::<(u64, Entry)>(own)
                 .when_some(right_click, |el, menu| {
                     el.on_mouse_down(MouseButton::Right, menu)
                 })
@@ -487,41 +512,27 @@ impl Browser {
 
     /// What a place's right-click menu offers; pinned folders can be unpinned.
     pub(crate) fn place_choices(&self, path: &Path) -> Vec<(String, Cmd)> {
-        let mut rows = vec![
-            ("Open".to_string(), Cmd::Go(path.to_path_buf())),
-            ("Copy path".into(), Cmd::CopyPath(path.to_path_buf())),
-            (
-                "Open terminal here".into(),
-                Cmd::OpenTerminal(path.to_path_buf()),
-            ),
-        ];
+        let mut rows = vec![(
+            "Open terminal here".to_string(),
+            Cmd::OpenTerminal(path.to_path_buf()),
+        )];
         if let Some(entry) = properties_entry(path) {
             rows.push(("Properties".into(), Cmd::Inspect(entry)));
         }
-        let (label, cmd) = super::menus::recent_choice(&self.preferences, path);
-        rows.push((label.into(), cmd));
         if self.places.iter().any(|p| p.bookmark && p.path == path) {
             rows.push(("Unpin from sidebar".into(), Cmd::Unpin(path.to_path_buf())));
         }
         rows
     }
 
-    /// What a drive's right-click menu offers: open (or mount, or unlock)
-    /// and, once mounted, its path and eject.
+    /// What a drive's right-click menu offers: mount it, or unlock it; once
+    /// it is, what can be done there, and eject.
     pub(crate) fn drive_choices(&self, id: &str) -> Vec<(String, Cmd)> {
         let Some(d) = self.drives.iter().find(|d| d.id == id) else {
             return Vec::new();
         };
-        let open = if d.mount.is_some() {
-            "Open"
-        } else if d.locked {
-            "Unlock…"
-        } else {
-            "Mount"
-        };
-        let mut rows = vec![(open.to_string(), Cmd::Drive(d.id.clone()))];
+        let mut rows = Vec::new();
         if let Some(mount) = &d.mount {
-            rows.push(("Copy path".into(), Cmd::CopyPath(mount.clone())));
             rows.push((
                 "Open terminal here".into(),
                 Cmd::OpenTerminal(mount.clone()),
@@ -530,10 +541,11 @@ impl Browser {
                 rows.push(("Properties".into(), Cmd::Inspect(entry)));
             }
             // An internal disk's volume unmounts; the disk stays put.
-            let (label, cmd) = super::menus::recent_choice(&self.preferences, mount);
-            rows.push((label.into(), cmd));
             let leave = if d.internal { "Unmount" } else { "Eject" };
             rows.push((leave.into(), Cmd::Eject(d.id.clone())));
+        } else {
+            let open = if d.locked { "Unlock…" } else { "Mount" };
+            rows.push((open.into(), Cmd::Drive(d.id.clone())));
         }
         rows
     }

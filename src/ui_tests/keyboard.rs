@@ -50,7 +50,7 @@ fn location_editor_stays_in_header_and_escape_cancels(cx: &mut TestAppContext) {
 }
 #[skaera::test]
 fn navigate_large_directory_by_keyboard(cx: &mut TestAppContext) {
-    if std::env::var_os("AERA_FOCUS_TRIALS").is_none() {
+    if std::env::var_os("JELLYFICHE_FOCUS_TRIALS").is_none() {
         return;
     }
     let root = tempfile::tempdir().unwrap();
@@ -253,7 +253,7 @@ fn keyboard_reveal_interpolates_and_reduced_motion_is_direct(cx: &mut TestAppCon
             .y
     });
     assert!(second < first, "keyboard reveal: {first:?} -> {second:?}");
-    // With motion reduced (Aera's setting turns the app's off too), the
+    // With motion reduced (Jellyfiche's setting turns the app's off too), the
     // next frame is already there: Skaera's glide goes at once.
     w.update(|_, c| {
         c.set_animations_enabled(false);
@@ -837,7 +837,7 @@ fn at_phone_width_dialogs_and_alerts_are_sheets(cx: &mut TestAppContext) {
         clock.advance(600);
         w.update(|_, c| browser.update(c, |_, c| c.notify()));
         w.run_until_parked();
-        // Skaera's About dialog is called "about"; Aera's others by its
+        // Skaera's About dialog is called "about"; Jellyfiche's others by its
         // own name for them.
         w.debug_bounds("dialog-surface")
             .or_else(|| w.debug_bounds("about"))
@@ -848,7 +848,7 @@ fn at_phone_width_dialogs_and_alerts_are_sheets(cx: &mut TestAppContext) {
     for (what, cmd) in [
         ("Properties", Cmd::Inspect(entry.clone())),
         ("Compress", Cmd::Compress(items)),
-        ("About Aera", Cmd::About),
+        ("About Jellyfiche", Cmd::About),
         // A form too, as libadwaita's dialogs are on a phone.
         ("New folder", Cmd::NewFolder),
     ] {

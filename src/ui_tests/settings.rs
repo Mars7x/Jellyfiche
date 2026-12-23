@@ -511,8 +511,7 @@ fn settings_shows_one_page_at_a_time_from_its_side_list(cx: &mut TestAppContext)
         browser.update(c, |s, c| {
             s.animations = false;
             s.settings_path = Some(prefs.path().join("settings"));
-            // No standard folders, no file history and nothing hidden from
-            // Recent: Sidebar and Privacy have nothing to show.
+            // No standard folders: Sidebar has nothing to show.
             s.found_places.clear();
             s.file_history = None;
             s.dispatch(Cmd::Settings, win, c);
@@ -525,11 +524,12 @@ fn settings_shows_one_page_at_a_time_from_its_side_list(cx: &mut TestAppContext)
             [
                 SettingsPage::Display,
                 SettingsPage::Behavior,
-                SettingsPage::Sorting
+                SettingsPage::Sorting,
+                SettingsPage::Privacy
             ]
         )
     });
-    assert!(w.debug_bounds("settings-page-privacy").is_none());
+    assert!(w.debug_bounds("settings-page-sidebar").is_none());
     // It opens on Display, wide enough for the side list's names.
     assert!(w.debug_bounds("show-thumbnails").is_some());
     assert!(w.debug_bounds("default-order").is_none());
@@ -553,7 +553,7 @@ fn settings_shows_one_page_at_a_time_from_its_side_list(cx: &mut TestAppContext)
     });
     w.run_until_parked();
     assert!(w.debug_bounds("default-order").is_some());
-    // With a place hidden from Recent, Privacy has a page.
+    // Privacy lists a folder kept out of Recent, and adds more.
     w.update(|win, c| {
         browser.update(c, |s, c| {
             s.dispatch(Cmd::HideFromRecent(root.path().to_path_buf(), true), win, c);
@@ -561,7 +561,21 @@ fn settings_shows_one_page_at_a_time_from_its_side_list(cx: &mut TestAppContext)
         })
     });
     w.run_until_parked();
-    assert!(w.debug_bounds("settings-page-privacy").is_some());
+    let at = w.debug_bounds("settings-page-privacy").unwrap().center();
+    w.simulate_click(at, Default::default());
+    w.run_until_parked();
+    let folder = w.debug_bounds("recent-hidden-0-row").unwrap();
+    let add = w.debug_bounds("recent-hidden-add").unwrap();
+    assert!(add.bottom() <= folder.top(), "beside the heading");
+    assert!(w.debug_bounds("recent-hidden-empty").is_none());
+    // Off the list, the last leaves a word on what it's for, and the button.
+    let remove = w.debug_bounds("recent-hidden-0").unwrap().center();
+    w.simulate_click(remove, Default::default());
+    w.run_until_parked();
+    assert!(w.debug_bounds("recent-hidden-0-row").is_none());
+    let empty = w.debug_bounds("recent-hidden-empty").unwrap();
+    let add = w.debug_bounds("recent-hidden-add-first").unwrap();
+    assert!(empty.contains(&add.center()));
     // At phone width, the pages are tabs along the sheet's bottom.
     w.cx.simulate_window_resize(window, skaera::size(skaera::px(480.), skaera::px(700.)));
     w.run_until_parked();
@@ -605,7 +619,7 @@ fn a_settings_row_stays_plain_under_the_pointer_and_its_button_lights_up(cx: &mu
     );
     w.run_until_parked();
     // The button is the row's control: a press on it opens the menu. (It
-    // lights under the pointer with the shared widgets' fill; Aera's own
+    // lights under the pointer with the shared widgets' fill; Jellyfiche's own
     // highlight, which this once counted the paints of, is no longer
     // drawn in this window.)
     w.simulate_mouse_move(button.center(), None, Default::default());
@@ -771,4 +785,53 @@ fn a_switch_lights_up_while_the_pointer_is_on_its_row(cx: &mut TestAppContext) {
     assert!(tinted() > before);
     // The row itself still has no highlight.
     assert!(w.debug_bounds("settings-row-highlight").is_none());
+}
+
+/// A folder added to those kept out of Recent grows into the list, and one
+/// taken off shrinks out of it, the rows below moving with them.
+#[skaera::test]
+fn folders_kept_out_of_recent_ease_in_and_out(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let prefs = tempfile::tempdir().unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    let mut clock = TestClock::freeze();
+    let run = |w: &mut VisualTestContext, cmd: Cmd| {
+        w.update(|win, c| {
+            browser.update(c, |s, c| {
+                s.dispatch(cmd, win, c);
+                c.notify();
+            })
+        });
+        w.run_until_parked();
+    };
+    w.update(|_, c| {
+        browser.update(c, |s, _| {
+            s.animations = true;
+            s.settings_path = Some(prefs.path().join("settings"));
+            for name in ["/a", "/c"] {
+                s.preferences.set_hidden_from_recent(name.into(), true);
+            }
+        })
+    });
+    run(w, Cmd::Settings);
+    run(w, Cmd::SettingsPage(crate::view::SettingsPage::Privacy));
+    let mut tick = |w: &mut VisualTestContext, ms| {
+        clock.advance(ms);
+        w.update(|_, c| browser.update(c, |_, c| c.notify()));
+        w.run_until_parked();
+    };
+    tick(w, 600);
+    // Both are there as the page opens: nothing moves.
+    let card = |w: &mut VisualTestContext| w.debug_bounds("group-Kept out of Recent").unwrap();
+    let two = card(w).size.height;
+    for (hide, last) in [(true, 1.5), (false, 1.)] {
+        let before = card(w).size.height;
+        run(w, Cmd::HideFromRecent("/b".into(), hide));
+        tick(w, 120);
+        let part = card(w).size.height;
+        tick(w, 600);
+        let after = card(w).size.height;
+        assert!((f32::from(after) - f32::from(two) * last).abs() < 1.);
+        assert!(part > before.min(after) && part < before.max(after));
+    }
 }

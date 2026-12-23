@@ -1,11 +1,11 @@
-//! What a copy or an extraction left half built when Aera stopped partway:
+//! What a copy or an extraction left half built when Jellyfiche stopped partway:
 //! killed, crashed, or the session ended. Items are built under hidden
-//! names (`.aera-<pid>-<n>.part`, `.aera-extract-<pid>-…`) and get their
+//! names (`.jellyfiche-<pid>-<n>.part`, `.jellyfiche-extract-<pid>-…`) and get their
 //! real names only when complete, so a stopped job leaves only those. Each
-//! folder Aera builds in is noted, with which run of Aera it was (its pid and
+//! folder Jellyfiche builds in is noted, with which run of Jellyfiche it was (its pid and
 //! start time); the next start removes what a run that has since ended left
 //! in them. Nothing of a run still going is touched, nor anything not named
-//! as Aera names its own.
+//! as Jellyfiche names its own.
 use std::{
     collections::HashSet,
     fs::{self, File},
@@ -37,7 +37,7 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// A run of Aera: its pid, and when it started (in clock ticks since boot),
+/// A run of Jellyfiche: its pid, and when it started (in clock ticks since boot),
 /// so a pid used again by another process isn't taken for it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Run {
@@ -109,7 +109,7 @@ fn parse(line: &str) -> Option<(Run, PathBuf)> {
     path.is_absolute().then_some((Run { pid, start }, path))
 }
 
-fn append(record: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn append(record: &Path, text: &str) -> io::Result<()> {
     if let Some(parent) = record.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -128,14 +128,17 @@ pub fn is_left_by(name: &std::ffi::OsStr, run: Run) -> bool {
     let Some(name) = name.to_str() else {
         return false;
     };
-    let copy = format!(".aera-{}-", run.pid);
-    let extract = format!(".aera-extract-{}-", run.pid);
-    name.strip_prefix(&copy).is_some_and(|rest| {
-        rest.strip_suffix(".part")
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-    }) || name
-        .strip_prefix(&extract)
-        .is_some_and(|rest| !rest.is_empty())
+    // Aera is what Jellyfiche was called: a copy it left is cleared up too.
+    ["jellyfiche", "aera"].iter().any(|app| {
+        let copy = format!(".{app}-{}-", run.pid);
+        let extract = format!(".{app}-extract-{}-", run.pid);
+        name.strip_prefix(&copy).is_some_and(|rest| {
+            rest.strip_suffix(".part")
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        }) || name
+            .strip_prefix(&extract)
+            .is_some_and(|rest| !rest.is_empty())
+    })
 }
 
 /// Removes what runs that have ended left in the folders they noted, and
@@ -200,26 +203,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_aera_s_own_unfinished_names_count() {
+    fn only_jellyfiche_s_own_unfinished_names_count() {
         let run = Run {
             pid: 4242,
             start: 7,
         };
         for name in [
+            ".jellyfiche-4242-0.part",
+            ".jellyfiche-4242-17.part",
+            ".jellyfiche-extract-4242-x1Yz",
             ".aera-4242-0.part",
-            ".aera-4242-17.part",
             ".aera-extract-4242-x1Yz",
         ] {
             assert!(is_left_by(name.as_ref(), run), "{name}");
         }
         for name in [
+            ".jellyfiche-4243-0.part",
+            ".jellyfiche-4242-.part",
+            ".jellyfiche-4242-1.partial",
+            ".jellyfiche-4242-a.part",
+            "jellyfiche-4242-0.part",
+            ".jellyfiche-renaming-0",
             ".aera-4243-0.part",
-            ".aera-4242-.part",
-            ".aera-4242-1.partial",
-            ".aera-4242-a.part",
-            "aera-4242-0.part",
-            ".aera-renaming-0",
-            ".aera-extract-4242-",
+            ".aera-notes",
+            ".jellyfiche-extract-4242-",
             "photo.jpg",
         ] {
             assert!(!is_left_by(name.as_ref(), run), "{name}");
@@ -253,27 +260,35 @@ mod tests {
             pid: here.pid + 1,
             start: u64::MAX,
         };
-        fs::create_dir_all(dest.path().join(format!(".aera-{}-0.part/inner", gone.pid))).unwrap();
+        fs::create_dir_all(
+            dest.path()
+                .join(format!(".jellyfiche-{}-0.part/inner", gone.pid)),
+        )
+        .unwrap();
         fs::write(
             dest.path()
-                .join(format!(".aera-{}-0.part/inner/a", gone.pid)),
+                .join(format!(".jellyfiche-{}-0.part/inner/a", gone.pid)),
             b"a",
         )
         .unwrap();
         fs::write(
-            dest.path().join(format!(".aera-{}-1.part", gone.pid)),
+            dest.path().join(format!(".jellyfiche-{}-1.part", gone.pid)),
             b"half",
         )
         .unwrap();
-        fs::create_dir(dest.path().join(format!(".aera-extract-{}-abc", gone.pid))).unwrap();
+        fs::create_dir(
+            dest.path()
+                .join(format!(".jellyfiche-extract-{}-abc", gone.pid)),
+        )
+        .unwrap();
         // This run's, still going, and the user's own files.
         fs::write(
-            dest.path().join(format!(".aera-{}-0.part", here.pid)),
+            dest.path().join(format!(".jellyfiche-{}-0.part", here.pid)),
             b"mine",
         )
         .unwrap();
         fs::write(dest.path().join("photo.jpg"), b"keep").unwrap();
-        fs::write(dest.path().join(".aera-notes"), b"keep").unwrap();
+        fs::write(dest.path().join(".jellyfiche-notes"), b"keep").unwrap();
         append(&record, &line(gone, dest.path())).unwrap();
         append(&record, &line(here, dest.path())).unwrap();
 
@@ -285,8 +300,8 @@ mod tests {
             .collect();
         left.sort();
         let mut expected = vec![
-            format!(".aera-{}-0.part", here.pid),
-            ".aera-notes".to_string(),
+            format!(".jellyfiche-{}-0.part", here.pid),
+            ".jellyfiche-notes".to_string(),
             "photo.jpg".to_string(),
         ];
         expected.sort();

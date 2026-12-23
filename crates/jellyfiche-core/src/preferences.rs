@@ -46,7 +46,7 @@ pub struct Preferences {
     pub double_click: bool,
     directories: std::collections::BTreeMap<PathBuf, SortOrder>,
     /// Drives and folders whose files Recent leaves out, and whose files
-    /// Aera doesn't add to the shared history.
+    /// Jellyfiche doesn't add to the shared history.
     recent_hidden: std::collections::BTreeSet<PathBuf>,
 }
 /// Grid sizes, in percent of the standard tile.
@@ -156,11 +156,11 @@ fn automatic_for(path: &Path, downloads: Option<&Path>) -> SortOrder {
 }
 pub fn path() -> io::Result<PathBuf> {
     dirs::config_dir()
-        .map(|p| p.join("aera/settings"))
+        .map(|p| p.join("jellyfiche/settings"))
         .ok_or_else(|| io::Error::other("No user configuration directory"))
 }
 fn invalid() -> io::Error {
-    io::Error::other("Unrecognized Aera settings")
+    io::Error::other("Unrecognized Jellyfiche settings")
 }
 fn key(sort: Sort) -> &'static str {
     match sort {

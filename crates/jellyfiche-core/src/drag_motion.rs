@@ -1,5 +1,5 @@
 //! Toolkit-independent timing and curves for file drag feedback: what's
-//! Aera's own. The drag's look and the drop's flight, ring and bounce are
+//! Jellyfiche's own. The drag's look and the drop's flight, ring and bounce are
 //! Skaera's (`skaera::widgets::collections::dnd`).
 use std::time::Duration;
 

@@ -11,7 +11,7 @@ builds = dict(zip(("before", "after"), map(lambda p: Path(p).resolve(), sys.argv
 rng = random.Random(416)
 writer = csv.writer(sys.stdout)
 writer.writerow(["build", "files", "trial", "first_batch_us", "sorted_us", "process_us"])
-with tempfile.TemporaryDirectory(prefix="aera-navigation-") as tmp:
+with tempfile.TemporaryDirectory(prefix="jellyfiche-navigation-") as tmp:
     for size in (0, 100, 10000, 100000):
         fixture = Path(tmp) / str(size)
         fixture.mkdir()

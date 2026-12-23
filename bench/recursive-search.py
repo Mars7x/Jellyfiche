@@ -10,7 +10,7 @@ builds = dict(zip(("before", "after"), map(lambda p: Path(p).resolve(), sys.argv
 rng = random.Random(475)
 writer = csv.writer(sys.stdout)
 writer.writerow(("build", "folders", "files", "trial", "first_us", "complete_us", "matches"))
-with tempfile.TemporaryDirectory(prefix="aera-recursive-") as temp:
+with tempfile.TemporaryDirectory(prefix="jellyfiche-recursive-") as temp:
     for folders, files in [(8, 32), (256, 32), (32, 1024)]:
         root = Path(temp) / str(folders)
         root.mkdir()

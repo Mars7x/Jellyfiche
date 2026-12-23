@@ -129,7 +129,7 @@ pub fn embedded_art(key: &str) -> bool {
         "MP3" | "FLAC" | "M4A" | "M4B" | "OGG" | "OGA" | "OPUS" | "APPIMAGE"
     )
 }
-/// The established Aera accent for a file type, given its canonical key.
+/// The established Jellyfiche accent for a file type, given its canonical key.
 pub fn type_color(key: &str) -> u32 {
     crate::type_accents::accent(key).unwrap_or_else(|| {
         if is_archive_extension(std::ffi::OsStr::new(key)) {
@@ -147,7 +147,7 @@ pub fn camera_raw(key: &str) -> bool {
         "DNG" | "CR2" | "NEF" | "NRW" | "ARW" | "SR2" | "PEF" | "SRW" | "ERF" | "3FR"
     )
 }
-/// Files that get a generated thumbnail: the types Aera's decoders read.
+/// Files that get a generated thumbnail: the types Jellyfiche's decoders read.
 /// Other images and videos (TIFF, PSD, BMP, AVI and the like) keep their type
 /// tile, and a folder's preview doesn't pick them over files it can show.
 pub fn has_thumbnail(key: &str) -> bool {

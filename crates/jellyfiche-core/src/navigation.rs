@@ -130,6 +130,10 @@ impl<T> History<T> {
         self.back.len()
     }
 
+    pub fn forward_len(&self) -> usize {
+        self.forward.len()
+    }
+
     /// Back destinations from newest to oldest.
     pub fn back_visits(&self) -> impl Iterator<Item = &Visit<T>> {
         self.back.iter().rev()
@@ -163,7 +167,7 @@ mod tests {
 
     #[test]
     fn local_location_input_resolves_home_relative_paths_and_file_urls() {
-        let current = Path::new("/home/me/Projects/Aera");
+        let current = Path::new("/home/me/Projects/Jellyfiche");
         let home = Path::new("/home/me");
         let resolve = |input| resolve_local(input, current, home);
         for (input, target) in [

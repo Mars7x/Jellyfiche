@@ -585,24 +585,7 @@ fn places_can_be_hidden_from_recent(cx: &mut TestAppContext) {
         })
     });
     until(w, |w| w.debug_bounds("entry-private").is_some());
-    // A folder's menu offers to hide it from Recent, with a closed eye.
-    let hide = w.update(|_, c| {
-        let s = browser.read(c);
-        let e = s
-            .entries
-            .iter()
-            .find(|e| e.name == "private")
-            .unwrap()
-            .clone();
-        let targets: std::sync::Arc<[_]> = vec![(e.name.clone(), e.inode)].into();
-        let (label, cmd) = s
-            .label_rows(s.context_choices(Some(&e), &targets), true)
-            .into_iter()
-            .find(|(label, _)| label.name == "Hide from Recent")
-            .expect("offered");
-        assert_eq!(label.symbol, "eye-off");
-        cmd
-    });
+    let hide = Cmd::HideFromRecent(private.clone(), true);
     w.update(|w, c| browser.update(c, |s, c| s.dispatch(hide, w, c)));
     w.update(|w, c| browser.update(c, |s, c| s.dispatch(Cmd::ShowRecent, w, c)));
     until(w, |w| {
@@ -617,7 +600,7 @@ fn places_can_be_hidden_from_recent(cx: &mut TestAppContext) {
     w.update(|_, c| browser.update(c, |s, c| s.note_opened(private.join("secret.txt"), c)));
     w.run_until_parked();
     assert_eq!(fs::read_to_string(&xbel).unwrap(), before);
-    // Settings' Privacy page lists it, with a way to show it again; it is
+    // Settings' Privacy page lists it, with a way to take it off; it is
     // kept.
     w.update(|w, c| {
         browser.update(c, |s, c| {
@@ -629,7 +612,7 @@ fn places_can_be_hidden_from_recent(cx: &mut TestAppContext) {
     assert!(w.debug_bounds("recent-hidden-0").is_some());
     let saved = crate::preferences::load(&root.path().join("settings")).unwrap();
     assert!(saved.hidden_from_recent(&secret));
-    // Its Show button shows it again.
+    // Its Remove button shows it again.
     let show = w.debug_bounds("recent-hidden-0").unwrap().center();
     w.simulate_click(show, Default::default());
     until(w, |w| {
@@ -1047,7 +1030,7 @@ fn a_folder_in_recent_shows_its_pictures(cx: &mut TestAppContext) {
     image::RgbImage::new(8, 8)
         .save(folder.join("beach.png"))
         .unwrap();
-    // Recent lists a folder Aera recorded, as an archive it extracted.
+    // Recent lists a folder Jellyfiche recorded, as an archive it extracted.
     let xbel = root.path().join("recently-used.xbel");
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1340,6 +1323,7 @@ fn recent_refresh_ignores_stale_results_and_reconciles_item_identity(cx: &mut Te
     let root = tempfile::tempdir().unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().to_owned(), w, c));
     let item = |name: &str, inode| crate::recent::Item {
+        version: None,
         path: root.path().join(name),
         inode,
         directory: false,

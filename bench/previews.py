@@ -15,7 +15,7 @@ writer.writerow(["fixture", "trial", "cache", "parent_us", "width", "height"])
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     env = dict(os.environ, XDG_CACHE_HOME=str(root / "cache"))
-    env.pop("AERA_PRIVATE", None)
+    env.pop("JELLYFICHE_PRIVATE", None)
     schedule = [(name, i) for name in ["red-avc.mp4", "white.heic"] for i in range(16)]
     random.Random(416).shuffle(schedule)
     for name, trial in schedule:

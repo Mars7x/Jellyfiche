@@ -1,5 +1,6 @@
 //! Linux desktop history sources and their XBEL storage.
 use super::{Item, newest};
+use crate::catalog::Version;
 use std::{
     collections::HashSet,
     io::{self, Read},
@@ -75,7 +76,7 @@ pub fn watch(
 const DOWNLOAD_DAYS: i64 = 30;
 /// Every history to read: the desktop's own, and each Flatpak app's, kept
 /// in its sandbox (a Flatpak browser records its downloads there). The
-/// desktop's comes first; it is the one Aera writes. Include existing data
+/// desktop's comes first; it is the one Jellyfiche writes. Include existing data
 /// directories before their first history write so Recent can watch them.
 pub fn histories(home: &Path) -> Vec<PathBuf> {
     let mut lists: Vec<PathBuf> = file().into_iter().collect();
@@ -115,6 +116,7 @@ fn arrivals(dir: &Path, oldest: i64) -> Vec<Item> {
             let made = meta.created().or_else(|_| meta.modified()).ok()?;
             let when = made.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
             (when >= oldest).then(|| Item {
+                version: Some(Version::at(&entry.path(), &meta)),
                 path: entry.path(),
                 inode: meta.ino(),
                 directory: false,
@@ -210,8 +212,10 @@ fn parse(text: &str, oldest: Option<i64>) -> HistoryFile {
             continue;
         };
         let (latest, meaningful) = latest_apps(entry);
-        // Recent includes folders extracted by Aera from an archive.
-        if meta.is_dir() && latest.as_deref() != Some("Aera") {
+        // Recent includes folders extracted by Jellyfiche (or by Aera, as it
+        // was called) from an archive.
+        let own = |app: &str| app == "Jellyfiche" || app == crate::formerly::OLD_APP;
+        if meta.is_dir() && !latest.as_deref().is_some_and(own) {
             continue;
         }
         list.items.push(Item {
@@ -219,6 +223,7 @@ fn parse(text: &str, oldest: Option<i64>) -> HistoryFile {
             captured: meaningful
                 .as_deref()
                 .is_some_and(|app| capture_tool(app, &path)),
+            version: Some(Version::at(&path, &meta)),
             path,
             inode: meta.ino(),
             directory: meta.is_dir(),
@@ -387,7 +392,7 @@ fn escape(text: &str) -> String {
         .replace('>', "&gt;")
         .replace('\'', "&apos;")
 }
-/// Notes that Aera opened `opened`, in the shared history `file`, as GTK
+/// Notes that Jellyfiche opened `opened`, in the shared history `file`, as GTK
 /// apps do: a new entry, or a later visit to one already there. The file
 /// is replaced whole, so a crash leaves the old list or the new.
 pub fn record(file: &Path, opened: &Path, mime: &str, now: i64) -> io::Result<()> {
@@ -428,7 +433,7 @@ pub fn record(file: &Path, opened: &Path, mime: &str, now: i64) -> io::Result<()
             }
         }
         text.replace_range(start..end, &head);
-        mark_aera(&mut text, start, &t);
+        mark_jellyfiche(&mut text, start, &t);
     } else {
         let close = text
             .rfind("</xbel>")
@@ -437,7 +442,7 @@ pub fn record(file: &Path, opened: &Path, mime: &str, now: i64) -> io::Result<()
             "  {tag} added=\"{t}\" modified=\"{t}\" visited=\"{t}\">\n    <info>\n      \
              <metadata owner=\"http://freedesktop.org\">\n        \
              <mime:mime-type type=\"{mime}\"/>\n        <bookmark:applications>\n          \
-             <bookmark:application name=\"Aera\" exec=\"&apos;aera %u&apos;\" \
+             <bookmark:application name=\"Jellyfiche\" exec=\"&apos;jellyfiche %u&apos;\" \
              modified=\"{t}\" count=\"1\"/>\n        </bookmark:applications>\n      \
              </metadata>\n    </info>\n  </bookmark>\n",
             mime = escape(mime)
@@ -452,16 +457,16 @@ pub fn record(file: &Path, opened: &Path, mime: &str, now: i64) -> io::Result<()
     temp.persist(file).map_err(|e| e.error)?;
     Ok(())
 }
-/// Names Aera as the latest app to use the history entry at `start`, as
-/// apps do on each visit, so the file's last use reads as Aera's opening it
-/// (not, say, the screenshot tool that made it): Aera's own line is updated,
+/// Names Jellyfiche as the latest app to use the history entry at `start`, as
+/// apps do on each visit, so the file's last use reads as Jellyfiche's opening it
+/// (not, say, the screenshot tool that made it): Jellyfiche's own line is updated,
 /// or added when another app put the file in the list.
-fn mark_aera(text: &mut String, start: usize, t: &str) {
+fn mark_jellyfiche(text: &mut String, start: usize, t: &str) {
     let Some(len) = text[start..].find("</bookmark>") else {
         return;
     };
     let entry = start..start + len;
-    let mine = "<bookmark:application name=\"Aera\"";
+    let mine = "<bookmark:application name=\"Jellyfiche\"";
     if let Some(i) = text[entry.clone()].find(mine) {
         let from = entry.start + i;
         let Some(tag_len) = text[from..entry.end].find('>') else {
@@ -484,7 +489,7 @@ fn mark_aera(text: &mut String, start: usize, t: &str) {
         text.replace_range(from..from + tag_len, &tag);
     } else if let Some(i) = text[entry.clone()].find("</bookmark:applications>") {
         let line = format!(
-            "  <bookmark:application name=\"Aera\" exec=\"&apos;aera %u&apos;\" \
+            "  <bookmark:application name=\"Jellyfiche\" exec=\"&apos;jellyfiche %u&apos;\" \
              modified=\"{t}\" count=\"1\"/>\n        "
         );
         text.insert_str(entry.start + i, &line);
@@ -614,7 +619,7 @@ mod tests {
         assert_eq!(items[0].path, new);
     }
     #[test]
-    fn the_only_folders_listed_are_ones_aera_extracted() {
+    fn the_only_folders_listed_are_ones_jellyfiche_extracted() {
         let d = tempfile::tempdir().unwrap();
         let list = d.path().join("recently-used.xbel");
         let made = d.path().join("New Folder");
@@ -640,7 +645,7 @@ mod tests {
             load(&list, day, None).unwrap().is_empty(),
             "a folder made isn't listed"
         );
-        // Aera records the folder an archive became.
+        // Jellyfiche records the folder an archive became.
         record(&list, &extracted, "inode/directory", day + 60).unwrap();
         let items = load(&list, day, None).unwrap();
         assert_eq!(items.len(), 1);
@@ -680,7 +685,7 @@ mod tests {
         assert_eq!(names, [other, photo]);
     }
     #[test]
-    fn opening_a_capture_in_aera_makes_it_opened() {
+    fn opening_a_capture_in_jellyfiche_makes_it_opened() {
         let d = tempfile::tempdir().unwrap();
         let shots = d.path().join("Screenshots");
         std::fs::create_dir(&shots).unwrap();
@@ -707,15 +712,15 @@ mod tests {
             activity(&items[0]).to_owned()
         };
         assert!(verb(&list).starts_with("Captured"));
-        // Opened from Aera: Aera is now the last app to use it.
+        // Opened from Jellyfiche: Jellyfiche is now the last app to use it.
         record(&list, &shot, "image/png", start + 600).unwrap();
         assert!(verb(&list).starts_with("Opened"), "{}", verb(&list));
         let text = std::fs::read_to_string(&list).unwrap();
-        assert_eq!(text.matches("name=\"Aera\"").count(), 1);
-        // Opened again: Aera's own line is updated, not repeated.
+        assert_eq!(text.matches("name=\"Jellyfiche\"").count(), 1);
+        // Opened again: Jellyfiche's own line is updated, not repeated.
         record(&list, &shot, "image/png", start + 1200).unwrap();
         let text = std::fs::read_to_string(&list).unwrap();
-        assert_eq!(text.matches("name=\"Aera\"").count(), 1);
+        assert_eq!(text.matches("name=\"Jellyfiche\"").count(), 1);
         assert!(text.contains("count=\"2\""));
         assert!(verb(&list).starts_with("Opened"));
     }
@@ -815,7 +820,7 @@ mod tests {
         }
         for name in [
             "loupe",
-            "Aera",
+            "Jellyfiche",
             "Document Viewer",
             "xdg-desktop-portal-gnome",
         ] {

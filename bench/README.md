@@ -1,6 +1,6 @@
 # Benchmarks
 
-Scripts that time parts of Aera, to check that a change made something faster or
+Scripts that time parts of Jellyfiche, to check that a change made something faster or
 didn't slow it down. They need Python 3, and make their own temporary files.
 
 None of them times what you see on screen: drawing, the graphics card and the
@@ -9,20 +9,20 @@ one, with nothing else running.
 
 ## Timing one build
 
-Build Aera with `cargo build --release --locked` first.
+Build Jellyfiche with `cargo build --release --locked` first.
 
 | Script | What it times |
 | --- | --- |
 | `run.py` | Listing folders of 0, 100, 10,000 and 100,000 files, to the first batch and to the sorted list |
 
 ```sh
-python3 bench/run.py target/release/aera
+python3 bench/run.py target/release/jellyfiche
 ```
 
 ## Comparing two builds
 
 Keep a copy of the old program, then build the new one. `BEFORE` and `AFTER`
-are the paths to each `aera`.
+are the paths to each `jellyfiche`.
 
 | Script | What it times |
 | --- | --- |
@@ -64,7 +64,7 @@ python3 bench/compare-focus-ui.py BEFORE_TEST AFTER_TEST
 
 ## Timing one function
 
-These are small Rust programs that compare Aera's code with a simpler version
+These are small Rust programs that compare Jellyfiche's code with a simpler version
 written in the same file.
 
 | Program | What it times |
@@ -73,8 +73,8 @@ written in the same file.
 | `focus.rs` | Finding the file the keyboard is on among 100,000 |
 
 ```sh
-rustc --edition 2024 -O bench/search-edits.rs -o /tmp/aera-search-edits
-/tmp/aera-search-edits
+rustc --edition 2024 -O bench/search-edits.rs -o /tmp/jellyfiche-search-edits
+/tmp/jellyfiche-search-edits
 ```
 
 ## Scripts that need repair

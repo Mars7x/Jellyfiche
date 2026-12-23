@@ -4,7 +4,7 @@ use crate::{Browser, Cmd, Surface};
 use skaera::{TestAppContext, VisualTestContext};
 use std::fs;
 #[skaera::test]
-fn context_menus_offer_copy_path_and_terminal(cx: &mut TestAppContext) {
+fn right_click_menus_are_short(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     fs::create_dir(root.path().join("folder")).unwrap();
     fs::write(root.path().join("file.txt"), b"x").unwrap();
@@ -26,26 +26,24 @@ fn context_menus_offer_copy_path_and_terminal(cx: &mut TestAppContext) {
         let targets: std::sync::Arc<[_]> = vec![(folder.name.clone(), folder.inode)].into();
         let names = |rows: Vec<(String, Cmd)>| rows.into_iter().map(|(n, _)| n).collect::<Vec<_>>();
         let on_folder = names(s.context_choices(Some(&folder), &targets));
-        assert!(on_folder.iter().any(|n| n == "Copy path"));
         assert!(on_folder.iter().any(|n| n == "Open terminal here"));
         let on_file = names(s.context_choices(Some(&file), &targets));
-        assert!(on_file.iter().any(|n| n == "Copy path"));
         assert!(!on_file.iter().any(|n| n == "Open terminal here"));
         let background = names(s.context_choices(None, &targets));
-        assert!(background.iter().any(|n| n == "Copy location"));
         assert!(background.iter().any(|n| n == "Open terminal here"));
-    });
-    let path = root.path().join("file.txt");
-    w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::CopyPath(path.clone()), win, c)));
-    w.update(|_, c| {
-        assert_eq!(
-            c.read_from_clipboard().and_then(|i| i.text()).as_deref(),
-            path.to_str()
-        );
-        assert_eq!(
-            browser.read(c).operation_message(c).as_deref(),
-            Some("Path copied")
-        );
+        // What a click, Space or a drag does already isn't in them.
+        for rows in [on_folder, on_file, background] {
+            for gone in [
+                "Open",
+                "Quick look",
+                "Copy path",
+                "Copy location",
+                "Pin to sidebar",
+                "Hide from Recent",
+            ] {
+                assert!(!rows.iter().any(|n| n == gone), "{gone} in {rows:?}");
+            }
+        }
     });
 }
 #[skaera::test]
@@ -108,9 +106,9 @@ fn context_targets_and_empty_space(cx: &mut TestAppContext) {
     });
     w.run_until_parked();
     w.update(|_, c| assert_eq!(context_of(browser.read(c)), Some((Some("beta".into()), 2))));
-    // Open, Open with…, Quick look, then Properties: of both chosen. The
-    // first Down lights the first row, as GTK's menus do.
-    w.simulate_keystrokes("down down down down");
+    // Open with…, then Properties: of both chosen. The first Down lights
+    // the first row, as GTK's menus do.
+    w.simulate_keystrokes("down down");
     w.simulate_keystrokes("enter");
     w.update(|_, c| {
         assert!(matches!(&browser.read(c).surface, Some(Surface::InspectMany(e)) if e.len() == 2))
@@ -650,7 +648,7 @@ fn about_opens_from_menu_and_copies_displayed_details(cx: &mut TestAppContext) {
         let details = &browser.read(c).about_details;
         assert_eq!(
             details[0].1.as_ref(),
-            concat!("Aera ", env!("CARGO_PKG_VERSION"))
+            concat!("Jellyfiche ", env!("CARGO_PKG_VERSION"))
         );
         assert_eq!(
             c.read_from_clipboard().and_then(|i| i.text()).as_ref(),
@@ -718,7 +716,7 @@ fn about_pages_slide_under_a_stationary_close_button(cx: &mut TestAppContext) {
             "sliding page at {device_x}"
         );
         assert!(forward.left() > home.left() && forward.left() < bounds.right());
-        assert!(w.debug_bounds("about-main").unwrap().left() < home.left());
+        assert_eq!(w.debug_bounds("about-main").unwrap().left(), home.left());
         // The page's own close button comes with it.
         assert!(w.debug_bounds("about-close").unwrap().left() > close.left());
         dispatch(w, Cmd::AboutPage(None));

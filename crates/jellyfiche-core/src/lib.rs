@@ -1,4 +1,4 @@
-//! Filesystem services shared by Aera frontends.
+//! Filesystem services shared by Jellyfiche frontends.
 //!
 //! The current implementation targets Linux. Listing publishes batches and
 //! supports cancellation. Search and watching return channels that a frontend
@@ -14,6 +14,7 @@ pub mod drag_motion;
 pub mod extract;
 pub mod file_types;
 pub mod folder_preview;
+pub mod formerly;
 pub mod item_press;
 pub mod leftovers;
 pub mod linux;

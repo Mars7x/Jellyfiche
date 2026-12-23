@@ -1,7 +1,7 @@
 //! How the Skaera progress bar follows a running operation.
 use std::time::Instant;
 
-pub use aera_core::progress::*;
+pub use jellyfiche_core::progress::*;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Smooth {

@@ -306,7 +306,8 @@ fn the_countdown_follows_the_sidebar_row_or_grid_tile_under_the_drag(cx: &mut Te
     w.run_until_parked();
     let fill = w.debug_bounds("drop-countdown").unwrap();
     assert!(row.contains(&fill.center()));
-    assert!(w.debug_bounds("drop-ring").is_none());
+    // The folder would take it: ringed, behind its icon and name.
+    assert!(row.contains(&w.debug_bounds("drop-ring").unwrap().center()));
 
     move_to(w, tile);
     assert!(w.debug_bounds("drop-countdown").unwrap().size.height < px(1.));
@@ -553,7 +554,7 @@ fn a_native_drag_dropped_in_the_window_moves(cx: &mut TestAppContext) {
     fs::create_dir(root.path().join("target")).unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     until(w, |w| w.update(|_, c| browser.read(c).entries.len() == 2));
-    // The desktop hands Aera's own drag back as paths, as it does for any
+    // The desktop hands Jellyfiche's own drag back as paths, as it does for any
     // drop: a folder dragged onto another moves rather than copying.
     w.update(|win, c| {
         browser.update(c, |s, c| {
@@ -719,14 +720,14 @@ fn completed_self_drop_glides_back_from_the_drawn_card(cx: &mut TestAppContext) 
         // Native handoff outcome; the normal Skaera drop handler then rejects
         // this already-completed drop, unlike the native Escape callback.
         w.update(|_, c| browser.update(c, |s, _| s.drag_visual.as_mut().unwrap().native = true));
-        // Over its own window Aera draws the drag. Just picked up, it is
+        // Over its own window Jellyfiche draws the drag. Just picked up, it is
         // still about its tile's size (108 px at the default zoom), easing
         // down to the drag size.
         w.update(|win, _| win.refresh());
         w.run_until_parked();
         let lifting = w
             .debug_bounds("native-drag-card")
-            .expect("Aera draws the drag");
+            .expect("Jellyfiche draws the drag");
         assert!(
             lifting.size.width > skaera::px(crate::design::DRAG_SIZE.0 + 8.),
             "{lifting:?}"
@@ -743,7 +744,7 @@ fn completed_self_drop_glides_back_from_the_drawn_card(cx: &mut TestAppContext) 
         w.run_until_parked();
         let card = w
             .debug_bounds("native-drag-card")
-            .expect("Aera draws the drag");
+            .expect("Jellyfiche draws the drag");
         assert_eq!(
             card.size,
             skaera::size(
@@ -786,7 +787,7 @@ fn own_drags_are_taken_only_where_a_drop_would_do_something(cx: &mut TestAppCont
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     until(w, |w| w.update(|_, c| browser.read(c).entries.len() == 3));
     w.update(|_, c| {
-        browser.update(c, |s, _| {
+        browser.update(c, |s, c| {
             let dragged = s
                 .entries
                 .iter()
@@ -806,11 +807,12 @@ fn own_drags_are_taken_only_where_a_drop_would_do_something(cx: &mut TestAppCont
                 s.hovered = hovered.map(Into::into);
                 assert!(!s.own_drop_accepted(), "{hovered:?}");
             }
-            // Taken on another folder, and on the places list to pin.
+            // Taken on another folder, and on the places list, to pin a
+            // folder.
             s.hovered = Some("other".into());
             assert!(s.own_drop_accepted());
             s.hovered = None;
-            s.drop_on_places = true;
+            s.over_places(true, c);
             assert!(s.own_drop_accepted());
             s.drag_files = None;
         })
@@ -1191,7 +1193,7 @@ fn the_drag_card_gives_way_to_the_icon_before_it_crosses_the_edge(cx: &mut TestA
     w.simulate_mouse_down(from, skaera::MouseButton::Left, Default::default());
     w.simulate_mouse_move(away, skaera::MouseButton::Left, Default::default());
     w.run_until_parked();
-    // Aera's own drag over its window, lifted to its full drag size.
+    // Jellyfiche's own drag over its window, lifted to its full drag size.
     w.update(|_, c| {
         browser.update(c, |s, _| {
             let visual = s.drag_visual.as_mut().unwrap();
@@ -1216,4 +1218,102 @@ fn the_drag_card_gives_way_to_the_icon_before_it_crosses_the_edge(cx: &mut TestA
     w.simulate_mouse_move(away, skaera::MouseButton::Left, Default::default());
     frame(w);
     w.update(|_, c| assert!(browser.read(c).drag_card_shown));
+}
+
+/// Dropped onto a folder in the sidebar a file goes into it, the row ringed
+/// and its name over the rising fill; dropped clear of the places a folder is
+/// pinned, and a file goes back.
+#[skaera::test]
+fn a_drop_in_the_sidebar_goes_into_a_folder_or_pins(cx: &mut TestAppContext) {
+    use skaera::{MouseButton, point, px};
+    let home = tempfile::tempdir().unwrap();
+    let pictures = home.path().join("Pictures");
+    let work = home.path().join("Work");
+    fs::create_dir(&pictures).unwrap();
+    fs::create_dir(&work).unwrap();
+    fs::write(home.path().join("photo.txt"), b"x").unwrap();
+    let bookmarks = home.path().join("config/bookmarks");
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(home.path().into(), w, c));
+    until(w, |w| w.debug_bounds("entry-photo.txt").is_some());
+    w.update(|_, c| {
+        browser.update(c, |s, c| {
+            s.bookmarks = Some(bookmarks.clone());
+            s.places = vec![crate::places::Place {
+                name: "Pictures".into(),
+                path: pictures.clone(),
+                icon: "image",
+                bookmark: false,
+                standard: None,
+            }];
+            c.notify();
+        });
+    });
+    w.run_until_parked();
+    let list = w.debug_bounds("place-list").unwrap();
+    let clear = point(list.center().x, list.bottom() - px(6.));
+    let drag =
+        |w: &mut VisualTestContext, name: &'static str, to: skaera::Point<skaera::Pixels>| {
+            let from = w.debug_bounds(name).unwrap().center();
+            drag_from(w, from);
+            for offset in [0., 1.] {
+                w.simulate_mouse_move(
+                    to + point(px(offset), px(0.)),
+                    MouseButton::Left,
+                    Default::default(),
+                );
+            }
+            w.run_until_parked();
+        };
+    let accepted = |w: &mut VisualTestContext| w.update(|_, c| browser.read(c).own_drop_accepted());
+
+    // A file has nothing to pin.
+    drag(w, "entry-photo.txt", clear);
+    assert!(!accepted(w));
+    w.simulate_mouse_up(clear, MouseButton::Left, Default::default());
+    w.run_until_parked();
+    assert!(!bookmarks.exists());
+
+    // A folder does.
+    drag(w, "entry-Work", clear);
+    assert!(accepted(w));
+    w.simulate_mouse_up(clear, MouseButton::Left, Default::default());
+    until(w, |_| bookmarks.exists());
+    assert!(fs::read_to_string(&bookmarks).unwrap().contains("Work"));
+    assert!(work.is_dir(), "pinned where it is");
+
+    let pinned = |browser: &Browser| browser.places.iter().any(|p| p.path == work);
+    until(w, |w| w.update(|_, c| pinned(browser.read(c))));
+
+    // Trash takes no drop, and pins nothing.
+    let trash = w.debug_bounds("trash").unwrap().center();
+    drag(w, "entry-Work", trash);
+    assert!(!accepted(w));
+    w.simulate_mouse_up(trash, MouseButton::Left, Default::default());
+    w.run_until_parked();
+
+    // The last place now is the folder pinned.
+    let row = w.debug_bounds("place-destination").unwrap();
+    // Not into itself.
+    drag(w, "entry-Work", row.center());
+    assert!(!accepted(w));
+    w.simulate_mouse_up(row.center(), MouseButton::Left, Default::default());
+    w.run_until_parked();
+    assert!(work.is_dir());
+
+    // From a file's tile straight to it, in one step.
+    let tile = w.debug_bounds("entry-Pictures").unwrap().center();
+    drag(w, "entry-photo.txt", tile);
+    w.simulate_mouse_move(row.center(), MouseButton::Left, Default::default());
+    w.run_until_parked();
+    assert!(accepted(w));
+    // The tile's ring fades out as the place's comes in.
+    until(w, |w| {
+        w.update(|win, _| win.refresh());
+        w.run_until_parked();
+        w.debug_bounds("drop-ring")
+            .is_some_and(|ring| ring.center() == row.center())
+    });
+    w.simulate_mouse_up(row.center(), MouseButton::Left, Default::default());
+    until(w, |_| work.join("photo.txt").exists());
+    assert!(!home.path().join("photo.txt").exists());
 }

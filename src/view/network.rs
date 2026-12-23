@@ -35,7 +35,7 @@ impl Browser {
                 if s.devices != devices {
                     crate::network::remember_devices(&devices);
                     s.devices = devices;
-                    // A folder opened before its phone was known (Aera
+                    // A folder opened before its phone was known (Jellyfiche
                     // started in it) gets its apps' names now.
                     if s.app_folders.is_empty() {
                         s.load_app_folders(cx);
@@ -104,7 +104,7 @@ impl Browser {
                             };
                             s.go(at, Navigation::Open, cx)
                         }
-                        // A phone asks on its own screen, never Aera's: on an
+                        // A phone asks on its own screen, never Jellyfiche's: on an
                         // iPhone "Trust This Computer?", on Android whether to
                         // allow access to its files.
                         Ok(Mounted::NeedsLogin | Mounted::Question(..)) => s.open(
@@ -255,12 +255,11 @@ impl Browser {
     }
 
     pub(crate) fn device_choices(&self, device: &net::Device) -> Vec<(String, Cmd)> {
-        let mut rows = vec![("Open".into(), Cmd::OpenDevice(device.uri.clone()))];
-        if let Some(path) = device.opens_at() {
-            rows.push(("Copy path".into(), Cmd::CopyPath(path)));
-            rows.push(("Unmount".into(), Cmd::Disconnect(device.uri.clone())));
+        if device.opens_at().is_some() {
+            vec![("Unmount".into(), Cmd::Disconnect(device.uri.clone()))]
+        } else {
+            vec![("Mount".into(), Cmd::OpenDevice(device.uri.clone()))]
         }
-        rows
     }
 
     /// Mounts `uri` and opens it; a server that wants a login or an answer
@@ -382,11 +381,8 @@ impl Browser {
     }
 
     pub(super) fn share_choices(&self, share: &net::Share) -> Vec<(String, Cmd)> {
-        let (label, recent) = super::menus::recent_choice(&self.preferences, &share.path);
         vec![
-            ("Open".into(), Cmd::Go(share.path.clone())),
             ("Copy address".into(), Cmd::CopyText(share.uri.clone())),
-            (label.into(), recent),
             ("Disconnect".into(), Cmd::Disconnect(share.uri.clone())),
         ]
     }

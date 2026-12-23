@@ -1,4 +1,4 @@
-"""Development-only FFmpeg fixture creation. FFmpeg is never used by Aera."""
+"""Development-only FFmpeg fixture creation. FFmpeg is never used by Jellyfiche."""
 import pathlib
 import struct
 import subprocess

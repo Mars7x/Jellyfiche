@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fails when Aera's views draw a control of their own rather than composing
+# Fails when Jellyfiche's views draw a control of their own rather than composing
 # Skaera's widgets (`skaera::widgets`), which carry the look, the keyboard
 # and what screen readers hear. Run it beside clippy:
 #
@@ -18,11 +18,11 @@
 #     a page, not a control, and passes;
 #   - a header's or footer's shadow placed by hand: `header_shadow(`,
 #     `footer_shadow(` or `scroll_shadow(` (Skaera's low-level helpers, or
-#     one of Aera's own by those names), or a gradient of its own
+#     one of Jellyfiche's own by those names), or a gradient of its own
 #     (`linear_gradient(`). Every page, pane and dialog casts its shadows
 #     from Skaera's `ToolbarView` (`view::toolbar_view`).
 #
-# Drawing that is Aera's own content, not a control, is allowed where it's
+# Drawing that is Jellyfiche's own content, not a control, is allowed where it's
 # listed below, by file and the function it's in, each with its reason.
 # Keep the list short: anything that's a control belongs in Skaera.
 set -euo pipefail

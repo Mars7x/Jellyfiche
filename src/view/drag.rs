@@ -1,14 +1,14 @@
 //! Dragging items: the drag picture, drop targets and highlights.
 use super::*;
 
-use aera_core::drag_motion::{CLOSE_SECONDS, COUNT_DELAY, COUNT_SECONDS, OPEN_SECONDS, ease};
+use jellyfiche_core::drag_motion::{CLOSE_SECONDS, COUNT_DELAY, COUNT_SECONDS, OPEN_SECONDS, ease};
 use skaera::widgets::collections::dnd::{self, DragCard, DragIcon, drop_highlight_at};
 use skaera::widgets::collections::spring_fill;
 use std::time::Instant;
 
 /// What a drag over the view's folders shows: Skaera's `DropTarget` times
 /// a folder's accent ring fading in and out and its bounce as it takes a
-/// drop; Aera adds the live stack shrinking toward a folder that would take
+/// drop; Jellyfiche adds the live stack shrinking toward a folder that would take
 /// it. Times are from `motion::now`, so tests can freeze them.
 #[derive(Default)]
 pub(crate) struct DropTarget {
@@ -125,7 +125,7 @@ fn drag_pictures<'a>(
 
 /// How long a drag rests on a folder, in the view or the sidebar, before
 /// the folder opens under it.
-pub(crate) use aera_core::drag_motion::SPRING_DELAY;
+pub(crate) use jellyfiche_core::drag_motion::SPRING_DELAY;
 
 /// The particular tile or place under the pointer, even if both open the same folder.
 #[derive(Clone, PartialEq, Eq)]
@@ -155,7 +155,7 @@ impl Browser {
         if open == 0. {
             return (rect, easing);
         }
-        let k = 1. - aera_core::drag_motion::OVER_SHRINK * open;
+        let k = 1. - jellyfiche_core::drag_motion::OVER_SHRINK * open;
         let sized = size(rect.size.width * k, rect.size.height * k);
         // And toward the folder's corner, so less of it is covered.
         let centre = rect.center() + point(px(16.), px(12.)) * open;
@@ -359,7 +359,7 @@ impl Browser {
     pub(super) fn countdown_on(&self, target: &SpringTarget) -> Option<(f32, bool)> {
         let (resting_on, _, start) = self.spring.as_ref()?;
         (resting_on == target).then(|| {
-            aera_core::drag_motion::countdown(
+            jellyfiche_core::drag_motion::countdown(
                 motion::elapsed(*start).as_secs_f32(),
                 SPRING_DELAY.as_secs_f32(),
             )
@@ -413,10 +413,14 @@ impl Browser {
     fn live_stack_look(&self, entry: &Entry, rect: Bounds<Pixels>) -> Div {
         let copying = self.drag_files.as_ref().is_some_and(|d| !d.moving);
         // Over a folder that would take it, what a drop there does.
-        let does = self.drop_target.over().map(|folder| {
-            let verb = if copying { "Copy" } else { "Move" };
-            format!("{verb} to {}", label(folder))
-        });
+        let does = match self.drop_target.over() {
+            Some(folder) => {
+                let verb = if copying { "Copy" } else { "Move" };
+                Some(format!("{verb} to {}", self.folder_said(folder)))
+            }
+            None => (self.drop_on_places && self.drag_place.is_none() && self.drag_pins)
+                .then(|| "Pin to sidebar".to_string()),
+        };
         match &self.drag_visual {
             Some(v) => self.drag_stack(StackLook {
                 entry,
@@ -526,6 +530,8 @@ impl Browser {
     pub(super) fn cancel_file_drag(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         cx.stop_active_drag(w);
         self.drop_target.finish_hover();
+        self.drop_on_places = false;
+        self.drag_place = None;
         self.spring = None;
         // Where it came from shown (its folder, Recent, the search results),
         // it glides home to its tile, and so do the others in its stack; a
@@ -569,7 +575,7 @@ impl Browser {
                 _ => {}
             }
             visual.start = crate::motion::now();
-            // Over the window the drag is Aera's own card, the compositor's
+            // Over the window the drag is Jellyfiche's own card, the compositor's
             // icon hidden, so it eases back from right where it is. Outside,
             // the compositor owns the icon and animates it itself: never run
             // a second return over it.
@@ -580,13 +586,13 @@ impl Browser {
     }
 
     pub(crate) fn cancel_file_drop(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        // A drop turned down here eases back from the card Aera was drawing.
+        // A drop turned down here eases back from the card Jellyfiche was drawing.
         self.cancel_file_drag(w, cx);
     }
 
-    /// Whether a drop of Aera's own drag would be taken where the pointer
-    /// is: on a folder that isn't one of the dragged items, or on the places
-    /// list to pin. On the items themselves, a file or the folder's own
+    /// Whether a drop of Jellyfiche's own drag would be taken where the pointer
+    /// is: on a folder that isn't one of the dragged items, in the view or
+    /// the sidebar, or on the sidebar around them to pin. On the items themselves, a file or the folder's own
     /// background, nothing would happen.
     pub(crate) fn own_drop_accepted(&self) -> bool {
         self.drag_files
@@ -599,7 +605,12 @@ impl Browser {
     /// would move there; over its own, nothing would happen.
     pub(crate) fn drop_accepted(&self, drag: &DragFiles) -> bool {
         if self.drop_on_places {
-            return true;
+            return match &self.drag_place {
+                Some((_, folder, _)) => folder
+                    .as_deref()
+                    .is_some_and(|folder| self.place_takes(folder, &drag.paths())),
+                None => self.drag_pins,
+            };
         }
         // Recent's items aren't destinations, nor is Recent: only the
         // sidebar takes a drop there, and elsewhere it glides back.
@@ -623,6 +634,117 @@ impl Browser {
             .is_none_or(|e| e.directory && !e.link)
     }
 
+    /// What the drag carries, by full path: this pane's, or the other's.
+    pub(super) fn dragged_paths(&self, cx: &App) -> Vec<PathBuf> {
+        let own = self.drag_files.as_ref().map(DragFiles::paths);
+        own.or_else(|| {
+            let other = self.other_pane()?;
+            other.read(cx).drag_files.as_ref().map(DragFiles::paths)
+        })
+        .unwrap_or_default()
+    }
+
+    /// What the drag calls folder `name`, an item's name or, from the
+    /// sidebar, a full path.
+    fn folder_said(&self, name: &OsString) -> String {
+        let path = Path::new(name);
+        if path == self.home {
+            return "Home".into();
+        }
+        match path.file_name() {
+            Some(name) => label(name),
+            None => "Filesystem".into(),
+        }
+    }
+
+    /// The drag comes over the sidebar, or leaves it.
+    pub(crate) fn over_places(&mut self, inside: bool, cx: &mut Context<Self>) {
+        self.drop_on_places = inside;
+        // Asked of the files once, as the drag comes in.
+        self.drag_pins = inside
+            && !self.viewing_trash()
+            && self
+                .dragged_paths(cx)
+                .iter()
+                .any(|path| path.is_dir() && !self.is_place(path));
+        cx.notify();
+    }
+
+    /// Whether `folder`, in the sidebar, would take `paths`: not into
+    /// themselves, nor back where they all are.
+    fn place_takes(&self, folder: &Path, paths: &[PathBuf]) -> bool {
+        !self.viewing_trash()
+            && !paths.iter().any(|path| folder.starts_with(path))
+            && !(!paths.is_empty() && paths.iter().all(|path| path.parent() == Some(folder)))
+    }
+
+    /// The drag comes over the sidebar's place `id` (`folder`, if that's
+    /// what it is, drawn at `at`), or leaves it: ringed if it would take it.
+    pub(super) fn drag_over_place(
+        &mut self,
+        id: &ElementId,
+        folder: Option<&Path>,
+        at: Bounds<Pixels>,
+        inside: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let was = self.drag_place.as_ref().is_some_and(|(on, ..)| on == id);
+        if inside == was {
+            return;
+        }
+        if inside {
+            let takes = folder.filter(|folder| self.place_takes(folder, &self.dragged_paths(cx)));
+            let takes = takes.map(|folder| folder.as_os_str().to_owned());
+            self.drop_target.hover(takes.as_ref());
+            self.drag_place = Some((id.clone(), folder.map(Path::to_path_buf), at));
+        } else {
+            self.drag_place = None;
+            if self.hovered.is_none() {
+                self.drop_target.hover(None);
+            }
+        }
+        cx.notify();
+    }
+
+    /// A drop in the sidebar: into the folder it's over, or around the
+    /// places, pinned there.
+    pub(super) fn drop_in_sidebar(
+        &mut self,
+        paths: Vec<PathBuf>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.drop_on_places = false;
+        let Some((_, folder, at)) = self.drag_place.take() else {
+            self.cancel_file_drop(w, cx);
+            self.dispatch(Cmd::Pin(paths), w, cx);
+            return;
+        };
+        let target = folder
+            .filter(|folder| self.place_takes(folder, &paths))
+            // A place can be a link to its folder: into that.
+            .and_then(|folder| folder.canonicalize().ok())
+            .and_then(|folder| Some((std::fs::metadata(&folder).ok()?, folder)))
+            .filter(|(meta, _)| meta.is_dir());
+        let Some((meta, folder)) = target else {
+            self.cancel_file_drop(w, cx);
+            return;
+        };
+        let target = Entry {
+            name: folder.into_os_string(),
+            inode: std::os::unix::fs::MetadataExt::ino(&meta),
+            directory: true,
+            link: false,
+            version: None,
+        };
+        // Where it flies in, as into a folder's tile.
+        self.frame_bounds
+            .borrow_mut()
+            .insert(target.name.clone(), at);
+        let paths = paths.into_iter().take(1025).collect();
+        self.dispatch(Cmd::ImportFiles(paths, Some(target)), w, cx);
+    }
+
     pub(crate) fn drag_hover(
         &mut self,
         name: &OsString,
@@ -644,7 +766,10 @@ impl Browser {
             cx.notify();
         } else if !inside && self.hovered.as_ref() == Some(name) {
             self.hovered = None;
-            self.drop_target.hover(None);
+            // Straight onto a place in the sidebar, that's what it's over.
+            if self.drag_place.is_none() {
+                self.drop_target.hover(None);
+            }
             let target = SpringTarget::Tile(self.here().path.join(name));
             self.spring_rest(&target, false, w, cx);
             cx.notify();

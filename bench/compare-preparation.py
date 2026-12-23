@@ -18,7 +18,7 @@ writer.writerow(['trial','fixture','build','elapsed_us','prepare_us'])
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     env = dict(os.environ, XDG_CACHE_HOME=str(root/'cache'))
-    env.pop('AERA_PRIVATE', None)
+    env.pop('JELLYFICHE_PRIVATE', None)
     folder = root/'large'
     folder.mkdir()
     for i in range(10000):

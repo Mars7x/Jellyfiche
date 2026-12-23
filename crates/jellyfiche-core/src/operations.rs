@@ -190,13 +190,13 @@ fn free_name(
 fn staging_name(dest: &File) -> io::Result<std::ffi::OsString> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    // Noted, so if Aera stops partway the next start clears it away.
+    // Noted, so if Jellyfiche stops partway the next start clears it away.
     if let Ok(path) = std::fs::read_link(crate::linux::fd_path(dest)) {
         crate::leftovers::note(&path);
     }
     for _ in 0..1000 {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!(".aera-{}-{n}.part", std::process::id());
+        let name = format!(".jellyfiche-{}-{n}.part", std::process::id());
         match fs::statat(dest, name.as_str(), AtFlags::SYMLINK_NOFOLLOW) {
             Ok(_) => continue,
             Err(rustix::io::Errno::NOENT) => return Ok(name.into()),
@@ -414,11 +414,11 @@ impl<C: Fn() -> bool> Copier<'_, C> {
     }
 }
 /// Removes a staging tree this process built. It is under a hidden name only
-/// Aera uses, so everything in it is ours.
+/// Jellyfiche uses, so everything in it is ours.
 fn discard(dest: &File, staged: &OsStr) {
     let _ = discard_staged(dest, staged);
 }
-/// Removes staging tree `staged` in `dest`, Aera's own under its hidden
+/// Removes staging tree `staged` in `dest`, Jellyfiche's own under its hidden
 /// name: what a cancelled copy built, or one a stopped run left.
 pub(crate) fn discard_staged(dest: &File, staged: &OsStr) -> io::Result<()> {
     fn remove(dir: &File, name: &OsStr, depth: usize) -> io::Result<()> {
@@ -1141,7 +1141,7 @@ mod transfer_tests {
         fs::read_dir(dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .filter(|n| n.starts_with(".aera-"))
+            .filter(|n| n.starts_with(".jellyfiche-"))
             .collect()
     }
     fn with_trash<T>(home: &Path, f: impl FnOnce() -> T) -> T {

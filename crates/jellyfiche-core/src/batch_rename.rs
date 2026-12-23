@@ -191,7 +191,7 @@ pub fn apply(
                 let (current, inode, _) = &mut pending[0];
                 let aside = loop {
                     spare += 1;
-                    let candidate = OsString::from(format!(".aera-renaming-{spare}"));
+                    let candidate = OsString::from(format!(".jellyfiche-renaming-{spare}"));
                     if !parent.join(&candidate).exists() {
                         break candidate;
                     }

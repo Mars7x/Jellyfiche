@@ -237,7 +237,7 @@ impl Search {
             let worker = rx.clone();
             let epoch = self.epoch.clone();
             std::thread::Builder::new()
-                .name("aera-search".into())
+                .name("jellyfiche-search".into())
                 .spawn(move || {
                     let mut buffers = Vec::new();
                     while let Ok(r) = worker.recv_blocking() {

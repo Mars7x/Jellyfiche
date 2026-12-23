@@ -1,5 +1,5 @@
 [package]
-name = "aera-core"
+name = "jellyfiche-core"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
@@ -32,7 +32,7 @@ ruzstd = { version = "=0.8.2", default-features = false, features = ["std"] }
 seccompiler = "=0.5.0"
 # Skaera's picture decoders (no UI): PNG, JPEG, WebP, GIF and JPEG XL for
 # previews, with colour profiles and scaling in linear light. Run inside
-# Aera's own worker sandbox; Skaera's worker pool isn't used here.
+# Jellyfiche's own worker sandbox; Skaera's worker pool isn't used here.
 skaera-decode = { path = "../../../skaera/crates/skaera-decode" }
 sevenz-rust2 = { version = "=0.25.0", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
 tar = { version = "=0.4.44", default-features = false }

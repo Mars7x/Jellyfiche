@@ -28,7 +28,7 @@ pub enum Step {
     },
 }
 /// Batches to undo, newest last, and the batches undo reversed, to redo.
-/// Kept for as long as Aera runs: undo reaches what was done since it
+/// Kept for as long as Jellyfiche runs: undo reaches what was done since it
 /// opened, as in other file managers. Kept across restarts, Ctrl+Z on a
 /// fresh start undid something from an earlier session, in a folder not in
 /// view; each step still checks the item is the one it moved.

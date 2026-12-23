@@ -1,12 +1,12 @@
 [workspace]
 # Skaera, the UI toolkit, comes from the checkout beside this one, where its
 # tests run.
-members = [".", "crates/aera-core"]
-default-members = [".", "crates/aera-core"]
+members = [".", "crates/jellyfiche-core"]
+default-members = [".", "crates/jellyfiche-core"]
 resolver = "2"
 
 [package]
-name = "aera"
+name = "jellyfiche"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
@@ -14,7 +14,7 @@ rust-version = "1.100"
 publish = false
 
 [dependencies]
-aera-core = { path = "crates/aera-core" }
+jellyfiche-core = { path = "crates/jellyfiche-core" }
 # Skaera, the UI toolkit shared with Skiff: ../skaera (its README lists
 # every change). Its widgets (`skaera::widgets`) hold the design tokens,
 # motion, the focus ring, icons and the typeface.
@@ -43,7 +43,7 @@ unsafe_code = "deny"
 [features]
 ui-tests = ["skaera/test-support"]
 
-# Optimised as one program, as Skiff is: Skaera, Taffy and Aera inline into
+# Optimised as one program, as Skiff is: Skaera, Taffy and Jellyfiche inline into
 # one another. Keyboard navigation in 50,000 files took about a third less
 # time a key (December 2026), at the cost of release builds about four
 # times as long (the test binaries, 1.5 minutes to 7 on 16 threads).

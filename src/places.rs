@@ -15,7 +15,7 @@ pub struct Place {
 }
 /// The standard folders shown under Folders, the XDG user folders and
 /// Projects: their default name and icon.
-pub use aera_core::preferences::STANDARD;
+pub use jellyfiche_core::preferences::STANDARD;
 /// GTK's bookmarks file, which GNOME Files also uses for its sidebar.
 pub fn bookmarks_file() -> Option<PathBuf> {
     dirs::config_dir().map(|c| c.join("gtk-3.0").join("bookmarks"))
@@ -38,7 +38,7 @@ fn edit_bookmarks(file: &Path, edit: impl FnOnce(&mut Vec<String>)) -> std::io::
         .parent()
         .ok_or_else(|| std::io::Error::other("No config folder"))?;
     std::fs::create_dir_all(dir)?;
-    let staged = dir.join(format!(".bookmarks.aera-{}", std::process::id()));
+    let staged = dir.join(format!(".bookmarks.jellyfiche-{}", std::process::id()));
     let mut out = File::create(&staged)?;
     for line in &lines {
         writeln!(out, "{line}")?;
@@ -65,7 +65,7 @@ pub fn unpin(file: &Path, path: &Path) -> std::io::Result<()> {
         lines.retain(|l| bookmark_path(l).as_deref() != Some(path))
     })
 }
-/// Places under `home`, then bookmarks from `bookmarks` (the file Aera
+/// Places under `home`, then bookmarks from `bookmarks` (the file Jellyfiche
 /// writes) and from GTK's usual files.
 pub fn discover(home: &Path, bookmarks: Option<&Path>) -> Vec<Place> {
     let mut places = Vec::new();

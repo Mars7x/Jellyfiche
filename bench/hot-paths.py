@@ -28,11 +28,11 @@ fn main() {
  }
 }
 '''
-with tempfile.TemporaryDirectory(prefix='aera-hot-paths-') as temp:
+with tempfile.TemporaryDirectory(prefix='jellyfiche-hot-paths-') as temp:
  builds={}
  for label in ('before','after'):
   def read(file):
-   return subprocess.check_output(['git','show',f'{baseline}:{file}'],cwd=root,text=True) if label=='before' else (root/'crates/aera-core'/file).read_text()
+   return subprocess.check_output(['git','show',f'{baseline}:{file}'],cwd=root,text=True) if label=='before' else (root/'crates/jellyfiche-core'/file).read_text()
   names=read('src/archive_input.rs');names=names[names.index('fn numeric('):names.index('pub fn plan(')]
   index=read('src/extract.rs');index=index[index.index('#[derive(Clone, Debug)]\npub struct Record'):index.index('/// Read names and metadata')]
   cache='children_cache: Default::default()' if 'children_cache' in index else ''

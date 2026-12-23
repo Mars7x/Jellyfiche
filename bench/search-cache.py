@@ -39,10 +39,10 @@ fn main() {
  }
 }
 '''
-with tempfile.TemporaryDirectory(prefix='aera-search-cache-') as temp:
+with tempfile.TemporaryDirectory(prefix='jellyfiche-search-cache-') as temp:
  temp=Path(temp)
  (temp/'before.rs').write_text(subprocess.check_output(['git','show',f'{baseline}:src/names.rs'],cwd=root,text=True))
- (temp/'after.rs').write_text((root/'crates/aera-core/src/names.rs').read_text())
+ (temp/'after.rs').write_text((root/'crates/jellyfiche-core/src/names.rs').read_text())
  (temp/'main.rs').write_text(code)
  subprocess.run(['rustc','--edition=2024','-A','dead_code','-O',str(temp/'main.rs'),'-o',str(temp/'probe')],check=True)
  subprocess.run([temp/'probe'],check=True)

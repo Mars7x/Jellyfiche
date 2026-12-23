@@ -13,7 +13,7 @@ exe = Path(sys.argv[1]).resolve()
 sizes = (0, 100, 10_000, 100_000)
 schedule = list(sizes) * 8
 random.Random(416).shuffle(schedule)
-with tempfile.TemporaryDirectory(prefix="aera-bench-") as tmp:
+with tempfile.TemporaryDirectory(prefix="jellyfiche-bench-") as tmp:
     for size in sizes:
         folder = Path(tmp) / str(size)
         folder.mkdir()

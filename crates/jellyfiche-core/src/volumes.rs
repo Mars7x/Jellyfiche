@@ -755,8 +755,9 @@ pub async fn mount_image(file: PathBuf) -> zbus::Result<ImageOpened> {
         async_io::Timer::after(Duration::from_millis(100)).await;
     }
     let _ = call(&bus, &device, LOOP, "Delete", &(Options::new(),)).await;
-    Err(last
-        .unwrap_or_else(|| zbus::Error::Failure("This image has nothing Aera can open.".into())))
+    Err(last.unwrap_or_else(|| {
+        zbus::Error::Failure("This image has nothing Jellyfiche can open.".into())
+    }))
 }
 /// Unmounts the one volume `id`, as an internal disk's are, and locks the
 /// encrypted volume it was unlocked from, if it was.

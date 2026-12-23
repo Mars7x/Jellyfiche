@@ -69,67 +69,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "aera"
-version = "0.1.0"
-dependencies = [
- "aera-core",
- "ashpd",
- "async-channel",
- "async-io",
- "dirs",
- "futures-lite",
- "image",
- "libc",
- "notify",
- "png 0.18.0",
- "resvg",
- "rustix",
- "skaera",
- "tempfile",
- "url",
- "zbus",
- "zip",
-]
-
-[[package]]
-name = "aera-core"
-version = "0.1.0"
-dependencies = [
- "async-channel",
- "async-io",
- "bzip2",
- "dirs",
- "flate2",
- "futures-lite",
- "heic-rs",
- "image",
- "libc",
- "lz4_flex",
- "lzma-rust2",
- "matroska-demuxer",
- "md-5",
- "notify",
- "object",
- "png 0.18.0",
- "rav1d",
- "resvg",
- "rust_h264",
- "rustix",
- "rusty_vp9",
- "ruzstd",
- "seccompiler",
- "sevenz-rust2",
- "skaera-decode",
- "tar",
- "tempfile",
- "time",
- "unrar-rs",
- "url",
- "zbus",
- "zip",
-]
-
-[[package]]
 name = "aes"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1928,6 +1867,67 @@ name = "itoa"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a5f13b858c8d314ee3e8f639011f7ccefe71f97f96e50151fb991f267928e2c"
+
+[[package]]
+name = "jellyfiche"
+version = "0.1.0"
+dependencies = [
+ "ashpd",
+ "async-channel",
+ "async-io",
+ "dirs",
+ "futures-lite",
+ "image",
+ "jellyfiche-core",
+ "libc",
+ "notify",
+ "png 0.18.0",
+ "resvg",
+ "rustix",
+ "skaera",
+ "tempfile",
+ "url",
+ "zbus",
+ "zip",
+]
+
+[[package]]
+name = "jellyfiche-core"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "async-io",
+ "bzip2",
+ "dirs",
+ "flate2",
+ "futures-lite",
+ "heic-rs",
+ "image",
+ "libc",
+ "lz4_flex",
+ "lzma-rust2",
+ "matroska-demuxer",
+ "md-5",
+ "notify",
+ "object",
+ "png 0.18.0",
+ "rav1d",
+ "resvg",
+ "rust_h264",
+ "rustix",
+ "rusty_vp9",
+ "ruzstd",
+ "seccompiler",
+ "sevenz-rust2",
+ "skaera-decode",
+ "tar",
+ "tempfile",
+ "time",
+ "unrar-rs",
+ "url",
+ "zbus",
+ "zip",
+]
 
 [[package]]
 name = "jiff"

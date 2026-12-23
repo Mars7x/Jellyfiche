@@ -206,7 +206,7 @@ impl Browser {
             .chain(trash_roots.clone().map(std::path::PathBuf::as_path))
             .chain(drives.clone().map(|(mount, _)| mount))
             .chain(devices.clone().map(|(path, _)| path));
-        aera_core::navigation::breadcrumb_paths(path, roots)
+        jellyfiche_core::navigation::breadcrumb_paths(path, roots)
             .into_iter()
             .enumerate()
             .map(|(index, path)| {

@@ -74,7 +74,7 @@ fn folders_pin_to_the_sidebar_and_unpin(cx: &mut TestAppContext) {
                 .collect::<Vec<_>>()
         })
     };
-    assert!(menu(w).iter().any(|n| n == "Pin to sidebar"));
+    assert!(!menu(w).iter().any(|n| n.contains("sidebar")));
     w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::Pin(vec![folder.clone()]), win, c)));
     until(w, |w| {
         w.update(|_, c| {
@@ -197,22 +197,15 @@ fn drives_in_the_sidebar_and_browse(cx: &mut TestAppContext) {
         let choices = browser.read(c).drive_choices("fixture");
         assert_eq!(
             choices.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
-            [
-                "Open",
-                "Copy path",
-                "Open terminal here",
-                "Properties",
-                "Hide from Recent",
-                "Eject"
-            ]
+            ["Open terminal here", "Properties", "Eject"]
         );
-        assert!(matches!(&choices[5].1, Cmd::Eject(id) if id == "fixture"));
+        assert!(matches!(&choices[2].1, Cmd::Eject(id) if id == "fixture"));
     });
     // On an internal disk the same volume unmounts, alone.
     w.update(|_, c| {
         browser.update(c, |s, _| s.drives[0].internal = true);
         let choices = browser.read(c).drive_choices("fixture");
-        assert_eq!(choices[5].0, "Unmount");
+        assert_eq!(choices[2].0, "Unmount");
         browser.update(c, |s, _| s.drives[0].internal = false);
     });
     // Mounted, it reads at full strength; unmounted, it is dimmed.
@@ -440,9 +433,9 @@ fn a_phone_shows_with_the_drives(cx: &mut TestAppContext) {
         let choices = browser.read(c).device_choices(&device);
         assert_eq!(
             choices.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
-            ["Open", "Copy path", "Unmount"]
+            ["Unmount"]
         );
-        assert!(matches!(&choices[0].1, Cmd::OpenDevice(uri) if *uri == device.uri));
+        assert!(matches!(&choices[0].1, Cmd::Disconnect(uri) if *uri == device.uri));
     });
     // Pressed, a row opens its own folder; the other row (the documents
     // above, the photos below) opens the other.

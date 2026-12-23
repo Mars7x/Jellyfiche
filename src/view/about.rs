@@ -1,7 +1,7 @@
-//! About Aera: the shared About dialog (`skaera::widgets::AboutDialog`) with Aera's
+//! About Jellyfiche: the shared About dialog (`skaera::widgets::AboutDialog`) with Jellyfiche's
 //! icon, name, version and tagline, its changelog and credits. The widget
 //! brings the close button, the head that moves the window, the focus ring
-//! and the keys; its pages scroll as Aera's panels do, with their
+//! and the keys; its pages scroll as Jellyfiche's panels do, with their
 //! scrollbar. Opened from the menu; at phone width a sheet, as every panel.
 use super::*;
 pub(crate) use skaera::widgets::about::AboutPage;
@@ -17,7 +17,7 @@ pub(crate) fn page_id(page: AboutPage) -> &'static str {
     }
 }
 
-/// Credits are grouped by the part of Aera each project contributes to.
+/// Credits are grouped by the part of Jellyfiche each project contributes to.
 const PROJECT_CREDITS: &[(&str, &str)] = &[
     (
         "Interface and graphics",
@@ -38,13 +38,17 @@ const PROJECT_CREDITS: &[(&str, &str)] = &[
 ];
 
 impl Browser {
-    /// What a bug report wants to know: Aera's version, the desktop, the
+    /// What a bug report wants to know: Jellyfiche's version, the desktop, the
     /// system, and how the window is drawn.
     pub(crate) fn system_details(w: &Window, cx: &App) -> Vec<(SharedString, SharedString)> {
-        skaera::widgets::about::system_details(format!("Aera {}", env!("CARGO_PKG_VERSION")), w, cx)
+        skaera::widgets::about::system_details(
+            format!("Jellyfiche {}", env!("CARGO_PKG_VERSION")),
+            w,
+            cx,
+        )
     }
 
-    /// About Aera, over the dimmed window. The pages move
+    /// About Jellyfiche, over the dimmed window. The pages move
     /// whole, titles and close buttons and all.
     pub(super) fn about_dialog(
         &mut self,
@@ -65,13 +69,15 @@ impl Browser {
         let copied = browser.clone();
         AboutDialog::new("about")
             .title(title)
-            .icon("aera.svg")
-            .name("Aera")
+            .icon("jellyfiche.svg")
+            .name("Jellyfiche")
             .version(env!("CARGO_PKG_VERSION"))
             .tagline("A file browser for Linux")
             .developer("Mars7x (Andrew Slaiman)")
-            .report_problems_at("https://github.com/Mars7x/Aera/issues")
-            .legal("Aera is free software under the MIT or Apache 2.0 licence, at your choice.")
+            .report_problems_at("https://github.com/Mars7x/Jellyfiche/issues")
+            .legal(
+                "Jellyfiche is free software under the MIT or Apache 2.0 licence, at your choice.",
+            )
             .release_notes(recent_changes(include_str!("../../CHANGELOG.md"), 8, 1))
             .system_details(self.about_details.clone())
             .credits(

@@ -4,8 +4,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub use aera_core::recent::Item;
-pub use aera_core::recent::desktop::{file, histories, record, watch};
+pub use jellyfiche_core::recent::Item;
+pub use jellyfiche_core::recent::desktop::{file, histories, record, watch};
 
 const SCHEMA: &str = "org.gnome.desktop.privacy";
 /// Whether GNOME keeps a file history, or `None` where there is no such
@@ -40,14 +40,14 @@ use crate::platform::gsettings;
 /// One history file read, as the UI tests read it.
 #[cfg(all(test, feature = "ui-tests"))]
 pub fn load(file: &Path, now: i64) -> io::Result<Vec<Item>> {
-    aera_core::recent::desktop::load(file, now, max_age_days())
+    jellyfiche_core::recent::desktop::load(file, now, max_age_days())
 }
 
 pub fn gather(lists: &[PathBuf], downloads: Option<&Path>, now: i64) -> io::Result<Vec<Item>> {
     if history_enabled() == Some(false) {
         return Ok(Vec::new());
     }
-    aera_core::recent::desktop::gather(lists, downloads, now, max_age_days())
+    jellyfiche_core::recent::desktop::gather(lists, downloads, now, max_age_days())
 }
 
 /// A file's MIME type, as GNOME judges it, for the history entry.
@@ -73,4 +73,4 @@ pub fn content_type(path: &Path) -> String {
         });
     guessed.unwrap_or_else(|| "application/octet-stream".into())
 }
-pub use aera_core::recent::dates::{Day, list_time, opened};
+pub use jellyfiche_core::recent::dates::{Day, list_time, opened};

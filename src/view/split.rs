@@ -205,7 +205,7 @@ impl Browser {
 
     /// The window's part in a drag, for whichever pane started it: telling
     /// the compositor whether a drop where the pointer is would be taken,
-    /// and hiding its icon while Aera draws the card over the window.
+    /// and hiding its icon while Jellyfiche draws the card over the window.
     pub(super) fn window_drag(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let pane = self.pane.clone();
         let pane_drag = pane
@@ -213,9 +213,9 @@ impl Browser {
             .filter(|_| self.drag_files.is_none())
             .and_then(|p| p.read(cx).drag_files.clone());
         let over_pane = pane.is_some() && self.pane_bounds.get().contains(&w.mouse_position());
-        // The compositor learns where Aera's own drag would land, so a drop
+        // The compositor learns where Jellyfiche's own drag would land, so a drop
         // anywhere else fails there and its icon eases back on its own,
-        // seamlessly; drawn by Aera after the drop, a return flickered.
+        // seamlessly; drawn by Jellyfiche after the drop, a return flickered.
         if let Some(drag) = self.drag_files.clone().or(pane_drag.clone()) {
             let accepted = match &pane {
                 Some(p) if over_pane => p.read(cx).drop_accepted(&drag),
@@ -225,14 +225,15 @@ impl Browser {
             w.set_drop_accepted(accepted);
         } else {
             self.drop_on_places = false;
+            self.drag_place = None;
         }
-        // Over the window Aera draws its own drag, where the compositor's
+        // Over the window Jellyfiche draws its own drag, where the compositor's
         // icon would be, and hides the icon; outside, the icon carries it.
         // Once the compositor has ended the drag, the card holds still until
-        // Aera hears how it ended, then eases back from there or goes.
+        // Jellyfiche hears how it ended, then eases back from there or goes.
         let ended = !w.native_file_drag_active();
         let active = cx.has_active_drag();
-        // Aera draws the card only while all of it is inside the window:
+        // Jellyfiche draws the card only while all of it is inside the window:
         // near the edge, with the pointer still in, it was cut off by the
         // window, then jumped to the compositor's icon as the pointer left.
         // The icon takes over as soon as the card would cross the edge, at
@@ -297,8 +298,8 @@ impl Browser {
     }
 }
 
-/// Whether the compositor's drag icon shows: only where Aera doesn't draw
-/// the drag itself. Over the window, where Aera draws its card, it stays
+/// Whether the compositor's drag icon shows: only where Jellyfiche doesn't draw
+/// the drag itself. Over the window, where Jellyfiche draws its card, it stays
 /// hidden even while the card isn't drawn yet, as in a drag's first frame:
 /// shown there, the icon, its own size, place and rounding, sat over the
 /// card lifting from its tile, a stray corner beside it, for as long as the

@@ -1,9 +1,9 @@
 # Design
 
-How Aera looks and behaves, for anyone changing its interface. The rules shared
+How Jellyfiche looks and behaves, for anyone changing its interface. The rules shared
 by every Skaera app are in Skaera's
 [design guidelines](https://github.com/Mars7x/Skaera/blob/main/docs/hig.md).
-This page covers only what Aera adds.
+This page covers only what Jellyfiche adds.
 
 - [Principles](#principles)
 - [The window](#the-window)
@@ -23,7 +23,7 @@ This page covers only what Aera adds.
 
 - Files come first. Their pictures and names carry the colour; everything round
   them is neutral grey.
-- Controls are Skaera's widgets. Aera draws only what is file content: folders,
+- Controls are Skaera's widgets. Jellyfiche draws only what is file content: folders,
   archives, type labels, the play mark on a video and the picture being dragged.
   `scripts/check-nothing-custom.sh` checks this and lists what's allowed.
 - An item behaves the same in a folder, in search results and in Recent.
@@ -32,7 +32,7 @@ This page covers only what Aera adds.
 - Nothing is lost quietly. Replacing uses the Trash, and what can't be undone is
   asked about first.
 
-Aera's sizes are in `src/design.rs` and its timings in `src/motion.rs`. The
+Jellyfiche's sizes are in `src/design.rs` and its timings in `src/motion.rs`. The
 tests in `src/design.rs` fail on spacing off the scale, a colour that isn't a
 named one, a dot between words, or an icon that doesn't ship.
 
@@ -54,7 +54,7 @@ named one, a dot between words, or an icon that doesn't ship.
 - Folders come first and hidden items last, in every order.
 - A folder shows up to six pictures of what's inside. A standard folder, such as
   Documents, keeps its own icon.
-- A file with no preview shows its type. A type Aera can't be sure of from the
+- A file with no preview shows its type. A type Jellyfiche can't be sure of from the
   name keeps its group's colour rather than claiming to be something.
 - A plain click opens and doesn't highlight. Ctrl, Shift, the keyboard and
   dragging do.
@@ -112,7 +112,7 @@ named one, a dot between words, or an icon that doesn't ship.
 
 ## Colour
 
-The palette is Skaera's, in light and dark. Aera adds two things:
+The palette is Skaera's, in light and dark. Jellyfiche adds two things:
 
 - Folders take the folder colours nearest to the desktop's accent, with shades
   for light and dark.

@@ -1,8 +1,14 @@
 # Changelog
 
-Changes that someone using Aera would notice, newest first.
+Changes that someone using Jellyfiche would notice, newest first.
 
 ## Unreleased
+
+### A new name
+
+- Aera is now called Jellyfiche, with a new icon. Your settings and previews come
+  with you the first time you open it.
+- The command is now `jellyfiche`. Installing it takes the old Aera away.
 
 ### Keyboard
 
@@ -29,11 +35,20 @@ Changes that someone using Aera would notice, newest first.
 
 ### Menus and dialogs
 
+- Menus are frosted glass, and their dividing lines take on the colour beneath.
+- Right-click menus are shorter. Open, Quick look, Copy path, Hide from Recent and
+  Pin to sidebar are gone from them.
+- To pin a folder, drag it onto the sidebar between or below the places.
+- Files dropped onto a folder in the sidebar go into it, as in the file view.
+- Recent is there at once when you swipe to it, pictures and all.
+- Settings, Privacy lists the folders kept out of Recent, and you can add more
+  there.
 - Menus fade in and out, and dialogs grow and fade, as in Skiff and Henday.
 - A closed menu or dialog leaves the keyboard on the button that opened it.
 - With several items chosen, Copy and Cut in their menu take them all.
 - In selection mode, right-clicking an item you haven't picked keeps your picks.
 - Messages show in Recent too.
+- In selection mode, the bar of actions comes in as smoothly as a message does.
 
 ### Screen readers
 
@@ -55,12 +70,12 @@ Changes that someone using Aera would notice, newest first.
 - Copy, Cut and Trash are on frosted glass, and the bottom row of files stays in
   view behind them.
 
-### About Aera
+### About Jellyfiche
 
 - About has a larger icon, and its pages slide back with a two-finger swipe.
 - Pages slide without flickering, and with a smoother shadow.
 - System details has Report a problem beside Copy.
-- About says which licences Aera is under: MIT or Apache 2.0, at your choice.
+- About says which licences Jellyfiche is under: MIT or Apache 2.0, at your choice.
 
 ### Tooltips
 
@@ -82,7 +97,7 @@ Changes that someone using Aera would notice, newest first.
 
 ### Icons
 
-- Aera's icons are the set shared with Skiff and Henday, drawn to stay sharp.
+- Jellyfiche's icons are the set shared with Skiff and Henday, drawn to stay sharp.
 - Installed systems on your drives show their own logo, such as Windows, Fedora
   or Ubuntu.
 - The app icon is a folder with a preview of what's inside.
@@ -94,15 +109,16 @@ Changes that someone using Aera would notice, newest first.
 - One finger does the same on a touchscreen.
 - Each folder comes back as you left it, at the same place.
 - In a split view, each side swipes on its own.
+- The page behind stays still as you swipe, and no longer flickers.
 
 ### Archives
 
-- Aera asks for the password of a protected ZIP, 7z or RAR archive, and asks
+- Jellyfiche asks for the password of a protected ZIP, 7z or RAR archive, and asks
   again if it's wrong.
 - Click an archive to extract it into a new folder beside it.
 - ZIP, 7z, RAR and TAR can be extracted, and so can archives in several parts.
 - Compress makes a ZIP, or a faster tar.zst.
-- Archives look like folders with a zip, which opens and closes as Aera works.
+- Archives look like folders with a zip, which opens and closes as Jellyfiche works.
 
 ### Phones, cameras and drives
 
@@ -168,12 +184,12 @@ Changes that someone using Aera would notice, newest first.
 - A copy shows under its real name only once it's complete.
 - Closing the window during a job asks whether to wait for it or stop it.
 - Your desktop asks before logging out while a job is running.
-- If Aera stops partway through a copy, it clears up the next time it starts.
+- If Jellyfiche stops partway through a copy, it clears up the next time it starts.
 
 ### Undo and Trash
 
 - Ctrl+Z undoes up to 32 actions, and Ctrl+Shift+Z does them again.
-- Undo covers only what you've done since Aera opened.
+- Undo covers only what you've done since Jellyfiche opened.
 - Items can be put back from the Trash where they came from.
 - Empty Trash removes folders of any size or depth.
 
@@ -221,10 +237,10 @@ Changes that someone using Aera would notice, newest first.
 
 ### Appearance
 
-- Aera follows the desktop's light or dark style and its accent colour.
+- Jellyfiche follows the desktop's light or dark style and its accent colour.
 - Folders take the colour nearest to the accent.
 - Standard folders, such as Documents and Music, have their own icon.
-- With the desktop's animations off, everything in Aera happens at once.
+- With the desktop's animations off, everything in Jellyfiche happens at once.
 
 ### Settings
 
@@ -244,5 +260,5 @@ Changes that someone using Aera would notice, newest first.
 
 ### Installing
 
-- The installer adds Aera for your user alone, and can keep it up to date.
-- Building Aera needs only Rust and a linker.
+- The installer adds Jellyfiche for your user alone, and can keep it up to date.
+- Building Jellyfiche needs only Rust and a linker.

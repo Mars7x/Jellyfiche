@@ -595,7 +595,7 @@ impl Browser {
                 }
                 tab.focus = Some(e.name);
                 tab.focus_position = at;
-                // Above selection mode's bar, and at once with Aera's
+                // Above selection mode's bar, and at once with Jellyfiche's
                 // motion off.
                 self.reveal_row(at / self.cols.max(1), false);
             }
@@ -631,7 +631,7 @@ impl Browser {
             Change::Range { to, .. } => {
                 let from = self.range_from.or(self.result_index).unwrap_or(*to);
                 self.range_from = Some(from);
-                let range = aera_core::selection::range(&self.search_hits, from, *to);
+                let range = jellyfiche_core::selection::range(&self.search_hits, from, *to);
                 self.search_selected = chosen(range);
             }
             Change::Only(_) if !self.select => self.search_selected.clear(),

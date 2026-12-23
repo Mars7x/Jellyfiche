@@ -34,7 +34,7 @@ pub(crate) use drag::SPRING_DELAY;
 pub(crate) use drag::SpringTarget;
 pub(crate) use recent::RecentMotion;
 pub(crate) use scroll::Scroll;
-pub(crate) use settings::SettingsPage;
+pub(crate) use settings::{HiddenList, SettingsPage};
 #[cfg(all(test, feature = "ui-tests"))]
 pub(crate) use skaera::widgets::dialog::SHEET_GAP;
 #[cfg(all(test, feature = "ui-tests"))]
@@ -55,7 +55,7 @@ use skaera::widgets::{
     SearchEntry, StatusPage, ToolbarView,
 };
 
-/// Skaera's toolbar view in Aera's look: its shadows Aera's header edge
+/// Skaera's toolbar view in Jellyfiche's look: its shadows Jellyfiche's header edge
 /// (`edge_shadow_colour`), stopping `EDGE_CLEAR` short of the sides so they
 /// never darken an outline.
 fn toolbar_view(id: &'static str) -> ToolbarView {
@@ -803,7 +803,7 @@ impl Render for Browser {
                 // In selection mode the search field folds away with the
                 // title, leaving the files the room.
                 let (shown, _) = self.select_shown();
-                let fold = crate::motion::ease(shown.clamp(0., 1.));
+                let fold = shown.clamp(0., 1.);
                 let field = self.page_search_field(w, cx);
                 main = main.child(
                     div()
@@ -866,7 +866,7 @@ impl Render for Browser {
                 .flex_col()
                 .child(self.browse_page(cx))
         } else if self.here().recent {
-            self.recent_page(corner, cx)
+            self.recent_page(false, corner, cx)
         } else {
             self.directory_pages(content, corner)
         };

@@ -47,7 +47,7 @@ fn long_location_keeps_header_actions_reachable(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     let folder = root
         .path()
-        .join("Aera-caption-slide-source-with-a-long-unbroken-directory-name");
+        .join("Jellyfiche-caption-slide-source-with-a-long-unbroken-directory-name");
     fs::create_dir(&folder).unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(folder.clone(), w, c));
     // A folder's page, not the Browse list a window starts on at phone width.
@@ -394,7 +394,7 @@ fn at_phone_width_pages_slide_in_and_the_tabs_edge_shows_over_content(cx: &mut T
     // At first the folder left is just where it was, drawn as it was: its
     // files (its title is the header's, which stays).
     assert_eq!(w.debug_bounds("departing-file-00").unwrap(), tile);
-    // The new page slides over it from the right, as it drifts left; all
+    // The new page slides over it from the right, as it stays; all
     // within the window.
     clock.advance(120);
     w.update(|_, c| browser.update(c, |_, c| c.notify()));
@@ -405,7 +405,7 @@ fn at_phone_width_pages_slide_in_and_the_tabs_edge_shows_over_content(cx: &mut T
         coming.left() > px(0.) && coming.left() < px(390.),
         "{coming:?}"
     );
-    assert!(leaving.left() < px(0.), "{leaving:?}");
+    assert_eq!(leaving.left(), px(0.));
     let stack = w.debug_bounds("page-stack").unwrap();
     assert_eq!((stack.left(), stack.right()), (px(0.), px(390.)));
     clock.advance(600);
@@ -423,7 +423,7 @@ fn at_phone_width_pages_slide_in_and_the_tabs_edge_shows_over_content(cx: &mut T
     let leaving = w.debug_bounds("page-leaving").unwrap();
     let coming = w.debug_bounds("page-coming").unwrap();
     assert!(leaving.left() > px(0.), "{leaving:?}");
-    assert!(coming.left() < px(0.), "{coming:?}");
+    assert_eq!(coming.left(), px(0.));
     // The folder is read again on the way back: its edge shows once its
     // files are there.
     clock.advance(600);

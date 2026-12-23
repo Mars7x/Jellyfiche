@@ -1,6 +1,6 @@
-// Run with rustc --edition=2024 -O bench/focus.rs -o /tmp/aera-focus
+// Run with rustc --edition=2024 -O bench/focus.rs -o /tmp/jellyfiche-focus
 #[allow(dead_code)]
-#[path = "../crates/aera-core/src/names.rs"]
+#[path = "../crates/jellyfiche-core/src/names.rs"]
 mod names;
 use std::{hint::black_box, time::Instant};
 fn main() {

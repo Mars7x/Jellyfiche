@@ -15,7 +15,7 @@ impl Browser {
         } else if drive.state == "No filesystem" {
             self.open(
                 Surface::Notice(format!(
-                    "{} has no filesystem Aera can open. Use Disks to format it.",
+                    "{} has no filesystem Jellyfiche can open. Use Disks to format it.",
                     drive.name
                 )),
                 w,
@@ -211,7 +211,7 @@ impl Browser {
         let end = self.visible_position(&e.name);
         if let Some(end) = end {
             let start = start.unwrap_or(end);
-            let names = aera_core::selection::range(&self.order, start, end)
+            let names = jellyfiche_core::selection::range(&self.order, start, end)
                 .iter()
                 .map(|&i| (self.entries[i].name.clone(), self.entries[i].inode))
                 .collect();

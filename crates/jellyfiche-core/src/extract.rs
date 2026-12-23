@@ -42,7 +42,7 @@ pub fn password_needed(error: &io::Error) -> Option<bool> {
         .map(|needed| needed.wrong)
 }
 
-/// A RAR reader's error as Aera reports it: a wrong password asked again.
+/// A RAR reader's error as Jellyfiche reports it: a wrong password asked again.
 fn rar_error(e: unrar_rs::RarError) -> io::Error {
     match e {
         unrar_rs::RarError::InvalidPassword | unrar_rs::RarError::WrongPassword { .. } => {
@@ -568,7 +568,7 @@ fn untar(reader: impl Read, sink: &mut Sink<'_>) -> io::Result<()> {
     }
     Ok(())
 }
-/// ruzstd's reader handles one frame. Aera's writer emits concatenated frames.
+/// ruzstd's reader handles one frame. Jellyfiche's writer emits concatenated frames.
 struct Zstd<R: Read> {
     decoder: Option<
         ruzstd::decoding::StreamingDecoder<std::io::BufReader<R>, ruzstd::decoding::FrameDecoder>,
@@ -873,13 +873,13 @@ pub fn extract_with(
     if plan.split_zip {
         input.normalize_zip()?;
     }
-    // Named for this run and noted, so if Aera stops partway the next start
+    // Named for this run and noted, so if Jellyfiche stops partway the next start
     // clears it away.
     if let Ok(path) = std::fs::read_link(crate::linux::fd_path(&parent_dir)) {
         crate::leftovers::note(&path);
     }
     let stage = tempfile::Builder::new()
-        .prefix(&format!(".aera-extract-{}-", std::process::id()))
+        .prefix(&format!(".jellyfiche-extract-{}-", std::process::id()))
         .tempdir_in(crate::linux::fd_path(&parent_dir))?;
     let root = File::open(stage.path())?;
     let mut sink = Sink {
@@ -1034,7 +1034,7 @@ mod tests {
         );
     }
     #[test]
-    fn aera_archives_roundtrip_frames_links_and_collision_names() {
+    fn jellyfiche_archives_roundtrip_frames_links_and_collision_names() {
         let dir = tempfile::tempdir().unwrap();
         let bytes: Vec<u8> = (0..2_500_000).map(|i| (i % 251) as u8).collect();
         std::fs::write(dir.path().join("payload"), &bytes).unwrap();
@@ -1117,7 +1117,7 @@ mod tests {
             !e.unwrap()
                 .file_name()
                 .to_string_lossy()
-                .starts_with(".aera-extract-")
+                .starts_with(".jellyfiche-extract-")
         }));
     }
     #[test]

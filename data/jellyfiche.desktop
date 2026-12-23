@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=Aera
+Name=Jellyfiche
 GenericName=File Browser
 Comment=Browse files and folders
 Keywords=files;folders;browser;explorer;
-Exec=aera
-Icon=aera
+Exec=jellyfiche
+Icon=jellyfiche
 Terminal=false
 Categories=Utility;FileTools;
 StartupNotify=true
-StartupWMClass=aera
+StartupWMClass=jellyfiche

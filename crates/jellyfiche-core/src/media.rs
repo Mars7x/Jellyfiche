@@ -45,7 +45,7 @@ const GVFS_VIDEO_MAX: u64 = 40 << 20;
 const GVFS_FETCHES: usize = 2;
 
 /// Files a phone or camera (GVfs) failed to send, by path, size and
-/// modified time: not asked for again while Aera runs. An iPhone sometimes
+/// modified time: not asked for again while Jellyfiche runs. An iPhone sometimes
 /// refuses a file (a Live Photo's clip, say), and GVfs gives up only after
 /// 30 seconds, every other fetch waiting behind it, on every visit.
 static GVFS_FAILED: std::sync::Mutex<Vec<(PathBuf, u64, i64)>> = std::sync::Mutex::new(Vec::new());
@@ -417,7 +417,7 @@ fn worker(video: bool, cache: Option<Vec<String>>, edge: u32) -> i32 {
         output.write_all(&pixels)?;
         output.flush()
     };
-    // Why it failed goes to the error output, whose tail Aera keeps.
+    // Why it failed goes to the error output, whose tail Jellyfiche keeps.
     match run() {
         Ok(()) => 0,
         Err(e) if e.kind() == io::ErrorKind::Unsupported => {
@@ -613,7 +613,7 @@ pub fn thumbnail_glow(source: &RgbaImage, width: u32, height: u32, light: bool) 
 }
 
 /// Uses a sandboxed worker to decode new images. A frontend can ship
-/// `aera-preview-worker` or dispatch the same worker modes in its own binary.
+/// `jellyfiche-preview-worker` or dispatch the same worker modes in its own binary.
 #[derive(Clone, Debug)]
 pub struct Decoder {
     executable: PathBuf,
@@ -1007,7 +1007,7 @@ mod containment_tests {
     // Install the irreversible worker policy only in a subprocess of the test harness.
     #[test]
     fn policy_denies_additional_authority() {
-        const MARKER: &str = "AERA_TEST_POLICY_CHILD";
+        const MARKER: &str = "JELLYFICHE_TEST_POLICY_CHILD";
         if std::env::var_os(MARKER).is_some() {
             super::sandbox(false, super::EDGE).unwrap();
             let denied = std::fs::File::open("/etc/passwd").is_err()
@@ -1051,7 +1051,7 @@ mod decoder_tests {
     fn a_worker_named_without_its_whole_path_is_refused() {
         // Looked up in PATH or the current folder, a planted program would
         // run in the worker's place, unsandboxed.
-        let _ = super::Decoder::new("aera-preview-worker".into());
+        let _ = super::Decoder::new("jellyfiche-preview-worker".into());
     }
 
     #[test]

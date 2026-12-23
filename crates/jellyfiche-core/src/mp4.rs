@@ -1,4 +1,4 @@
-//! Aera's own MP4 and QuickTime reader: only what a video's poster needs,
+//! Jellyfiche's own MP4 and QuickTime reader: only what a video's poster needs,
 //! and nothing that writes. From the movie's index (`moov`) it takes each
 //! track's kind, rotation, timing and keyframe tables, an H.264 track's
 //! parameter sets, and the cover art; then it reads one sample at a time.
@@ -14,7 +14,7 @@ use std::{
     io::{self, Read, Seek, SeekFrom},
 };
 
-/// The most a movie's index may be: Aera's poster code turns larger ones
+/// The most a movie's index may be: Jellyfiche's poster code turns larger ones
 /// away first (`poster_mov::MOOV_MAX`).
 const MOOV_LIMIT: u64 = 64 << 20;
 /// The largest sample read: a 4K keyframe is a few megabytes.

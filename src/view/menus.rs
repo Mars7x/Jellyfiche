@@ -97,18 +97,14 @@ impl Browser {
             link: hit.link,
             version: None,
         };
-        let mut rows = vec![
-            ("Open", Cmd::OpenMatch(hit.clone())),
-            (
-                "Open item location",
-                Cmd::OpenLocation(path.clone(), hit.inode),
-            ),
-        ];
+        let mut rows = vec![(
+            "Open item location",
+            Cmd::OpenLocation(path.clone(), hit.inode),
+        )];
         if !hit.directory {
             rows.push(("Open with…", Cmd::Launch(e.clone(), true)));
         }
         rows.push(("Properties", Cmd::Inspect(e.clone())));
-        rows.push(("Copy path", Cmd::CopyPath(path.clone())));
         if hit.directory {
             rows.push(("Open terminal here", Cmd::OpenTerminal(path.clone())));
         }
@@ -264,9 +260,6 @@ impl Browser {
     ) -> Vec<(String, Cmd)> {
         let mut rows = Vec::new();
         if let Some(e) = item {
-            if e.directory || !extract::supported(&e.name) {
-                rows.push(("Open", Cmd::Activate(e.clone())));
-            }
             if !e.directory && extract::supported(&e.name) && !self.viewing_trash() {
                 rows.push((
                     "Extract here",
@@ -276,17 +269,12 @@ impl Browser {
             if !e.directory {
                 rows.push(("Open with…", Cmd::Launch(e.clone(), true)));
             }
-            rows.push(("Quick look", Cmd::QuickLook(e.clone())));
             rows.push(("Properties", Cmd::Inspect(e.clone())));
             let path = self.here().path.join(&e.name);
-            rows.push(("Copy path", Cmd::CopyPath(path.clone())));
             if e.directory && !self.viewing_trash() {
                 if self.is_pinned(&path) {
                     rows.push(("Unpin from sidebar", Cmd::Unpin(path.clone())));
-                } else if !e.link && !self.is_place(&path) {
-                    rows.push(("Pin to sidebar", Cmd::Pin(vec![path.clone()])));
                 }
-                rows.push(recent_choice(&self.preferences, &path));
                 rows.push(("Open terminal here", Cmd::OpenTerminal(path)));
             }
             if !self.select {
@@ -337,15 +325,10 @@ impl Browser {
                 Cmd::View,
             ));
             let here = self.here().path.clone();
-            rows.push(("Copy location", Cmd::CopyPath(here.clone())));
             if !self.viewing_trash() {
                 if self.is_pinned(&here) {
                     rows.push(("Unpin from sidebar", Cmd::Unpin(here.clone())));
-                } else if !self.is_place(&here) {
-                    rows.push(("Pin to sidebar", Cmd::Pin(vec![here.clone()])));
                 }
-            }
-            if !self.viewing_trash() {
                 rows.push(("Open terminal here", Cmd::OpenTerminal(here)));
             }
             if self.trash_view.as_ref() == Some(&self.here().path) {
@@ -400,12 +383,8 @@ impl Browser {
                             Some(_) => 4,
                         },
                     ),
-                    Cmd::CopyPath(_) => ("link", "", 3),
                     Cmd::Pin(_) | Cmd::Unpin(_) => ("bookmark", "", 3),
                     Cmd::OpenTerminal(_) => ("terminal", "", 3),
-                    // Hidden from Recent, like a closed eye; shown again, open.
-                    Cmd::HideFromRecent(_, true) => ("eye-off", "", 3),
-                    Cmd::HideFromRecent(_, false) => ("eye", "", 3),
                     Cmd::View => (if self.here().list { "grid-2x2" } else { "list" }, "", 3),
                     Cmd::Search => ("search", "Ctrl+F", 3),
                     Cmd::Settings => ("settings", "Ctrl+,", 3),
@@ -505,7 +484,7 @@ impl Browser {
                 }
                 a.extend([
                     ("Keyboard shortcuts", Cmd::Shortcuts),
-                    ("About Aera", Cmd::About),
+                    ("About Jellyfiche", Cmd::About),
                     ("Settings", Cmd::Settings),
                 ]);
                 a.into_iter().map(|(n, c)| (n.into(), c)).collect()
@@ -536,29 +515,11 @@ impl Browser {
                 }
                 a.extend([
                     ("Keyboard shortcuts", Cmd::Shortcuts),
-                    ("About Aera", Cmd::About),
+                    ("About Jellyfiche", Cmd::About),
                     ("Settings", Cmd::Settings),
                 ]);
                 a.into_iter().map(|(n, c)| (n.into(), c)).collect()
             }
         }
-    }
-}
-
-/// A drive's or folder's menu row to hide it from Recent, or show it again.
-pub(super) fn recent_choice(
-    prefs: &crate::preferences::Preferences,
-    path: &std::path::Path,
-) -> (&'static str, Cmd) {
-    if prefs.hidden_from_recent(path) {
-        (
-            "Show in Recent",
-            Cmd::HideFromRecent(path.to_path_buf(), false),
-        )
-    } else {
-        (
-            "Hide from Recent",
-            Cmd::HideFromRecent(path.to_path_buf(), true),
-        )
     }
 }

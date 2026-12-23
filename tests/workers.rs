@@ -31,7 +31,7 @@ fn fixtures_decode_in_real_containment() {
         ("red-av1-444.mkv", "--poster-worker-v1"),
     ] {
         let f = File::open(Path::new("tests/fixtures").join(name)).unwrap();
-        let r = Command::new(env!("CARGO_BIN_EXE_aera"))
+        let r = Command::new(env!("CARGO_BIN_EXE_jellyfiche"))
             .arg(mode)
             .stdin(f)
             .output()
@@ -69,7 +69,7 @@ fn a_heic_decodes_at_every_size_asked_for() {
     // decoded whole for each, within each one's budget.
     for size in [None, Some("--sharp"), Some("--large")] {
         let f = File::open("tests/fixtures/white.heic").unwrap();
-        let r = Command::new(env!("CARGO_BIN_EXE_aera"))
+        let r = Command::new(env!("CARGO_BIN_EXE_jellyfiche"))
             .arg("--image-worker-v1")
             .args(size)
             .stdin(f)
@@ -83,7 +83,7 @@ fn a_heic_decodes_at_every_size_asked_for() {
 #[test]
 fn malformed_input_returns_no_pixels() {
     for mode in ["--image-worker-v1", "--poster-worker-v1"] {
-        let r = Command::new(env!("CARGO_BIN_EXE_aera"))
+        let r = Command::new(env!("CARGO_BIN_EXE_jellyfiche"))
             .arg(mode)
             .stdin(Stdio::null())
             .output()
@@ -104,7 +104,7 @@ fn private_thumbnail_checks_identity_before_display() {
         ("Thumb::URI", "file:///sample.heic"),
         ("Thumb::MTime", "2468"),
         ("Thumb::Size", "300"),
-        ("Aera::Version", "version"),
+        ("Jellyfiche::Version", "version"),
     ] {
         enc.add_text_chunk(k.into(), v.into()).unwrap();
     }
@@ -113,7 +113,7 @@ fn private_thumbnail_checks_identity_before_display() {
         .write_image_data(&[255, 0, 0, 255])
         .unwrap();
     for (mtime, valid) in [("2468", true), ("2469", false)] {
-        let r = Command::new(env!("CARGO_BIN_EXE_aera"))
+        let r = Command::new(env!("CARGO_BIN_EXE_jellyfiche"))
             .args([
                 "--cache-worker-v1",
                 "file:///sample.heic",
@@ -136,7 +136,7 @@ fn private_thumbnail_checks_identity_before_display() {
 #[test]
 fn hdr_hevc_posters_are_neutral_and_respect_rotation() {
     let decode = |name: &str| {
-        let r = Command::new(env!("CARGO_BIN_EXE_aera"))
+        let r = Command::new(env!("CARGO_BIN_EXE_jellyfiche"))
             .arg("--poster-worker-v1")
             .stdin(File::open(Path::new("tests/fixtures").join(name)).unwrap())
             .output()
@@ -181,7 +181,7 @@ fn svg_vectors_decode_but_external_resources_fail_closed() {
         f.write_all(svg.as_bytes()).unwrap();
         use std::io::Seek;
         f.rewind().unwrap();
-        Command::new(env!("CARGO_BIN_EXE_aera"))
+        Command::new(env!("CARGO_BIN_EXE_jellyfiche"))
             .arg("--image-worker-v1")
             .stdin(f)
             .output()
@@ -235,7 +235,7 @@ fn high_density_image_retains_single_pixel_detail_in_containment() {
         image::Rgba([v, v, v, 255])
     });
     source.save(&path).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_aera"))
+    let output = Command::new(env!("CARGO_BIN_EXE_jellyfiche"))
         .arg("--image-worker-v1")
         .stdin(File::open(path).unwrap())
         .output()
@@ -259,7 +259,7 @@ fn exe_resources_decode_png_and_dib_without_execution() {
         ("icon-png-pe64.exe", 64u32, [0, 255, 0, 255]),
         ("icon-dib-pe32.exe", 32u32, [0, 0, 255, 255]),
     ] {
-        let r = Command::new(env!("CARGO_BIN_EXE_aera"))
+        let r = Command::new(env!("CARGO_BIN_EXE_jellyfiche"))
             .arg("--image-worker-v1")
             .stdin(File::open(Path::new("tests/fixtures").join(name)).unwrap())
             .output()
@@ -286,7 +286,7 @@ fn malformed_exe_resource_offsets_fail_closed() {
         let mut f = tempfile::tempfile().unwrap();
         f.write_all(&bytes).unwrap();
         f.rewind().unwrap();
-        let r = Command::new(env!("CARGO_BIN_EXE_aera"))
+        let r = Command::new(env!("CARGO_BIN_EXE_jellyfiche"))
             .arg("--image-worker-v1")
             .stdin(f)
             .output()
@@ -298,7 +298,7 @@ fn malformed_exe_resource_offsets_fail_closed() {
 
 /// Average blue, green and red of a worker poster (BGRA output).
 fn poster_average(name: &str) -> [f32; 3] {
-    let r = Command::new(env!("CARGO_BIN_EXE_aera"))
+    let r = Command::new(env!("CARGO_BIN_EXE_jellyfiche"))
         .arg("--poster-worker-v1")
         .stdin(File::open(Path::new("tests/fixtures").join(name)).unwrap())
         .output()
@@ -369,7 +369,7 @@ fn large_mode_keeps_more_pixels_for_quick_look() {
         .save(&path)
         .unwrap();
     let size = |extra: &[&str]| {
-        let r = Command::new(env!("CARGO_BIN_EXE_aera"))
+        let r = Command::new(env!("CARGO_BIN_EXE_jellyfiche"))
             .arg("--image-worker-v1")
             .args(extra)
             .stdin(File::open(&path).unwrap())
@@ -419,7 +419,7 @@ fn music_cover_art_decodes_in_real_containment() {
     for (name, bytes) in [("cover.flac", flac), ("cover.mp3", mp3)] {
         let path = dir.path().join(name);
         std::fs::write(&path, bytes).unwrap();
-        let r = Command::new(env!("CARGO_BIN_EXE_aera"))
+        let r = Command::new(env!("CARGO_BIN_EXE_jellyfiche"))
             .arg("--image-worker-v1")
             .stdin(File::open(&path).unwrap())
             .output()
@@ -438,7 +438,7 @@ fn music_cover_art_decodes_in_real_containment() {
 #[test]
 fn the_frontend_dispatches_its_own_sandboxed_thumbnail_worker() {
     let cache = tempfile::tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_aera"))
+    let output = Command::new(env!("CARGO_BIN_EXE_jellyfiche"))
         .env("XDG_CACHE_HOME", cache.path())
         .args(["--measure-tile", "tests/fixtures/red.png"])
         .output()
@@ -460,7 +460,7 @@ fn the_frontend_dispatches_its_own_sandboxed_thumbnail_worker() {
 fn jpeg_xl_decodes_in_real_containment() {
     // 64 × 48, lossless (Skaera's decoder fixture): red rising to the
     // right, green rising downwards, blue 64, the right half at half alpha.
-    let r = Command::new(env!("CARGO_BIN_EXE_aera"))
+    let r = Command::new(env!("CARGO_BIN_EXE_jellyfiche"))
         .arg("--image-worker-v1")
         .stdin(File::open("tests/fixtures/still.jxl").unwrap())
         .output()

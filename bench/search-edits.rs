@@ -1,5 +1,5 @@
-// Compile with rustc --edition 2024 -O bench/search-edits.rs -o /tmp/aera-search-edits
-#[path = "../crates/aera-core/src/names.rs"]
+// Compile with rustc --edition 2024 -O bench/search-edits.rs -o /tmp/jellyfiche-search-edits
+#[path = "../crates/jellyfiche-core/src/names.rs"]
 mod names;
 use std::{ffi::OsString, hint::black_box, time::Instant};
 fn baseline_match(name: &std::ffi::OsStr, lower_query: &str) -> bool {

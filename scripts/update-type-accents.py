@@ -32,4 +32,4 @@ mod tests {
     }
 }
 '''
-Path('crates/aera-core/src/type_accents.rs').write_text(text)
+Path('crates/jellyfiche-core/src/type_accents.rs').write_text(text)

@@ -1,6 +1,6 @@
 //! Dialogs over the window, and their departure: every one Skaera's
 //! (`Dialog`, `AlertDialog`, `ShortcutsDialog`), its words and answers
-//! Aera's.
+//! Jellyfiche's.
 use super::*;
 use crate::ShownDialog;
 use skaera::widgets::motion::Phase;
@@ -92,8 +92,11 @@ impl Browser {
                 ),
             ),
             Surface::Notice(m) => ("File operation", m.clone()),
-            Surface::CloseBusy => ("Close Aera?", "A file operation is still running.".into()),
-            Surface::About => ("About Aera", String::new()),
+            Surface::CloseBusy => (
+                "Close Jellyfiche?",
+                "A file operation is still running.".into(),
+            ),
+            Surface::About => ("About Jellyfiche", String::new()),
             Surface::Shortcuts => ("Keyboard shortcuts", String::new()),
             Surface::QuickLook(e) => ("Quick look", {
                 let position = match &self.quick_search {
@@ -254,7 +257,7 @@ impl Browser {
             .into_any_element()
     }
 
-    /// A question to answer: Skaera's `AlertDialog`, its answers Aera's
+    /// A question to answer: Skaera's `AlertDialog`, its answers Jellyfiche's
     /// commands.
     #[allow(clippy::too_many_arguments)]
     fn alert(

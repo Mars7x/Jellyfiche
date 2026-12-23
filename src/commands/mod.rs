@@ -103,6 +103,7 @@ impl Browser {
         match cmd {
             Cmd::Settings => {
                 self.sort_menu = false;
+                self.hidden_list.take();
                 self.check_file_history(cx);
                 self.open(Surface::Settings, w, cx)
             }
@@ -389,7 +390,10 @@ impl Browser {
                 match paths.iter().try_for_each(|p| places::pin(&file, p)) {
                     Ok(()) => {
                         let what = match &paths[..] {
-                            [one] => format!("Pinned {}", label(one.as_os_str())),
+                            [one] => format!(
+                                "Pinned {}",
+                                label(one.file_name().unwrap_or(one.as_os_str()))
+                            ),
                             many => format!("Pinned {} folders", many.len()),
                         };
                         self.flash(what, cx);
@@ -410,12 +414,6 @@ impl Browser {
             Cmd::CopyText(text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                 self.flash("Address copied".into(), cx);
-            }
-            Cmd::CopyPath(path) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(
-                    path.to_string_lossy().into_owned(),
-                ));
-                self.flash("Path copied".into(), cx);
             }
             Cmd::OpenTerminal(path) => {
                 if let Err(e) = platform::open_terminal(&path) {
@@ -610,16 +608,8 @@ impl Browser {
                 if self.here().recent {
                     self.load_recent(cx);
                 }
-                self.flash(
-                    if hidden {
-                        "Hidden from Recent"
-                    } else {
-                        "Shown in Recent"
-                    }
-                    .into(),
-                    cx,
-                );
             }
+            Cmd::ChooseHiddenFromRecent => self.choose_hidden_from_recent(w, cx),
             Cmd::SplitView => {
                 self.close(w);
                 self.toggle_split(w, cx)
@@ -719,8 +709,11 @@ impl Browser {
     /// Whether the history leads anywhere, `back` or `forward`.
     pub(crate) fn can_step(&self, id: &str) -> bool {
         let history = &self.here().history;
-        match id {
-            "back" => history.previous().is_some(),
+        match (id, self.stepped) {
+            ("back", Some(true)) | ("forward", Some(false)) => true,
+            ("back", Some(false)) => history.back_len() > 1,
+            (_, Some(true)) => history.forward_len() > 1,
+            ("back", None) => history.previous().is_some(),
             _ => history.next().is_some(),
         }
     }

@@ -336,3 +336,35 @@ fn at_phone_width_the_mode_takes_the_header_and_the_tab_bar(cx: &mut TestAppCont
     w.run_until_parked();
     assert!(w.debug_bounds("tab-browse").is_some());
 }
+
+#[skaera::test]
+fn the_bar_rises_and_fades_without_its_place_moving(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("a.png"), b"x").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(skaera::size(skaera::px(900.), skaera::px(600.)));
+    until(w, |w| w.debug_bounds("entry-a.png").is_some());
+    let mut clock = TestClock::freeze();
+    w.update(|_, c| browser.update(c, |s, _| s.animations = true));
+    select_from_menu(&browser, w, "entry-a.png");
+    let mut step = |w: &mut VisualTestContext, ms: u64| {
+        clock.advance(ms);
+        w.update(|_, c| browser.update(c, |_, c| c.notify()));
+        w.run_until_parked();
+        let moving = w.update(|_, c| browser.read(c).select_bar.sample().1);
+        (w.debug_bounds("selection-bar"), moving)
+    };
+    // Laid out where it ends up from its first frame: only its paint moves,
+    // on fractions of a pixel.
+    let (first, moving) = step(w, 16);
+    assert!(moving, "still coming in");
+    for _ in 0..30 {
+        assert_eq!(step(w, 16).0, first);
+    }
+    assert!(!step(w, 16).1, "at rest");
+    // It's there as it goes, and then gone.
+    w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::FinishSelection, win, c)));
+    let (going, moving) = step(w, 16);
+    assert!(moving && going == first, "{going:?}");
+    assert!(step(w, 300).0.is_none());
+}

@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as tmp:
             for build in order:
                 start = time.monotonic_ns()
                 p = subprocess.run([builds[build], "startup_viewport_probe", "--nocapture", "--test-threads=1"],
-                                   env=dict(os.environ, AERA_STARTUP_FIXTURE=str(root)), capture_output=True, text=True, check=True)
+                                   env=dict(os.environ, JELLYFICHE_STARTUP_FIXTURE=str(root)), capture_output=True, text=True, check=True)
                 outer = (time.monotonic_ns()-start)//1000
                 line = next(l for l in p.stdout.splitlines() if "startup-probe," in l)
                 enqueue, viewport = map(int,line.split("startup-probe,")[1].split(","))

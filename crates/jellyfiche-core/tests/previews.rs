@@ -1,9 +1,11 @@
-use aera_core::media::{Decoder, Rendition};
+use jellyfiche_core::media::{Decoder, Rendition};
 use std::{io, path::PathBuf};
 
 #[test]
 fn a_frontend_can_decode_through_the_standalone_worker() {
-    let decoder = Decoder::new(PathBuf::from(env!("CARGO_BIN_EXE_aera-preview-worker")));
+    let decoder = Decoder::new(PathBuf::from(env!(
+        "CARGO_BIN_EXE_jellyfiche-preview-worker"
+    )));
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/red.png");
     // Large previews bypass the user's thumbnail cache.
     let frame = decoder
@@ -30,7 +32,9 @@ fn a_frontend_can_decode_through_the_standalone_worker() {
 
 #[test]
 fn a_replaced_file_is_decoded_afresh() {
-    let decoder = Decoder::new(PathBuf::from(env!("CARGO_BIN_EXE_aera-preview-worker")));
+    let decoder = Decoder::new(PathBuf::from(env!(
+        "CARGO_BIN_EXE_jellyfiche-preview-worker"
+    )));
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("picture.png");
     let replacement = directory.path().join("new.png");

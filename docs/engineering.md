@@ -1,7 +1,7 @@
 # Engineering
 
-How to build and test Aera, how its code is organised, and the promises it makes
-about people's files. What Aera does is in [Using Aera](usage.md), and how it
+How to build and test Jellyfiche, how its code is organised, and the promises it makes
+about people's files. What Jellyfiche does is in [Using Jellyfiche](usage.md), and how it
 looks is in [Design](design.md).
 
 - [Building and testing](#building-and-testing)
@@ -18,15 +18,15 @@ looks is in [Design](design.md).
 
 ## Building and testing
 
-Aera builds against [Skaera](https://github.com/Mars7x/Skaera), its UI toolkit,
+Jellyfiche builds against [Skaera](https://github.com/Mars7x/Skaera), its UI toolkit,
 checked out beside it as `../skaera`. `scripts/install-desktop.sh` fetches
-Skaera if it's missing, then builds and installs Aera. By hand:
+Skaera if it's missing, then builds and installs Jellyfiche. By hand:
 
 ```sh
-cargo build --release --locked           # the app: target/release/aera
+cargo build --release --locked           # the app: target/release/jellyfiche
 cargo test --locked                      # files, archives, previews in the sandbox
 cargo test --locked --features ui-tests  # the window, with no display needed
-cargo test --locked -p aera-core         # the library alone
+cargo test --locked -p jellyfiche-core         # the library alone
 cargo clippy --locked --all-targets --no-deps -- -D warnings
 scripts/check-nothing-custom.sh          # no control drawn by hand
 cargo fmt
@@ -51,14 +51,14 @@ touchscreen. To check those without disturbing your own session:
 | --- | --- |
 | `src/` | The window, built on Skaera |
 | `src/ui_tests/` | Tests that drive the window |
-| `crates/aera-core/` | Everything that needs no window: listing, search, file jobs, archives, previews |
+| `crates/jellyfiche-core/` | Everything that needs no window: listing, search, file jobs, archives, previews |
 | `tests/` | Tests of the preview processes, and their sample files |
 | `data/` | The desktop entry, the app icon and the file type colours |
 | `assets/` | Logos of operating systems |
 | `scripts/` | The installer, the hand-drawn control check, and makers of sample files |
 | `bench/` | Speed measurements |
 | `vendor/upstream/` | Bug reports drafted for other projects |
-| `notices/`, `docs/licenses/` | Licences of the code Aera uses |
+| `notices/`, `docs/licenses/` | Licences of the code Jellyfiche uses |
 
 ### The window
 
@@ -81,7 +81,7 @@ A change to how an item is pressed, picked, opened or dragged belongs in
 
 ### The library
 
-`aera-core` has no toolkit in it, so another interface could use it. It runs on
+`jellyfiche-core` has no toolkit in it, so another interface could use it. It runs on
 Linux only.
 
 - Names are kept as the bytes the filesystem gave (`OsString`). Use
@@ -91,7 +91,7 @@ Linux only.
 - Call `leftovers::set_record_path` once and `leftovers::clear` at startup, so
   that unfinished copies are cleaned up.
 - Call `media::dispatch_worker` first thing in `main`, or give `media::Decoder`
-  the path of the `aera-preview-worker` program.
+  the path of the `jellyfiche-preview-worker` program.
 
 ## Threads and listing
 
@@ -110,9 +110,9 @@ The UI thread never touches the filesystem while drawing.
 
 ## File safety
 
-These are promises. Don't weaken one without saying so to the person using Aera.
+These are promises. Don't weaken one without saying so to the person using Jellyfiche.
 
-| Action | What Aera guarantees |
+| Action | What Jellyfiche guarantees |
 | --- | --- |
 | Copy | Built under a hidden name, checked, written to disk, and only then given its real name. It never replaces an existing file |
 | Move on one drive | A rename that never replaces, after checking the item is still the same one |
@@ -129,20 +129,20 @@ More detail:
 
 - Links are copied as links. Extended attributes, access lists, hard links and
   gaps in sparse files aren't kept.
-- Hidden names are `.aera-<pid>-<n>.part` and `.aera-extract-<pid>-…`. The
-  folders they're in are noted in `~/.local/state/aera/staging`. The next start
+- Hidden names are `.jellyfiche-<pid>-<n>.part` and `.jellyfiche-extract-<pid>-…`. The
+  folders they're in are noted in `~/.local/state/jellyfiche/staging`. The next start
   removes only what a run that has ended left there.
 - Undo is kept in memory for 32 actions and never saved, so Ctrl+Z can't undo
   something from an earlier session.
 - Linux has no way to rename a file only if it's still the same one. Another
-  program run by the same person could swap a file in between, and Aera can't
+  program run by the same person could swap a file in between, and Jellyfiche can't
   prevent that.
-- When a drop comes in, the desktop confirms it before Aera has copied anything.
+- When a drop comes in, the desktop confirms it before Jellyfiche has copied anything.
   Never remove the source on that confirmation.
 
 ## Previews and their sandbox
 
-A preview is made by a separate process: Aera itself, started with a worker
+A preview is made by a separate process: Jellyfiche itself, started with a worker
 argument. The file could be harmful, so the process is locked down before it
 reads anything:
 
@@ -164,7 +164,7 @@ A preview is at most 512 pixels, 1,024 for large tiles on a sharp display, and
 | H.264 | `rust_h264` |
 | AV1 | `rav1d` |
 | VP8, VP9 | `image-webp`, `rusty_vp9` |
-| MP4 and MOV containers | Aera's own reader, `mp4.rs` |
+| MP4 and MOV containers | Jellyfiche's own reader, `mp4.rs` |
 | MKV and WebM containers | `matroska-demuxer` |
 | SVG, without linked or embedded pictures | `resvg` |
 | Windows program icons | `object` and `image` |
@@ -174,7 +174,7 @@ A preview is at most 512 pixels, 1,024 for large tiles on a sharp display, and
   whole photo is read for larger sizes, up to 32 megapixels.
 - From phones, cameras and servers, files are fetched two at a time, and one that
   failed isn't tried again. A video over 40 MB from a camera gets no preview.
-- Previews are kept in `~/.cache/aera/thumbnails/v2/large`. Past 512 MB, the
+- Previews are kept in `~/.cache/jellyfiche/thumbnails/v2/large`. Past 512 MB, the
   cache is trimmed to 384 MB. The desktop's shared cache is never touched.
 
 ## Archives
@@ -233,28 +233,28 @@ Still to do:
 
 ## Command line and environment
 
-`aera` opens Home and `aera <folder>` opens a folder. Arguments ending in
+`jellyfiche` opens Home and `jellyfiche <folder>` opens a folder. Arguments ending in
 `-worker-v1` start a preview process, and those starting with `--measure` print
 timings for `bench/`. Neither is for people.
 
 | Variable | Effect |
 | --- | --- |
-| `AERA_PRIVATE=1` | Doesn't read or write the preview cache |
-| `AERA_TOUCH=1` | Larger controls, sized for fingers |
+| `JELLYFICHE_PRIVATE=1` | Doesn't read or write the preview cache |
+| `JELLYFICHE_TOUCH=1` | Larger controls, sized for fingers |
 | `SKAERA_NO_A11Y=1` | Turns off the description for screen readers |
 | `SKAERA_SHM_FRAMES=1` | Sends frames through shared memory, for testing. Slower |
 | `SKAERA_LINEAR_FRAMES=1` | Shares frames in a plain layout, for comparison |
 
-Settings are in `~/.config/aera/settings`.
+Settings are in `~/.config/jellyfiche/settings`.
 
 ## Dependencies
 
-- Skaera is the checkout beside Aera. Changes to the toolkit, or to the crates
+- Skaera is the checkout beside Jellyfiche. Changes to the toolkit, or to the crates
   it keeps in its own `vendor/`, are made there.
 - `Cargo.lock` pins everything else. Nothing is patched or vendored here.
 - The build compiles no C or C++. Keep it so: choose Rust crates, and check that
-  `readelf -d target/release/aera` lists only `libc`, `libm`, `libgcc_s` and the
-  loader. The graphics driver is loaded when Aera starts.
+  `readelf -d target/release/jellyfiche` lists only `libc`, `libm`, `libgcc_s` and the
+  loader. The graphics driver is loaded when Jellyfiche starts.
 - FFmpeg is used only to make sample files for the tests.
 
 Before a release, run `cargo audit`, check the linked libraries as above, and
@@ -273,7 +273,7 @@ Not supported yet:
 
 - Dragging items by touch, and pinching to zoom.
 - Cut files from KDE's apps, which mark them in their own way.
-- Files offered only through the file transfer portal, when dropped on Aera.
+- Files offered only through the file transfer portal, when dropped on Jellyfiche.
 - Opening as the desktop's file manager when another app asks to show a file
   (the FileManager1 service).
 - Holding back sleep during a file job. Only logging out is held back.

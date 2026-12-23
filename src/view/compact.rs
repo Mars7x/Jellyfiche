@@ -18,8 +18,8 @@ pub(crate) enum OldPage {
 }
 
 /// At phone width, a page coming in as a phone's do: going in, it slides
-/// across the window from the right over the page before, which drifts a
-/// little way left and fades under it; going back, the page on top slides
+/// across the window from the right over the page before, which stays
+/// where it is and dims under it; going back, the page on top slides
 /// away to the right, uncovering the one before. Changing tabs, the page
 /// fades in where it is.
 pub(crate) struct PageSlide {
@@ -141,9 +141,9 @@ impl Browser {
 
     /// The pages under the header, on the shared navigation view: the one
     /// shown, `page`, and while one is coming in, the one it replaces,
-    /// each moving as libadwaita's pages do (a page going in slides over
-    /// the one before, which drifts back and dims; going back, it slides
-    /// off; changing tabs, the page fades in where it is). Aera times the
+    /// moving as every app's pages do (a page going in slides over the
+    /// one before, which stays where it is and dims; going back, it slides
+    /// off; changing tabs, the page fades in where it is). Jellyfiche times the
     /// move itself (`page_slide`), and draws the page left from what it
     /// showed. Clipped to the window, so nothing slides past its edges.
     pub(super) fn page_stack(

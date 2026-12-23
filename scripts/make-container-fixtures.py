@@ -1,5 +1,5 @@
 """Development-only FFmpeg fixtures for MP4/MOV container layouts. FFmpeg is
-never used by Aera."""
+never used by Jellyfiche."""
 import pathlib
 import struct
 import subprocess

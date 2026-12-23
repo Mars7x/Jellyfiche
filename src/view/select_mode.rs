@@ -43,8 +43,15 @@ impl Browser {
 
     fn begin_select(&mut self) {
         self.select = true;
-        self.select_reveal.retarget(1., self.animations);
+        self.reveal_select();
         self.unticking.clear();
+    }
+
+    /// The mode's parts head in or out, as it's on or off.
+    pub(crate) fn reveal_select(&mut self) {
+        let to = if self.select { 1. } else { 0. };
+        self.select_reveal.retarget(to, self.animations);
+        self.select_bar.set(self.select, self.animations);
     }
 
     /// Selection mode begins, item `name` picked.
@@ -71,7 +78,7 @@ impl Browser {
             return;
         }
         self.select = false;
-        self.select_reveal.retarget(0., self.animations);
+        self.reveal_select();
         // Shown ticked as they fade, not emptied at once.
         self.unticking = self.picked_names();
         self.here_mut().selected.clear();
@@ -230,12 +237,12 @@ impl Browser {
     /// mode comes in: the column titles move over with the rows.
     pub(crate) fn list_pick_room(&self) -> f32 {
         let (shown, _) = self.select_shown();
-        (LIST_CIRCLE + SPACE_S) * motion::ease(shown.clamp(0., 1.))
+        (LIST_CIRCLE + SPACE_S) * shown.clamp(0., 1.)
     }
 
     /// Whether anything in the mode is moving, so the window keeps drawing.
     pub(super) fn select_moving(&self) -> bool {
-        self.select_shown().1
+        self.select_shown().1 || self.select_bar.sample().1
     }
 
     /// A button in the mode's header or bar: an icon, and words if any
@@ -341,17 +348,21 @@ impl Browser {
         // The pills, the bar's padding and edge, and its gap above the
         // window's bottom.
         let bar = control_height(self.touch) + 2. * 4. + 2.;
-        (bar + 16.) * motion::ease(shown.clamp(0., 1.))
+        (bar + 16.) * shown.clamp(0., 1.)
     }
 
-    /// The bar of actions on what's picked, rising from the bottom.
+    /// The bar of actions on what's picked, rising and fading in as a toast
+    /// does. Its place in the page never changes: only where it's painted does.
     pub(super) fn selection_bar(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let (shown, _) = self.select_shown();
+        let (t, _) = self.select_bar.sample();
         // At phone width they take the tab bar's place instead.
-        if shown <= 0. || self.phone {
+        if t <= 0. && !self.select || self.phone {
             return None;
         }
-        let rise = motion::ease(shown);
+        let phase = skaera::widgets::motion::Phase {
+            t,
+            leaving: self.select_bar.leaving(),
+        };
         Some(
             div()
                 .id("selection-bar")
@@ -360,15 +371,16 @@ impl Browser {
                 .absolute()
                 .left_0()
                 .right_0()
-                .bottom(px(-60. + 76. * rise))
+                .bottom(px(16.))
                 .flex()
                 .justify_center()
-                .opacity(shown)
                 .child(
-                    skaera::widgets::ActionBar::new("selection-actions")
-                        .label("Selection")
-                        .children(self.selection_actions(false, cx))
-                        .build(&skaera::widgets::Style::current()),
+                    phase.panel(
+                        skaera::widgets::ActionBar::new("selection-actions")
+                            .label("Selection")
+                            .children(self.selection_actions(false, cx))
+                            .build(&skaera::widgets::Style::current()),
+                    ),
                 ),
         )
     }

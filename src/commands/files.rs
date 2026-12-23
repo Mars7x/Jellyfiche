@@ -20,7 +20,7 @@ impl Browser {
         {
             return;
         }
-        // Aera's own drag comes back as paths when it is dropped in the
+        // Jellyfiche's own drag comes back as paths when it is dropped in the
         // window: it moves or copies as the drag says, not as an import.
         // From the other pane of a split view, this pane takes it over.
         let matches = |drag: &DragFiles| {
@@ -513,7 +513,7 @@ impl Browser {
             }
             Some(Surface::Location) => {
                 let Some(path) =
-                    aera_core::navigation::resolve_local(&v, &self.here().path, &self.home)
+                    jellyfiche_core::navigation::resolve_local(&v, &self.here().path, &self.home)
                 else {
                     return;
                 };

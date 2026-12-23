@@ -1,4 +1,4 @@
-//! Chooses the folder miniatures used by Aera's current tile design.
+//! Chooses the folder miniatures used by Jellyfiche's current tile design.
 use crate::catalog::{Entry, Version, list_cached};
 use std::{fs, io, path::Path};
 

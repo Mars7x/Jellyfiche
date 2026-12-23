@@ -1,17 +1,17 @@
 <p align="center">
-  <img src="data/icons/hicolor/scalable/apps/aera.svg" width="128" height="128" alt="">
+  <img src="data/icons/hicolor/scalable/apps/jellyfiche.svg" width="128" height="128" alt="">
 </p>
 
-<h1 align="center">Aera</h1>
+<h1 align="center">Jellyfiche</h1>
 
 <p align="center">A file manager for Linux.</p>
 
-![Aera showing a folder of files](docs/images/aera.png)
+![Jellyfiche showing a folder of files](docs/images/jellyfiche.png)
 
-Aera lets you browse, find, copy, move and preview your files. It fits a
+Jellyfiche lets you browse, find, copy, move and preview your files. It fits a
 desktop, a laptop or a phone-sized screen.
 
-Aera is written in Rust with the [Skaera](https://github.com/Mars7x/Skaera)
+Jellyfiche is written in Rust with the [Skaera](https://github.com/Mars7x/Skaera)
 toolkit, and runs on Linux with Wayland.
 
 ## Features
@@ -41,13 +41,13 @@ You need:
 Then run:
 
 ```sh
-git clone https://github.com/Mars7x/Aera
-cd Aera
+git clone https://github.com/Mars7x/Jellyfiche
+cd Jellyfiche
 scripts/install-desktop.sh
 ```
 
-This builds Aera and adds it to your app grid, for your user only. The first
-time, it also downloads Skaera into a folder beside Aera.
+This builds Jellyfiche and adds it to your app grid, for your user only. The first
+time, it also downloads Skaera into a folder beside Jellyfiche.
 
 To update, get the new code and install again. Do the same in the `skaera`
 folder beside it:
@@ -69,12 +69,12 @@ scripts/install-desktop.sh --remove
 - Previews are made in locked-down helper processes, so a harmful file can't
   reach your other files or the network.
 - Phones, cameras and network folders need GVfs, which most desktops have.
-- Aera isn't on Flathub, and there's no ready-made download yet.
+- Jellyfiche isn't on Flathub, and there's no ready-made download yet.
 
 ## Documentation
 
-- [Using Aera](docs/usage.md): the user guide, with every keyboard shortcut
-- [Design](docs/design.md): how Aera looks and behaves
+- [Using Jellyfiche](docs/usage.md): the user guide, with every keyboard shortcut
+- [Design](docs/design.md): how Jellyfiche looks and behaves
 - [Engineering](docs/engineering.md): how to build, test and change it
 - [Benchmarks](bench/README.md): how to measure its speed
 - [Changelog](CHANGELOG.md): what changed, newest first

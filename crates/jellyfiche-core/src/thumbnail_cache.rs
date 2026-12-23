@@ -23,11 +23,11 @@ const KEEP: u64 = LIMIT / 4 * 3;
 /// are left for a later trim.
 const MAX_ENTRIES: usize = 65536;
 fn cache_root(base: &Path) -> PathBuf {
-    base.join("aera/thumbnails/v2")
+    base.join("jellyfiche/thumbnails/v2")
 }
 impl Source {
     pub fn new(path: &Path, m: &fs::Metadata) -> Option<Self> {
-        if std::env::var_os("AERA_PRIVATE").is_some() {
+        if std::env::var_os("JELLYFICHE_PRIVATE").is_some() {
             return None;
         }
         let root = cache_root(&dirs::cache_dir()?);
@@ -91,7 +91,7 @@ impl Source {
                 ("Thumb::URI", &self.uri),
                 ("Thumb::MTime", &self.mtime),
                 ("Thumb::Size", &self.size),
-                ("Aera::Version", &self.version),
+                ("Jellyfiche::Version", &self.version),
             ] {
                 encoder.add_text_chunk(k.into(), v.clone())?;
             }
@@ -173,7 +173,8 @@ pub fn matches(data: &[u8], expect: &[String]) -> bool {
     value("Thumb::URI") == Some(&expect[0])
         && value("Thumb::MTime") == Some(&expect[1])
         && value("Thumb::Size").is_none_or(|s| s == expect[2])
-        && value("Aera::Version") == Some(&expect[3])
+        // Those made when it was called Aera are as good.
+        && value("Jellyfiche::Version").or_else(|| value("Aera::Version")) == Some(&expect[3])
 }
 
 /// Removes the thumbnails used longest ago until those left take at most
@@ -308,7 +309,7 @@ mod tests {
                 }
                 if let Some(version) = version {
                     encoder
-                        .add_text_chunk("Aera::Version".into(), version.into())
+                        .add_text_chunk("Jellyfiche::Version".into(), version.into())
                         .unwrap();
                 }
                 encoder

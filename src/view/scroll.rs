@@ -4,7 +4,7 @@
 //! notch over a few frames, let a touchpad through at once and fling on as
 //! its fingers lift, and `ScrollHandle::glide_by`/`glide_to` ease a move
 //! asked for in code (bringing the keyboard's item into view). Every
-//! scrollbar is Skaera's overlay `ScrollBar`. What's left here is Aera's:
+//! scrollbar is Skaera's overlay `ScrollBar`. What's left here is Jellyfiche's:
 //! Ctrl and the wheel zooming, the rows' pitch at the zoom, and keeping an
 //! item in place through a zoom or a new sort.
 use super::*;
@@ -48,6 +48,11 @@ impl Scroll {
     /// drawn: the caller redraws.
     pub fn reveal_by(&self, delta: f32) {
         self.handle.glide_by(point(px(0.), px(delta)));
+    }
+
+    /// Scrolled to its start, at once.
+    pub fn to_top(&self) {
+        self.handle.set_offset(point(px(0.), px(0.)));
     }
 
     /// Scrolls the area by a wheel event, as over the area itself: for parts

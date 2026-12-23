@@ -162,7 +162,7 @@ impl Browser {
             .rounded_tr(corner)
             .rounded_bl(foot(start))
             .rounded_br(foot(corner))
-            // The keys for back and forward are Aera's own, as anywhere in
+            // The keys for back and forward are Jellyfiche's own, as anywhere in
             // the window: the view's are for its swipes.
             .capture_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
                 if s.surface.is_none()
@@ -176,7 +176,8 @@ impl Browser {
     }
 
     /// The page back leads to, or `forward`, as it was left: its header, and
-    /// its files as they were. Recent, read afresh each time, is empty.
+    /// its files as they were; Recent, as it last listed them, until it's
+    /// there and reads them again.
     fn page_elsewhere(
         &mut self,
         forward: bool,
@@ -213,11 +214,13 @@ impl Browser {
             }
         };
         let left = left.map(|left| self.directory_returning(&left));
+        let to_recent = location.recent;
         // Drawn as if there already.
         let tab = self.here_mut();
         let path = std::mem::replace(&mut tab.path, location.path);
         let recent = std::mem::replace(&mut tab.recent, location.recent);
         let browse_root = std::mem::replace(&mut self.browse_root, to_list);
+        self.stepped = (!on_list && !to_list).then_some(forward);
         let header = self.header(room, 1., w, cx);
         let page = if self.phone {
             let page = match left {
@@ -227,19 +230,29 @@ impl Browser {
                     let snapshot = Box::new(left);
                     self.old_page(&OldPage::Folder { snapshot, title }, w, cx)
                 }
+                None if to_recent => self.recent_page(true, corner, cx),
                 None => div(),
             };
             page_layer().child(header).child(page)
         } else {
             let over = header.children(self.empty_trash_row(cx));
-            let edge = left.as_ref().map_or(0., |left| header_edge(left.depth));
+            let edge = if to_recent {
+                header_edge(-f32::from(self.recent_scroll.handle.offset().y))
+            } else {
+                left.as_ref().map_or(0., |left| header_edge(left.depth))
+            };
             let titles = left.as_ref().is_some_and(|left| left.list);
             let files = left.map(|left| self.departing_page(&left, w, cx));
-            let content = div().id("elsewhere").flex().flex_col().children(files);
-            let pages = self.directory_pages(content, corner);
+            let pages = if to_recent {
+                self.recent_page(true, corner, cx)
+            } else {
+                let content = div().id("elsewhere").flex().flex_col().children(files);
+                self.directory_pages(content, corner)
+            };
             page_layer().child(page_frame(over, pages, edge, titles))
         };
         self.browse_root = browse_root;
+        self.stepped = None;
         let tab = self.here_mut();
         (tab.path, tab.recent) = (path, recent);
         page

@@ -3,7 +3,7 @@
 pub use skaera::widgets::icons::register_fonts;
 use skaera::{prelude::*, *};
 use std::{collections::VecDeque, sync::Arc};
-/// Whether Aera draws its light theme, following the desktop's colour
+/// Whether Jellyfiche draws its light theme, following the desktop's colour
 /// scheme: the shared palette's (`skaera::widgets::Style::current`, the
 /// `Style` global as views' helpers with no `cx` read it).
 pub fn light() -> bool {
@@ -19,7 +19,7 @@ pub use skaera::widgets::style::DEFAULT_ACCENT;
 /// `a` moved `t` of the way to `b`, per channel.
 pub use skaera::widgets::style::blend;
 /// Sets the shared palette (the `skaera::widgets::Style` global, which the
-/// shared widgets and Aera's own colours draw in) to the light or dark
+/// shared widgets and Jellyfiche's own colours draw in) to the light or dark
 /// scheme and the desktop's `accent`, with the text fields' colours; true
 /// if either changed.
 pub fn set_scheme(light: bool, accent: u32, cx: &mut App) -> bool {
@@ -36,7 +36,7 @@ pub fn set_scheme(light: bool, accent: u32, cx: &mut App) -> bool {
     true
 }
 /// Makes sure the shared palette is installed as a window opens: as it is,
-/// or Aera's dark one with the default accent if nothing set it yet.
+/// or Jellyfiche's dark one with the default accent if nothing set it yet.
 pub fn sync_style(cx: &mut App) {
     let style = cx
         .try_global::<skaera::widgets::Style>()
@@ -55,7 +55,7 @@ fn colours() -> &'static skaera::widgets::style::Colours {
 fn edge_shadow() -> f32 {
     if light() { 0.11 } else { 0.42 }
 }
-/// The colour of those shadows at their darkest, which Aera's toolbar
+/// The colour of those shadows at their darkest, which Jellyfiche's toolbar
 /// views cast (`view::toolbar_view`).
 pub fn edge_shadow_colour() -> Hsla {
     Hsla::black().opacity(edge_shadow())
@@ -131,7 +131,7 @@ pub fn edge_colour() -> Hsla {
 }
 
 // The type, shape and spacing scale every surface draws from, the shared
-// widgets' (`skaera::widgets::style`), by Aera's names. Anything not on these scales
+// widgets' (`skaera::widgets::style`), by Jellyfiche's names. Anything not on these scales
 // is a bug, not a variant.
 use skaera::widgets::style::{radius, space, text};
 // Text sizes are Skaera's scale (`text::BODY.px()` and so on), which
@@ -208,7 +208,7 @@ pub fn cols(width: f32, sidebar: bool, tile: f32) -> usize {
 }
 // Match placeholder and pill hues without painting over decoded media.
 pub fn fallback_colours(ext: &str) -> (Rgba, Rgba) {
-    let hue = rgb(aera_core::file_types::type_color(ext));
+    let hue = rgb(jellyfiche_core::file_types::type_color(ext));
     let mix = |base: Rgba, weight: f32| Rgba {
         r: base.r + (hue.r - base.r) * weight,
         g: base.g + (hue.g - base.g) * weight,
@@ -254,14 +254,14 @@ pub fn type_tag(label: &str, most: f32) -> skaera::widgets::Tag {
 /// Skaera's tag drawn to read over a picture, tinted by the type's own
 /// colour.
 pub fn frame_tag(label: String) -> Div {
-    let tint = rgb(aera_core::file_types::type_color(&label));
+    let tint = rgb(jellyfiche_core::file_types::type_color(&label));
     div().relative().flex_none().flex().child(
         type_tag(&label, TAG_MOST)
             .over_picture(tint)
             .build(&skaera::widgets::Style::current()),
     )
 }
-/// A menu row as Aera describes it, turned into Skaera's `MenuItem`s by
+/// A menu row as Jellyfiche describes it, turned into Skaera's `MenuItem`s by
 /// `Browser::menu_of`.
 #[derive(Clone)]
 pub struct ChoiceLabel {
@@ -398,7 +398,7 @@ fn icon_drawn(name: &'static str, edge: f32, press: f32, frame: Option<FrameCent
             .size_full(),
         )
 }
-/// What Skaera's set calls an icon Aera has its own name for.
+/// What Skaera's set calls an icon Jellyfiche has its own name for.
 fn shared_icon(name: &str) -> &str {
     match name {
         "arrow-down-up" => "sort",
@@ -431,7 +431,9 @@ pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
         let bytes: &'static [u8] = match path {
-            "aera.svg" => include_bytes!("../data/icons/hicolor/scalable/apps/aera.svg"),
+            "jellyfiche.svg" => {
+                include_bytes!("../data/icons/hicolor/scalable/apps/jellyfiche.svg")
+            }
             "apple" => include_bytes!("../assets/apple.svg"),
             "freebsd" => include_bytes!("../assets/freebsd.svg"),
             "linux" => include_bytes!("../assets/linux.svg"),
@@ -885,7 +887,7 @@ mod pill_tests {
     #[test]
     fn every_category_has_a_valid_vector_asset() {
         use skaera::AssetSource;
-        for (key, _) in aera_core::type_accents::ACCENTS {
+        for (key, _) in jellyfiche_core::type_accents::ACCENTS {
             let glyph = crate::file_types::icon(key);
             let bytes = super::Assets.load(glyph).unwrap().unwrap();
             assert!(
@@ -909,9 +911,9 @@ mod pill_tests {
         use skaera::widgets::feedback::badge::{PICTURE_TEXT, picture_fill};
         // The type tag over a picture is Skaera's; its tint is each type's
         // own colour.
-        for (label, _) in aera_core::type_accents::ACCENTS {
+        for (label, _) in jellyfiche_core::type_accents::ACCENTS {
             let c = skaera::Rgba::from(picture_fill(skaera::rgb(
-                aera_core::file_types::type_color(label),
+                jellyfiche_core::file_types::type_color(label),
             )));
             let bg = skaera::Rgba {
                 r: c.r * c.a + 1. - c.a,
@@ -1388,7 +1390,7 @@ impl Element for Snapped {
 mod icon_name_tests {
     use super::Assets;
     use skaera::AssetSource;
-    /// Every icon drawn by name is one Aera ships: one it doesn't is drawn
+    /// Every icon drawn by name is one Jellyfiche ships: one it doesn't is drawn
     /// as nothing, as the back button's chevron was.
     #[test]
     fn every_icon_named_in_the_source_ships() {
@@ -1408,7 +1410,7 @@ mod icon_name_tests {
         assert!(missing.is_empty(), "icons not shipped: {missing:?}");
     }
 }
-/// Every file under `src`, for the tests that read Aera's own source.
+/// Every file under `src`, for the tests that read Jellyfiche's own source.
 #[cfg(test)]
 fn source_files() -> Vec<std::path::PathBuf> {
     let mut files = Vec::new();

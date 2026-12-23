@@ -8,9 +8,12 @@
 //! itself.
 use super::*;
 use crate::{places::STANDARD, preferences::SortOrder, sorting::Sort};
-use skaera::widgets::motion::Phase;
+use skaera::widgets::motion::{MOVE, Phase, Track, ease_in_out};
 use skaera::widgets::preferences::{GROUP_GAP, PageTab};
-use skaera::widgets::{ButtonRow, ComboRow, PreferencesDialog, PreferencesGroup, SwitchRow};
+use skaera::widgets::{
+    ActionRow, Button, ButtonRow, ButtonSize, ComboRow, Footnote, PreferencesDialog,
+    PreferencesGroup, SwitchRow,
+};
 
 /// Focus ids for the sidebar folder switches, by `places::STANDARD` index.
 const PLACE_IDS: [&str; STANDARD.len()] = [
@@ -93,9 +96,6 @@ impl Browser {
             .into_iter()
             .filter(|page| match page {
                 SettingsPage::Sidebar => self.found_places.iter().any(|p| p.standard.is_some()),
-                SettingsPage::Privacy => {
-                    self.file_history.is_some() || self.preferences.recent_hidden().next().is_some()
-                }
                 _ => true,
             })
             .collect()
@@ -111,45 +111,202 @@ impl Browser {
     }
 
     /// Settings' Privacy groups: the file history switch, where GNOME has
-    /// one, then each place hidden from Recent, with a way to show it again.
-    fn privacy_groups(&self, cx: &mut Context<Self>) -> Vec<PreferencesGroup> {
-        let hidden: Vec<PathBuf> = self.preferences.recent_hidden().cloned().collect();
-        let mut groups = Vec::new();
-        if let Some(on) = self.file_history {
-            groups.push(
-                PreferencesGroup::new()
-                    .heading("History")
-                    .row(self.switch_row(
-                        "file-history",
-                        "File history",
-                        Some("Remember the files you open, for Recent and other apps"),
-                        on,
-                        Cmd::FileHistory(!on),
-                        cx,
-                    )),
-            );
-        }
-        if !hidden.is_empty() {
-            let rows = hidden.into_iter().enumerate().map(|(i, path)| {
-                let name = path
-                    .file_name()
-                    .map_or_else(|| label(path.as_os_str()), label);
-                self.row_button(
-                    recent_hidden_id(i),
-                    &name,
-                    Some(path.display().to_string()),
-                    "Show",
-                    Cmd::HideFromRecent(path, false),
+    /// one, then the folders kept out of Recent, each with a button to let
+    /// it back in, and a row to add another.
+    fn privacy_groups(&self, w: &Window, cx: &mut Context<Self>) -> Vec<Div> {
+        let style = dialog_style();
+        let history = self.file_history.map(|on| {
+            PreferencesGroup::new()
+                .heading("History")
+                .row(self.switch_row(
+                    "file-history",
+                    "File history",
+                    Some("Remember the files you open, for Recent and other apps"),
+                    on,
+                    Cmd::FileHistory(!on),
                     cx,
-                )
-            });
-            groups.push(
-                PreferencesGroup::new()
-                    .heading("Hidden from Recent")
-                    .rows(rows.collect::<Vec<_>>()),
-            );
+                ))
+                .build(&style)
+        });
+        let mut list = self.hidden_list.borrow_mut();
+        let list = list.get_or_insert_with(|| HiddenList::new(&self.preferences));
+        if list.follow(&self.preferences, self.animations) {
+            skaera::widgets::motion::next_frame(w);
         }
-        groups
+        let empty = list.empty.clone();
+        let rows = list.rows.clone();
+        // The note there's nothing here goes as the first folder comes.
+        let mut parts = Vec::new();
+        if empty.shown() > 0. {
+            parts.push(empty.draw(self.no_hidden(cx)));
+        }
+        // How many are here to stay, and how much shows above the next row:
+        // the line between them comes and goes with it.
+        let (mut i, mut above) = (0, 0f32);
+        for (path, folding) in rows {
+            let staying = (!folding.track.leaving()).then_some(i);
+            i += usize::from(staying.is_some());
+            let row = div()
+                .w_full()
+                .border_t_1()
+                .border_color(style.rule.opacity(above))
+                .child(self.hidden_row(staying, path, cx));
+            above = above.max(folding.shown());
+            parts.push(folding.draw(row));
+        }
+        let plus = if i > 0 {
+            self.add_hidden(true, cx)
+                .opacity(1. - empty.shown())
+                .into_any_element()
+        } else {
+            // Its room, so the card stays where it is.
+            div()
+                .h(px(ButtonSize::Icon.metrics(self.touch).0))
+                .into_any_element()
+        };
+        let kept_out = PreferencesGroup::new()
+            .heading("Kept out of Recent")
+            .header_suffix(plus)
+            .parted(parts)
+            .build(&style);
+        history.into_iter().chain([kept_out]).collect()
+    }
+
+    /// What the list says with no folders in it.
+    fn no_hidden(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .debug_selector(|| "recent-hidden-empty".into())
+            .w_full()
+            .py(px(SPACE_L))
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(
+                div()
+                    .text_size(skaera::widgets::text::BODY.px())
+                    .child("No folders"),
+            )
+            .child(
+                Footnote::new("Add one to keep its files out of Recent")
+                    .build(&dialog_style())
+                    .text_center(),
+            )
+            .child(div().h(px(SPACE_M)))
+            .child(self.add_hidden(false, cx))
+    }
+
+    /// The button that adds a folder to those kept out of Recent: a plus
+    /// beside their heading, or named, where there are none.
+    fn add_hidden(&self, small: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = if small {
+            "recent-hidden-add"
+        } else {
+            "recent-hidden-add-first"
+        };
+        let button = Button::new(id)
+            .icon("plus")
+            .label("Add folder")
+            .touch(self.touch)
+            .when(small, |button| button.flat().size(ButtonSize::Icon))
+            .on_click(cx.listener(|s, _: &ClickEvent, w, cx| {
+                cx.stop_propagation();
+                s.dispatch(Cmd::ChooseHiddenFromRecent, w, cx)
+            }))
+            .build(&dialog_style())
+            .debug_selector(move || id.into());
+        self.ring.control(button, id.into(), RADIUS_BUTTON, cx)
+    }
+
+    /// The `i`th folder kept out of Recent: its name, where it is, and a
+    /// button that takes it off the list. One on its way off has no number,
+    /// and its button does nothing.
+    fn hidden_row(&self, i: Option<usize>, path: PathBuf, cx: &mut Context<Self>) -> AnyElement {
+        let style = dialog_style();
+        let name = path
+            .file_name()
+            .map_or_else(|| label(path.as_os_str()), label);
+        // The folder it's in, from the home folder as the location bar has it.
+        let home = dirs::home_dir();
+        let at = path.parent().map(|at| {
+            match home.as_deref().and_then(|home| at.strip_prefix(home).ok()) {
+                Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+                Some(rest) => format!("~/{}", rest.display()),
+                None => at.display().to_string(),
+            }
+        });
+        let id = i.map_or_else(
+            || format!("recent-hidden-leaving-{}", path.display()).into(),
+            recent_hidden_id,
+        );
+        let selector = id.clone();
+        let remove = Button::new(id.clone())
+            .flat()
+            .size(ButtonSize::Icon)
+            .icon("x")
+            .label(format!("Remove {name}"))
+            .touch(self.touch)
+            .on_click(cx.listener(move |s, _: &ClickEvent, w, cx| {
+                cx.stop_propagation();
+                s.dispatch(Cmd::HideFromRecent(path.clone(), false), w, cx)
+            }))
+            .build(&style)
+            .debug_selector(move || selector.to_string());
+        let row = SharedString::from(format!("{id}-row"));
+        let remove = if i.is_some() {
+            self.ring.control(remove, id.into(), RADIUS_BUTTON, cx)
+        } else {
+            remove
+        };
+        ActionRow::new(name)
+            .id(row)
+            .prefix(
+                div()
+                    .relative()
+                    .w(px(32.))
+                    .h(px(26.))
+                    .child(folder_art(accent_palette())),
+            )
+            // A long way down, where it is gives way to its name.
+            .suffixes(at.clone().map(|at| {
+                skaera::widgets::preferences::row_value(at, &style).max_w(px(if self.phone {
+                    110.
+                } else {
+                    200.
+                }))
+            }))
+            .suffix(remove)
+            .build(&style)
+            .when_some(at, |row, at| row.aria_value(at))
+            .into_any_element()
+    }
+
+    /// Asks the desktop for folders to keep out of Recent.
+    pub(crate) fn choose_hidden_from_recent(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(skaera::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: true,
+            prompt: Some("Add".into()),
+        });
+        cx.spawn_in(w, async move |this, cx| {
+            let paths = match chosen.await {
+                Ok(Ok(Some(paths))) => paths,
+                Ok(Err(e)) => {
+                    let _ = this.update_in(cx, |s, w, cx| {
+                        s.open(Surface::Notice(e.to_string()), w, cx);
+                    });
+                    return;
+                }
+                // Closed with nothing chosen.
+                _ => return,
+            };
+            let _ = this.update_in(cx, |s, w, cx| {
+                for path in paths {
+                    s.dispatch(Cmd::HideFromRecent(path, true), w, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// The default sort order menu: Automatic, then each order both ways.
@@ -226,7 +383,7 @@ impl Browser {
                 .collect::<Vec<_>>(),
         );
         let behavior = PreferencesGroup::new().row(
-            skaera::widgets::ActionRow::new("Open items with")
+            ActionRow::new("Open items with")
                 .id("open-items-row")
                 // No room for the choice beside its title there.
                 .stacked(self.phone)
@@ -275,9 +432,18 @@ impl Browser {
             SettingsPage::Behavior => vec![behavior],
             SettingsPage::Sorting => vec![sorting],
             SettingsPage::Sidebar => vec![sidebar],
-            SettingsPage::Privacy => self.privacy_groups(cx),
+            SettingsPage::Privacy => Vec::new(),
         };
         let style = dialog_style();
+        let mut groups: Vec<Div> = groups
+            .into_iter()
+            .map(|group| group.build(&style))
+            .collect();
+        if page == SettingsPage::Privacy {
+            groups = self.privacy_groups(w, cx);
+        } else {
+            self.hidden_list.take();
+        }
         let scroll = self
             .dialog_scroll
             .attach(div().id("settings-content"))
@@ -287,13 +453,7 @@ impl Browser {
             .size_full()
             .min_h_0()
             .px(px(SPACE_XL))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(GROUP_GAP))
-                    .children(groups.into_iter().map(|group| group.build(&style))),
-            )
+            .child(div().flex().flex_col().gap(px(GROUP_GAP)).children(groups))
             // The page's bottom spacing, inside the scroll.
             .child(
                 div()
@@ -545,7 +705,93 @@ impl Browser {
     }
 }
 
-/// The id of the `i`th place hidden from Recent's Show button.
+/// A row of a list on its way in or out: it grows or shrinks as it fades,
+/// and what's below moves with it.
+#[derive(Clone)]
+struct Folding {
+    track: Track,
+    /// Its whole height, once drawn.
+    height: std::rc::Rc<std::cell::Cell<f32>>,
+}
+
+impl Folding {
+    fn new(here: bool) -> Self {
+        Self {
+            track: Track::new(MOVE, MOVE, f32::from(u8::from(here))),
+            height: Default::default(),
+        }
+    }
+
+    /// How much of it shows, eased: 0 gone, 1 all of it.
+    fn shown(&self) -> f32 {
+        ease_in_out(self.track.sample().0)
+    }
+
+    fn draw(&self, row: impl IntoElement) -> AnyElement {
+        let shown = self.shown();
+        let height = self.height.clone();
+        let full = height.get();
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .when(shown < 1., |fold| {
+                fold.h(px(full * shown)).overflow_hidden().opacity(shown)
+            })
+            .child(
+                div().relative().w_full().flex_none().child(row).child(
+                    canvas(
+                        move |bounds, _, _| height.set(f32::from(bounds.size.height)),
+                        |_, _, _, _| (),
+                    )
+                    .absolute()
+                    .inset_0(),
+                ),
+            )
+            .into_any_element()
+    }
+}
+
+/// The folders kept out of Recent as Settings shows them, in order, with
+/// those just taken off still on their way out; and the note for none.
+pub(crate) struct HiddenList {
+    rows: Vec<(PathBuf, Folding)>,
+    empty: Folding,
+}
+
+impl HiddenList {
+    /// As the page opens: everything in place.
+    fn new(prefs: &crate::preferences::Preferences) -> Self {
+        let rows: Vec<_> = prefs
+            .recent_hidden()
+            .map(|path| (path.clone(), Folding::new(true)))
+            .collect();
+        Self {
+            empty: Folding::new(rows.is_empty()),
+            rows,
+        }
+    }
+
+    /// Catches up with the folders there are now, and says whether anything
+    /// is still moving.
+    fn follow(&mut self, prefs: &crate::preferences::Preferences, animate: bool) -> bool {
+        let now: std::collections::BTreeSet<&PathBuf> = prefs.recent_hidden().collect();
+        for path in &now {
+            if let Err(at) = self.rows.binary_search_by(|(row, _)| row.cmp(path)) {
+                self.rows.insert(at, ((*path).clone(), Folding::new(false)));
+            }
+        }
+        for (path, folding) in &mut self.rows {
+            folding.track.set(now.contains(path), animate);
+        }
+        self.empty.track.set(now.is_empty(), animate);
+        self.rows
+            .retain(|(_, folding)| !folding.track.leaving() || folding.track.sample().1);
+        self.empty.track.sample().1 || self.rows.iter().any(|(_, row)| row.track.sample().1)
+    }
+}
+
+/// The id of the button that lets the `i`th folder back into Recent.
 fn recent_hidden_id(i: usize) -> SharedString {
     format!("recent-hidden-{i}").into()
 }

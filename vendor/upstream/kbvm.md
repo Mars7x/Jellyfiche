@@ -64,7 +64,7 @@ Annotating the closure's return type
 (`let mut send = |s: &[u8]| -> Result<usize, fmt::Error> { ... }`) works as
 well, if upstream prefers it.
 
-## State in Aera
+## State in Jellyfiche
 
-Carried as `vendor/patches/kbvm-aera.patch` on the vendored 0.2.0. Drop it
+Carried as `vendor/patches/kbvm-jellyfiche.patch` on the vendored 0.2.0. Drop it
 once a fixed release is out.

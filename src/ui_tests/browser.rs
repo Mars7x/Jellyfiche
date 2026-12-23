@@ -94,7 +94,7 @@ pub(super) fn until(
 }
 #[skaera::test]
 fn startup_viewport_probe(cx: &mut TestAppContext) {
-    let Some(root) = std::env::var_os("AERA_STARTUP_FIXTURE") else {
+    let Some(root) = std::env::var_os("JELLYFICHE_STARTUP_FIXTURE") else {
         return;
     };
     let path = std::path::PathBuf::from(root);

@@ -14,18 +14,18 @@ mod progress;
 mod recent;
 mod shortcuts;
 mod view;
-use aera_core::navigation::{History, Location as HistoryLocation, Navigation, Visit};
-use aera_core::selection::{ItemIdentity, Selection};
-use aera_core::volumes as drives;
-use aera_core::{
+use catalog::Entry;
+use fields::TextInput;
+use jellyfiche_core::navigation::{History, Location as HistoryLocation, Navigation, Visit};
+use jellyfiche_core::selection::{ItemIdentity, Selection};
+use jellyfiche_core::volumes as drives;
+use jellyfiche_core::{
     archive, batch_rename, catalog, extract, folder_preview, leftovers, names, operations,
     preferences, properties, search, sorting, trash, undo, watch,
 };
-use catalog::Entry;
-use fields::TextInput;
 use jobs::{Jobs, ResultMsg};
 use names::label;
-use skaera::widgets::motion::{ENTER, EXIT, Presence};
+use skaera::widgets::motion::{ENTER, EXIT, Presence, SNAP};
 use skaera::{prelude::*, *};
 use std::{
     collections::HashMap,
@@ -224,8 +224,10 @@ enum Cmd {
     CopyText(String),
     /// Shows a second folder beside the first, or closes it.
     SplitView,
-    /// Hides a drive or folder from Recent (true), or shows it again.
+    /// Keeps a folder out of Recent (true), or lets it back in.
     HideFromRecent(PathBuf, bool),
+    /// Asks for a folder to keep out of Recent.
+    ChooseHiddenFromRecent,
     /// Shows the files opened recently.
     ShowRecent,
     /// Turns GNOME's file history on or off.
@@ -237,7 +239,6 @@ enum Cmd {
     Resolve(Arc<Transfer>, operations::Conflict),
     /// Unmounts the drive holding this volume.
     Eject(String),
-    CopyPath(PathBuf),
     OpenTerminal(PathBuf),
     Shortcuts,
     About,
@@ -578,7 +579,7 @@ const NOTICE_STAY: std::time::Duration = std::time::Duration::from_secs(4);
 const RING_IDLE: std::time::Duration = std::time::Duration::from_secs(3);
 /// A list row's identity: name, inode and change version.
 type RowKey = (OsString, u64, Option<catalog::Version>);
-/// A copy or move waiting to run, kept while Aera asks about name clashes.
+/// A copy or move waiting to run, kept while Jellyfiche asks about name clashes.
 #[derive(Clone)]
 enum Transfer {
     Paste(file_clipboard::Files, PathBuf),
@@ -658,6 +659,13 @@ struct DragFiles {
     sources: Arc<[(OsString, u64)]>,
 }
 impl DragFiles {
+    /// Every item, by full path.
+    fn paths(&self) -> Vec<PathBuf> {
+        self.sources
+            .iter()
+            .map(|(name, _)| self.parent.join(name))
+            .collect()
+    }
     /// Whether every item is directly in `parent`, as a folder's own are; a
     /// drop onto one of its folders then moves them within it by name.
     /// Search results in subfolders, or Recent's from several folders, are
@@ -783,8 +791,13 @@ struct Browser {
     /// it was drawn.
     told: Option<Entry>,
     told_at: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
-    /// A drag of Aera's own files is over the places list, where a drop pins.
+    /// A drag of Jellyfiche's own files is over the places list, where a drop pins.
     drop_on_places: bool,
+    /// The place in the sidebar the drag is over, the folder it is (Trash
+    /// and Recent aren't) and where it's drawn.
+    drag_place: Option<(ElementId, Option<PathBuf>, Bounds<Pixels>)>,
+    /// The drag has a folder the sidebar could pin.
+    drag_pins: bool,
     /// The rename of several items being set up.
     batch: Option<BatchRename>,
     /// Network locations mounted now, and the `gio` that mounts them.
@@ -796,7 +809,7 @@ struct Browser {
     gio: Option<String>,
     /// The login a server asked for.
     login: Option<LoginForm>,
-    /// Aera draws its native drag over its own window, the compositor's icon
+    /// Jellyfiche draws its native drag over its own window, the compositor's icon
     /// hidden, so a drop or cancel there eases back from what is on screen.
     drag_card_shown: bool,
     trash_animation_path: Option<PathBuf>,
@@ -860,7 +873,7 @@ struct Browser {
     /// Recent's items built this frame, whose pictures are kept.
     recent_built: Vec<OsString>,
     recent_scroll: view::Scroll,
-    /// The shared history file Recent reads and Aera writes, the Flatpak
+    /// The shared history file Recent reads and Jellyfiche writes, the Flatpak
     /// apps' histories read alongside it, and Downloads, whose recent
     /// arrivals join them; all set at launch.
     recent_file: Option<PathBuf>,
@@ -893,7 +906,7 @@ struct Browser {
     /// network share), where raw photos get no preview and no sharp
     /// version is made (`tiles::request_preview`): GVfs fetches a whole file
     /// to read any of it, one at a time. Fetches there go two at a time,
-    /// and only on a cache miss (`aera_core::media`).
+    /// and only on a cache miss (`jellyfiche_core::media`).
     on_gvfs: bool,
     /// On an iPhone's "Documents", each app's folder by its bundle id: the
     /// app's name and icon, shown in its place (as GNOME's Files does).
@@ -942,6 +955,8 @@ struct Browser {
     /// than opens.
     select: bool,
     select_reveal: motion::VisibilityFade,
+    /// The mode's bar of actions coming and going, as a toast does.
+    select_bar: skaera::widgets::motion::Track,
     /// What was picked as the mode ended, its circles shown ticked while
     /// they fade.
     unticking: std::collections::HashSet<OsString>,
@@ -983,6 +998,9 @@ struct Browser {
     slide_held: bool,
     /// Swiping between pages, back and forward.
     swipe: skaera::widgets::navigation::SwipeState,
+    /// While the page before (or, `true`, after) is drawn for a swipe: its
+    /// Back and Forward are as they'll be there.
+    stepped: Option<bool>,
     /// The folder a swipe uncovered, shown as it was until it's listed.
     arriving: Option<std::rc::Rc<DepartingDirectory>>,
     /// Browse's list was gone back to from the folder shown before it, so
@@ -990,6 +1008,8 @@ struct Browser {
     list_over: bool,
     /// The page of Settings chosen last, shown when it opens again.
     settings_page: view::SettingsPage,
+    /// The folders kept out of Recent as Settings shows them, coming and going.
+    hidden_list: std::cell::RefCell<Option<view::HiddenList>>,
     /// Counts the dialogs opened, so each is drawn under an id of its own
     /// (`view::overlay`).
     dialog_serial: usize,
@@ -997,7 +1017,7 @@ struct Browser {
     /// coming, as the conflict dialog compares them.
     conflict_files: Option<[ConflictFile; 2]>,
     /// About's page and slide (the shared dialog's state), its scrolling
-    /// Aera's own: the first page's here, the others' `dialog_scroll`.
+    /// Jellyfiche's own: the first page's here, the others' `dialog_scroll`.
     about: Entity<skaera::widgets::about::AboutState>,
     about_details: Vec<(SharedString, SharedString)>,
     about_home_scroll: view::Scroll,
@@ -1116,7 +1136,7 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        // The shared widgets (the focus ring) draw in Aera's scheme and accent.
+        // The shared widgets (the focus ring) draw in Jellyfiche's scheme and accent.
         design::sync_style(cx);
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
         let (drive_tx, drive_rx) = async_channel::bounded(1);
@@ -1352,6 +1372,8 @@ impl Browser {
             told: None,
             told_at: Rc::default(),
             drop_on_places: false,
+            drag_place: None,
+            drag_pins: false,
             batch: None,
             shares: Vec::new(),
             devices: Vec::new(),
@@ -1412,7 +1434,7 @@ impl Browser {
             preview_epoch: 0,
             invalidate_on_done: false,
             preview_dir: path.clone(),
-            on_gvfs: aera_core::watch::gvfs(&path),
+            on_gvfs: jellyfiche_core::watch::gvfs(&path),
             app_folders: HashMap::new(),
             app_folders_kept: HashMap::new(),
             versions: Default::default(),
@@ -1447,6 +1469,7 @@ impl Browser {
             logout_hold: None,
             select: false,
             select_reveal: motion::VisibilityFade::over(ENTER, EXIT),
+            select_bar: skaera::widgets::motion::Track::new(SNAP, EXIT, 0.),
             unticking: Default::default(),
             cols: 1,
             sidebar_scroll: Default::default(),
@@ -1465,9 +1488,11 @@ impl Browser {
             page_slide: None,
             slide_held: false,
             swipe: Default::default(),
+            stepped: None,
             arriving: None,
             list_over: false,
             settings_page: Default::default(),
+            hidden_list: Default::default(),
             dialog_serial: 0,
             conflict_files: None,
             about: cx.new(|_| skaera::widgets::about::AboutState::new()),
@@ -1528,7 +1553,7 @@ impl Browser {
             found_places: vec![],
             bookmarks: places::bookmarks_file(),
             animations: true,
-            touch: std::env::var_os("AERA_TOUCH").is_some(),
+            touch: std::env::var_os("JELLYFICHE_TOUCH").is_some(),
         };
         cx.observe_window_activation(window, |s, w, cx| {
             // Network locations, phones and cameras may have come or gone
@@ -1762,7 +1787,7 @@ impl Browser {
         self.invalidate_on_done = false;
         self.preview_dir = self.here().path.clone();
         self.preview_epoch = self.jobs.new_previews();
-        self.on_gvfs = aera_core::watch::gvfs(&self.preview_dir);
+        self.on_gvfs = jellyfiche_core::watch::gvfs(&self.preview_dir);
         self.load_app_folders(cx);
         self.pressed = None;
         self.file_press = None;
@@ -2553,7 +2578,7 @@ impl Browser {
             _ => None,
         };
         let initial = match &s {
-            Surface::Location => Some(aera_core::navigation::local_input(&self.here().path)),
+            Surface::Location => Some(jellyfiche_core::navigation::local_input(&self.here().path)),
             Surface::Search => Some(self.here().query.clone()),
             Surface::NewFolder => Some(String::new()),
             Surface::NewFile => Some("Untitled.txt".into()),
@@ -3039,7 +3064,7 @@ impl Browser {
         self.search_selected = saved.selected.into_iter().collect();
         if saved.select {
             self.select = true;
-            self.select_reveal.retarget(1., self.animations);
+            self.reveal_select();
         }
         self.search_status = if saved.status == "Searching…" {
             format!("{} matches", self.search_hits.len())
@@ -3463,12 +3488,12 @@ fn startup_appearance() -> (ColorScheme, Option<u32>) {
     ))
 }
 fn main() {
-    // First, before anything starts a thread: when Aera runs as one of
+    // First, before anything starts a thread: when Jellyfiche runs as one of
     // Skaera's sandboxed image decoders, this decodes and never returns.
     skaera::sandbox::dispatch();
     let mut args = std::env::args_os().skip(1);
     let first = args.next();
-    if let Some(code) = aera_core::media::dispatch_worker(first.as_deref(), &mut args) {
+    if let Some(code) = jellyfiche_core::media::dispatch_worker(first.as_deref(), &mut args) {
         std::process::exit(code);
     }
     if first.as_deref() == Some(std::ffi::OsStr::new("--measure-search")) {
@@ -3571,6 +3596,11 @@ fn main() {
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("/"));
     let path = std::path::absolute(path).expect("working directory");
+    jellyfiche_core::formerly::carry_over(
+        dirs::config_dir().as_deref(),
+        dirs::cache_dir().as_deref(),
+        dirs::state_dir().as_deref(),
+    );
     let settings_path = preferences::path().ok();
     let preferences = settings_path.as_deref().map(preferences::load).transpose();
     let order = preferences
@@ -3594,13 +3624,13 @@ fn main() {
     // Read the colour scheme before the first frame, so a light desktop never
     // sees a dark flash; changes after this arrive through the portal.
     let (scheme, accent) = startup_appearance();
-    // What a copy or extraction left half built when Aera last stopped
+    // What a copy or extraction left half built when Jellyfiche last stopped
     // partway goes, off the main thread.
     if let Some(state) = dirs::state_dir() {
-        let _ = leftovers::set_record_path(state.join("aera/staging"));
+        let _ = leftovers::set_record_path(state.join("jellyfiche/staging"));
         std::thread::spawn(leftovers::clear);
     }
-    // Screen readers reach Aera through AccessKit; SKAERA_NO_A11Y turns that
+    // Screen readers reach Jellyfiche through AccessKit; SKAERA_NO_A11Y turns that
     // off, should it ever misbehave.
     let app = Application::new();
     let app = if std::env::var_os("SKAERA_NO_A11Y").is_some() {
@@ -3625,7 +3655,7 @@ fn main() {
         .detach();
         cx.open_window(
             WindowOptions {
-                app_id: Some("aera".into()),
+                app_id: Some("jellyfiche".into()),
                 window_decorations: Some(WindowDecorations::Client),
                 window_background: WindowBackgroundAppearance::Transparent,
                 window_min_size: Some(size(px(320.), px(320.))),
@@ -3635,7 +3665,7 @@ fn main() {
                     cx,
                 ))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Aera".into()),
+                    title: Some("Jellyfiche".into()),
                 }),
                 ..Default::default()
             },

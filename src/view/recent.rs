@@ -4,7 +4,7 @@
 //! rows under each day's heading) in a page that scrolls as a whole: the
 //! views place, window and fill the items (grey when chosen, lit under
 //! the pointer); what's in an item, and how it answers a press, a hold or
-//! a drag, is Aera's, as a tile's is.
+//! a drag, is Jellyfiche's, as a tile's is.
 use super::*;
 use skaera::widgets::{GridLayout, GridView, Item, LazyRows, ListView, SelectionMode, Windowing};
 
@@ -175,6 +175,7 @@ impl Browser {
         let tab = self.here_mut();
         let old = tab.visit(false, page);
         tab.history.record(old, navigation);
+        self.recent_scroll.to_top();
         self.enter_recent(over_list, cx);
     }
 
@@ -216,14 +217,15 @@ impl Browser {
         self.recent_rows_top.set(None);
         self.recent_selected.clear();
         self.recent_motion.reset();
-        self.recent_items.clear();
+        // What it listed last stays until it's read again, so it doesn't
+        // open empty.
         self.load_recent(cx);
         self.watch_recent(cx);
         self.check_file_history(cx);
         cx.notify();
     }
 
-    /// Adds a file Aera opened to the shared history, as GNOME Files does,
+    /// Adds a file Jellyfiche opened to the shared history, as GNOME Files does,
     /// so Recent and other apps list it; not while file history is off.
     pub(crate) fn note_opened(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         // Nor are files opened in places hidden from Recent recorded.
@@ -379,7 +381,7 @@ impl Browser {
         if m.shift {
             let from = self.range_from.or(self.recent_focus).unwrap_or(to);
             self.range_from = Some(from);
-            self.recent_selected = aera_core::selection::range(&self.recent_items, from, to)
+            self.recent_selected = jellyfiche_core::selection::range(&self.recent_items, from, to)
                 .iter()
                 .map(|i| (i.path.clone(), i.inode))
                 .collect();
@@ -725,7 +727,7 @@ impl Browser {
             inode: item.inode,
             directory: item.directory,
             link: item.link,
-            version: None,
+            version: item.version,
         }
     }
 
@@ -745,7 +747,7 @@ impl Browser {
             return rows;
         }
         let e = Self::recent_entry(item);
-        let mut rows = vec![("Open".to_string(), Cmd::OpenMatch(recent_hit(item)))];
+        let mut rows = Vec::new();
         if !item.directory {
             rows.push(("Open with…".into(), Cmd::Launch(e.clone(), true)));
         }
@@ -759,7 +761,6 @@ impl Browser {
         if !self.select {
             rows.push(("Select".into(), Cmd::Select(e)));
         }
-        rows.push(("Copy path".into(), Cmd::CopyPath(item.path.clone())));
         rows
     }
 
@@ -1162,7 +1163,21 @@ impl Browser {
             .child(div().truncate().text_color(rgb(MUTED())).child(name))
     }
 
-    pub(super) fn recent_page(&mut self, corner: Pixels, cx: &mut Context<Self>) -> Div {
+    /// Recent's page; `elsewhere` as a swipe shows it before it's there,
+    /// as it was left, with nothing chosen and without the keyboard.
+    pub(super) fn recent_page(
+        &mut self,
+        elsewhere: bool,
+        corner: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let focus = if elsewhere {
+            self.recent_focus = None;
+            self.recent_selected.clear();
+            cx.focus_handle()
+        } else {
+            self.focus.clone()
+        };
         let now = now();
         let cards = self.recent_cards();
         let items = self.recent_items.clone();
@@ -1177,7 +1192,7 @@ impl Browser {
             .debug_selector(|| "recent-page".into())
             // With no items to hold the keyboard, it does, so window keys
             // such as Ctrl+W and Ctrl+Q have somewhere to go.
-            .when(items.is_empty(), |page| page.track_focus(&self.focus))
+            .when(items.is_empty(), |page| page.track_focus(&focus))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|s, e: &MouseDownEvent, w, cx| {
@@ -1266,7 +1281,7 @@ impl Browser {
                 lazy: self.recent_lazy.clone(),
                 scroll: self.recent_scroll.handle.clone(),
                 rows_top: self.recent_rows_top.clone(),
-                focus: self.focus.clone(),
+                focus,
                 current: self
                     .recent_focus
                     .filter(|at| *at < items.len())
@@ -1344,7 +1359,7 @@ impl RenderOnce for RecentViews {
                     .unwrap_or_else(|_| Item::new("", div()))
             }
         };
-        // Selection and keys are Aera's (`recent_key`): the views place
+        // Selection and keys are Jellyfiche's (`recent_key`): the views place
         // and fill the items.
         macro_rules! shown {
             ($view:expr, $current:expr, $focused:expr) => {{
@@ -1477,6 +1492,7 @@ mod list_tests {
     use crate::recent::{Day, Item};
     fn item(when: i64) -> Item {
         Item {
+            version: None,
             path: format!("/home/me/{when}.txt").into(),
             inode: 1,
             when,
@@ -1537,6 +1553,7 @@ mod caption_tests {
     #[test]
     fn names_read_as_the_file_view_writes_them() {
         let item = |name: &str| crate::recent::Item {
+            version: None,
             path: std::path::Path::new("/home/me/Pictures").join(name),
             inode: 1,
             directory: false,

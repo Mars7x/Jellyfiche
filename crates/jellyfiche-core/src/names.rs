@@ -134,7 +134,7 @@ pub fn single_name(name: &std::ffi::OsStr) -> bool {
         Some(std::path::Component::Normal(n)) if n == name
     )
 }
-/// Bytes as lowercase hex, two digits each: how Aera's own files store
+/// Bytes as lowercase hex, two digits each: how Jellyfiche's own files store
 /// paths, which may be any bytes.
 pub fn to_hex(bytes: &[u8]) -> String {
     use std::fmt::Write;

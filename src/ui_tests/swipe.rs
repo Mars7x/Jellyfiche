@@ -295,3 +295,59 @@ fn a_swipe_goes_back_in_its_own_pane(cx: &mut TestAppContext) {
     assert_eq!(path(w, &browser), root.path());
     assert_eq!(path(w, &pane), there);
 }
+
+/// Swiping to Recent brings its files in with it, as it last listed them,
+/// and they stay as it's read again.
+#[skaera::test]
+fn a_swipe_to_recent_shows_its_files_as_it_comes(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let file = elsewhere.path().join("notes.txt");
+    fs::write(&file, b"x").unwrap();
+    let (browser, w) = inside_child(cx, root.path(), size(px(1000.), px(500.)), 0.);
+    let item = crate::recent::Item {
+        version: None,
+        path: file.clone(),
+        inode: std::os::unix::fs::MetadataExt::ino(&file.metadata().unwrap()),
+        directory: false,
+        link: false,
+        when: 1,
+        downloaded: false,
+        captured: false,
+    };
+    w.update(|w, c| {
+        browser.update(c, |s, c| {
+            s.recent_file = None;
+            s.recent_downloads = None;
+            s.recent_sandboxes.clear();
+            s.dispatch(Cmd::ShowRecent, w, c);
+        })
+    });
+    w.run_until_parked();
+    w.update(|_, c| {
+        browser.update(c, |s, c| {
+            s.recent_load_generation += 1;
+            s.apply_recent(s.recent_load_generation, Ok(vec![item]), c);
+        })
+    });
+    draw(w);
+    let there = w.debug_bounds("recent-page").unwrap();
+    w.update(|w, c| browser.update(c, |s, c| s.dispatch(Cmd::Back, w, c)));
+    draw(w);
+    assert!(w.debug_bounds("recent-page").is_none());
+    let mut clock = TestClock::freeze();
+    let pages = w.debug_bounds("swiped-page").unwrap();
+    let step = f32::from(pages.size.width) / 10.;
+    fingers(w, &mut clock, pages.center(), &[(-step, 0.); 4]);
+    let coming = w.debug_bounds("recent-page").expect("comes in as it is");
+    assert!((f32::from(coming.left() - there.left()) - step * 6.).abs() < 1.5);
+    w.update(|_, c| {
+        let s = browser.read(c);
+        assert!(!s.here().recent);
+        assert_eq!(s.recent_items.len(), 1);
+    });
+    fingers(w, &mut clock, pages.center(), &[(-step, 0.); 4]);
+    lift(w, &mut clock, pages.center());
+    w.update(|_, c| assert!(browser.read(c).here().recent));
+    assert_eq!(w.debug_bounds("recent-page").unwrap(), there);
+}

@@ -3,7 +3,7 @@ use super::*;
 use skaera::widgets::collections::{REVEAL_ROOM, dnd};
 
 /// How long a cancelled drag takes to glide back to its tile.
-pub(super) const DRAG_RETURN_SECONDS: f32 = aera_core::drag_motion::RETURN_SECONDS;
+pub(super) const DRAG_RETURN_SECONDS: f32 = jellyfiche_core::drag_motion::RETURN_SECONDS;
 
 impl Browser {
     /// What a folder with nothing to show says instead: that it's empty,
@@ -81,7 +81,7 @@ impl Browser {
                         .focus_ring(&self.ring)
                         .build(&style, cx),
                 );
-            // Aera times the slide itself: it holds still while a
+            // Jellyfiche times the slide itself: it holds still while a
             // rubber-band selection is drawn.
             Some(
                 SearchBar::new("search-controls", searching)
@@ -350,7 +350,7 @@ impl Browser {
     /// which one the keyboard is on, draw the rubber band (reaching into
     /// the pane's padding), and answer the folder's arrows, Home, End and
     /// page keys, Ctrl+A, Ctrl+Space and Escape (`view_select`). What's in
-    /// an item, and how it answers a press, a hold or a drag, is Aera's
+    /// an item, and how it answers a press, a hold or a drag, is Jellyfiche's
     /// (`tile`, `result_tile`, `item_surface`), as are the search results'
     /// keys, which work from the search field too (`keys.rs`).
     fn file_view(
@@ -468,7 +468,7 @@ impl Browser {
     }
 
     /// Where the file view's items go, its lanes `lane` wide: a list's rows,
-    /// or Aera's own count of grid columns (`design::window_cols`, which
+    /// or Jellyfiche's own count of grid columns (`design::window_cols`, which
     /// keeps a narrowing window from gaining one), each tile in the middle
     /// of its lane.
     pub(super) fn file_layout(&self, lane: f32) -> skaera::widgets::GridLayout {
@@ -637,7 +637,7 @@ impl Browser {
         pages.child(content.bg(rgb(MAIN())).absolute().inset_0().px(px(MARGIN)))
     }
 
-    /// Aera's native drag drawn over its own window, centred on the pointer
+    /// Jellyfiche's native drag drawn over its own window, centred on the pointer
     /// at the size of the compositor's icon, which is hidden meanwhile: a
     /// drop or cancel then continues from what is on screen, with no frame
     /// between the icon going and a return appearing.
@@ -714,7 +714,7 @@ impl Browser {
             // It glides home decelerating, solid while it travels, and fades
             // only as it settles onto its tile, so it reads as the item going
             // back rather than a ghost dissolving on the way.
-            let (p, fade) = aera_core::drag_motion::returning(t * DRAG_RETURN_SECONDS);
+            let (p, fade) = jellyfiche_core::drag_motion::returning(t * DRAG_RETURN_SECONDS);
             let position = visual.from + (visual.origin - visual.from) * p;
             let width = visual.drag_size.width + (visual.size.width - visual.drag_size.width) * p;
             let height =

@@ -1,4 +1,4 @@
-pub use aera_core::linux::fd_path;
+pub use jellyfiche_core::linux::fd_path;
 use std::{
     fs::File,
     io,
@@ -11,14 +11,14 @@ fn open_target(path: &Path, inode: u64) -> io::Result<File> {
     let flags = OFlags::PATH | OFlags::CLOEXEC;
     let entry = File::from(open(path, flags | OFlags::NOFOLLOW, Mode::empty())?);
     let metadata = entry.metadata()?;
-    if !aera_core::catalog::listed_inode_matches(path, inode, metadata.ino()) {
+    if !jellyfiche_core::catalog::listed_inode_matches(path, inode, metadata.ino()) {
         return Err(io::Error::other("The selected item changed. Try again."));
     }
     let pin = if metadata.is_symlink() {
         let target = File::from(open(path, flags, Mode::empty())?);
         let current = std::fs::symlink_metadata(path)?;
         if current.dev() != metadata.dev()
-            || !aera_core::catalog::listed_inode_matches(path, inode, current.ino())
+            || !jellyfiche_core::catalog::listed_inode_matches(path, inode, current.ino())
         {
             return Err(io::Error::other("The selected link changed."));
         }
@@ -49,7 +49,7 @@ fn spawn_executable(file: File, path: &Path) -> io::Result<std::process::Child> 
     command
         .arg0(path)
         .current_dir(path.parent().unwrap_or(Path::new("/")))
-        // Aera's own startup tokens are spent; a child must not reuse them.
+        // Jellyfiche's own startup tokens are spent; a child must not reuse them.
         .env_remove("XDG_ACTIVATION_TOKEN")
         .env_remove("DESKTOP_STARTUP_ID")
         .stdin(std::process::Stdio::null());

@@ -11,6 +11,8 @@ pub struct Item {
     pub inode: u64,
     pub directory: bool,
     pub link: bool,
+    /// Which version of the file it is, for a picture kept of it.
+    pub version: Option<crate::catalog::Version>,
     /// When it was last used, in seconds since 1970.
     pub when: i64,
     /// That last use was its arrival in Downloads, not an opening.

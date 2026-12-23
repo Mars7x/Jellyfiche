@@ -3,7 +3,7 @@
 /// or appearing (an edge, a glide, a dialog's scrim, a drag's return)
 /// `MOVE_SECONDS`. Pages
 /// slide on the shared widgets' spring (`motion::page_progress`).
-/// They are the shared widgets' (`skaera::widgets::motion`), by Aera's names.
+/// They are the shared widgets' (`skaera::widgets::motion`), by Jellyfiche's names.
 pub const HIGHLIGHT_SECONDS: f32 = skaera::widgets::motion::QUICK;
 pub const MOVE_SECONDS: f32 = skaera::widgets::motion::MOVE;
 pub fn reveal(elapsed: std::time::Duration) -> (f32, bool) {
@@ -19,8 +19,8 @@ pub use skaera::widgets::motion::{elapsed, now};
 use std::time::Instant;
 /// An item removed from the folder, shrinking a little as it fades.
 pub struct Removal(Instant);
-/// The ease-out every glide in Aera shares, the core's so its curves match.
-pub use aera_core::drag_motion::ease;
+/// The ease-out every glide in Jellyfiche shares, the core's so its curves match.
+pub use jellyfiche_core::drag_motion::ease;
 impl Removal {
     pub fn new() -> Self {
         Self(now())
@@ -36,18 +36,18 @@ impl Removal {
 pub struct FilePress {
     pub path: std::path::PathBuf,
     pub inode: u64,
-    spring: aera_core::item_press::PressSpring,
+    spring: jellyfiche_core::item_press::PressSpring,
 }
 impl FilePress {
     pub fn new(path: std::path::PathBuf, inode: u64) -> Self {
         Self {
             path,
             inode,
-            spring: aera_core::item_press::PressSpring::new(now()),
+            spring: jellyfiche_core::item_press::PressSpring::new(now()),
         }
     }
 
-    pub const SLOP: f32 = aera_core::item_press::PressSpring::SLOP;
+    pub const SLOP: f32 = jellyfiche_core::item_press::PressSpring::SLOP;
 
     pub fn shown(&self) -> bool {
         self.spring.shown(now())

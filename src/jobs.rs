@@ -557,7 +557,7 @@ impl Jobs {
         self.preview_worker.call_once(|| {
             // Each preview runs in its own single-threaded worker process, so
             // a few in parallel fill a screen of tiles several times faster.
-            for _ in 0..aera_core::media::thumbnail_parallelism() {
+            for _ in 0..jellyfiche_core::media::thumbnail_parallelism() {
                 Self::worker(
                     self.stale.clone(),
                     self.results.clone(),

@@ -55,8 +55,9 @@ impl Browser {
     /// is twice the frame, so beyond 2 device pixels per point.
     pub(super) fn wants_sharp(&self) -> bool {
         !self.here().list
-            && aera_core::media::Rendition::for_thumbnail_scale(self.zoom() * self.display_scale)
-                == aera_core::media::Rendition::SharpThumbnail
+            && jellyfiche_core::media::Rendition::for_thumbnail_scale(
+                self.zoom() * self.display_scale,
+            ) == jellyfiche_core::media::Rendition::SharpThumbnail
     }
 
     /// Keeps the previews of `shown`, what's being drawn, before any of it
@@ -288,7 +289,7 @@ impl Browser {
             Some((backdrop, shown)) => faded_palette(accent_palette(), backdrop, shown),
             None => accent_palette(),
         };
-        // An iPhone app's folder: Aera's folder, empty, with the app's icon
+        // An iPhone app's folder: Jellyfiche's folder, empty, with the app's icon
         // where a folder's emblem goes, rather than its contents.
         if e.directory
             && let Some(icon) = self.app_folders.get(&e.name).and_then(|a| {
@@ -877,7 +878,7 @@ impl Browser {
                     s.cancel_file_drop(w, cx);
                     return;
                 }
-                // Left in place, so the import knows it for Aera's own drag.
+                // Left in place, so the import knows it for Jellyfiche's own drag.
                 if let Some(drag) = &s.drag_files {
                     let paths: Vec<_> = drag
                         .sources
@@ -1267,7 +1268,7 @@ impl Browser {
 
 /// Whether a file on a phone, camera or share (GVfs) gets a preview: a
 /// photo, a picture or a video (the decoder turns away one too large to
-/// fetch: `aera_core::media`), never a raw photo (tens of megabytes each).
+/// fetch: `jellyfiche_core::media`), never a raw photo (tens of megabytes each).
 fn gvfs_preview(e: &Entry, key: &str) -> bool {
     matches!(super::kind(e), "image" | "video")
         && !matches!(
@@ -1294,7 +1295,7 @@ fn fading_fill(fill: impl Into<Rgba>, opacity: f32, opaque: bool) -> Rgba {
 #[cfg(test)]
 mod tests {
     use super::gvfs_preview;
-    use aera_core::catalog::Entry;
+    use jellyfiche_core::catalog::Entry;
 
     #[test]
     fn on_a_phone_photos_and_videos_get_previews() {

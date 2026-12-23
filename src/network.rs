@@ -11,7 +11,7 @@ use std::{
 };
 /// `gio mount -o`, which prints a line whenever a volume or mount comes or
 /// goes and otherwise runs until it's stopped: dropping this stops it, and
-/// so does Aera ending, however it ends.
+/// so does Jellyfiche ending, however it ends.
 pub struct DeviceWatch {
     running: Arc<Mutex<Option<Child>>>,
     /// Closed on drop, which wakes the thread between two tries.
@@ -74,12 +74,12 @@ fn end(child: &mut Option<Child>) {
     }
 }
 /// Starts `gio mount -o`, to be ended by the kernel along with the thread
-/// that starts it, which reads it for as long as it runs: so when Aera
+/// that starts it, which reads it for as long as it runs: so when Jellyfiche
 /// quits, crashes or is killed, it isn't left behind.
 #[allow(unsafe_code)]
 fn spawn_watch(gio: &str) -> io::Result<Child> {
     use std::os::unix::process::CommandExt;
-    let aera = std::process::id();
+    let jellyfiche = std::process::id();
     let mut command = Command::new(gio);
     command
         .args(["mount", "-o"])
@@ -92,8 +92,8 @@ fn spawn_watch(gio: &str) -> io::Result<Child> {
             if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) == -1 {
                 return Err(io::Error::last_os_error());
             }
-            // Aera went before that was set: nothing would end it.
-            if libc::getppid() as u32 != aera {
+            // Jellyfiche went before that was set: nothing would end it.
+            if libc::getppid() as u32 != jellyfiche {
                 return Err(io::Error::from_raw_os_error(libc::ESRCH));
             }
             Ok(())
@@ -130,7 +130,7 @@ pub enum Mounted {
 const SCHEMES: [&str; 10] = [
     "smb", "sftp", "ssh", "ftp", "ftps", "dav", "davs", "afp", "nfs", "webdav",
 ];
-/// Whether `text` is a network address Aera can connect to.
+/// Whether `text` is a network address Jellyfiche can connect to.
 pub fn is_address(text: &str) -> bool {
     text.split_once("://")
         .is_some_and(|(scheme, rest)| SCHEMES.contains(&scheme) && !rest.is_empty())
@@ -204,7 +204,7 @@ impl Device {
 /// Where the phones and cameras found last are kept, so the next start
 /// shows them at once rather than after asking GVfs (about a second).
 fn remembered_file() -> Option<PathBuf> {
-    Some(dirs::cache_dir()?.join("aera/devices"))
+    Some(dirs::cache_dir()?.join("jellyfiche/devices"))
 }
 /// The phones and cameras found last that are still mounted (their folder
 /// is still there): shown while GVfs is asked again.

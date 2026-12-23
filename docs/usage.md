@@ -1,6 +1,6 @@
-# Using Aera
+# Using Jellyfiche
 
-How to use Aera, from finding a file to connecting a phone.
+How to use Jellyfiche, from finding a file to connecting a phone.
 
 - [Getting started](#getting-started)
 - [The window](#the-window)
@@ -24,8 +24,8 @@ How to use Aera, from finding a file to connecting a phone.
 
 ## Getting started
 
-Open Aera from your app grid. It starts in your Home folder. From a terminal,
-`aera` does the same and `aera <folder>` opens a folder.
+Open Jellyfiche from your app grid. It starts in your Home folder. From a terminal,
+`jellyfiche` does the same and `jellyfiche <folder>` opens a folder.
 
 - Click a folder to open it, or a file to open it in its usual app.
 - Right-click anything to see what you can do with it.
@@ -43,7 +43,7 @@ Open Aera from your app grid. It starts in your Home folder. From a terminal,
 Select a file to see its whole name and size at the bottom of the window. For a
 folder, you see how many items are in it.
 
-Drag the header to move the window. Aera remembers the window's size.
+Drag the header to move the window. Jellyfiche remembers the window's size.
 
 ### The sidebar
 
@@ -56,8 +56,11 @@ Drag the header to move the window. Aera remembers the window's size.
 | Drives | Drives, phones and cameras, when there are any |
 | Network | Servers you're connected to, when there are any |
 
-To pin a folder, drag it onto the sidebar, or right-click it and choose Pin to
-sidebar. Unpin from sidebar removes it.
+To pin a folder, drag it onto the sidebar, clear of the places there: the drag
+says Pin to sidebar. To unpin it, right-click it and choose Unpin from sidebar.
+
+Dropped onto a place, files go into that folder. Rest the drag there a moment
+longer and the folder opens.
 
 ### Split view
 
@@ -70,7 +73,7 @@ in the main menu. Do the same again to close it.
 
 ### Narrow windows
 
-In a narrow window, Aera works like a file app on a phone:
+In a narrow window, Jellyfiche works like a file app on a phone:
 
 - Two tabs run along the bottom: Recent and Browse. Browse starts with your
   places.
@@ -163,7 +166,7 @@ managers too. Pasting text or a picture makes a new file from it.
 
 ### If a name is taken
 
-Aera asks once for everything you're copying:
+Jellyfiche asks once for everything you're copying:
 
 | Choice | What happens |
 | --- | --- |
@@ -189,7 +192,6 @@ file and Paste.
 
 - Rename (Ctrl+R) changes a name.
 - Open with lets you choose another app.
-- Copy path puts the item's location on the clipboard.
 - Open terminal here starts your terminal in that folder.
 
 To rename several items at once, select them and press Ctrl+R:
@@ -205,29 +207,29 @@ You see every new name before anything changes. One Ctrl+Z undoes them all.
 Delete moves items to the Trash. To put one back, open Trash in the sidebar,
 right-click the item and choose Restore to original location.
 
-Empty Trash removes everything in it for good. Aera asks first, as this can't be
+Empty Trash removes everything in it for good. Jellyfiche asks first, as this can't be
 undone.
 
 Ctrl+Z undoes your last 32 actions: renames, moves, copies, new files, archives
 and moves to the Trash. Ctrl+Shift+Z does them again.
 
-- Undoing something Aera made moves it to the Trash.
+- Undoing something Jellyfiche made moves it to the Trash.
 - Undo never replaces a file. If it would have to, it stops and says why.
-- Undo starts afresh each time you open Aera.
+- Undo starts afresh each time you open Jellyfiche.
 
 ## Archives
 
-An archive is one file that holds many, such as a ZIP. Aera draws archives as
+An archive is one file that holds many, such as a ZIP. Jellyfiche draws archives as
 folders with a zip.
 
 - Click an archive to extract it into a new folder beside it. Your other files
   aren't touched, and only you can read what's extracted.
-- If it has a password, Aera asks for it.
+- If it has a password, Jellyfiche asks for it.
 - For an archive in several parts, keep the parts together and open any one.
 - To make an archive, select items, right-click and choose Compress. ZIP opens
   everywhere. tar.zst is faster to make.
 
-| Kind | File types Aera can extract |
+| Kind | File types Jellyfiche can extract |
 | --- | --- |
 | Archives | ZIP, ZIPX, 7z, RAR, TAR |
 | Compressed TAR | gz, xz, bz2, zst, lzma, lz4 |
@@ -253,7 +255,7 @@ To turn previews off, use Settings, Display, Thumbnails.
 
 ### Drives
 
-- Click a drive to open it. If it's encrypted, Aera asks for its passphrase.
+- Click a drive to open it. If it's encrypted, Jellyfiche asks for its passphrase.
 - Before you unplug a drive, right-click it and choose Eject.
 - Click an `.img` disk image to open it like a drive. It's read-only.
 
@@ -265,7 +267,7 @@ it to open it. You may need to unlock the phone first.
 ### Servers
 
 Press Ctrl+L and type the server's address, such as `smb://nas/photos` or
-`sftp://example.com`. Aera asks for a name and password if the server wants
+`sftp://example.com`. Jellyfiche asks for a name and password if the server wants
 them.
 
 Addresses can start with `smb://`, `sftp://`, `ftp://`, `ftps://`, `dav://`,
@@ -279,8 +281,8 @@ Opened, Downloaded or Captured.
 
 - The newest are large cards. The rest are listed by day.
 - Right-click a file and choose Open item location to go to its folder.
-- To keep a folder or drive out of Recent, right-click it and choose Hide from
-  Recent.
+- To keep a folder out of Recent, open Settings, Privacy and add it there.
+  The × beside it takes it off the list.
 - To stop keeping a history, turn off File history in Settings, Privacy.
 
 ## Settings
@@ -293,14 +295,14 @@ Open Settings from the main menu. Changes take effect at once.
 | Behaviour | Open items with a single or a double click |
 | Sorting | The default sort order, and Reset for folders with their own order |
 | Sidebar | Which standard folders are shown |
-| Privacy | File history, and the places hidden from Recent |
+| Privacy | File history, and the folders kept out of Recent |
 
 Light or dark style, the accent colour, animations and the order of the window's
 buttons follow your desktop's settings.
 
 ## Keyboard shortcuts
 
-Press Ctrl+? in Aera to see and search this list.
+Press Ctrl+? in Jellyfiche to see and search this list.
 
 | Keys | What they do |
 | --- | --- |
@@ -351,7 +353,7 @@ You can't yet drag items or pinch to zoom with your fingers.
 
 ## Screen readers
 
-Aera describes its window to screen readers such as Orca.
+Jellyfiche describes its window to screen readers such as Orca.
 
 - Buttons, switches, fields and menus say their name and state.
 - Files are a grid or list named by file, and the one you move to is read out.
@@ -365,15 +367,15 @@ An item's kind, its size and its position in the folder aren't read out yet.
 ## Files and privacy
 
 - A copy appears under its real name only once it's complete. If it's cancelled
-  or fails, nothing half made is left behind. If Aera itself stops partway, it
+  or fails, nothing half made is left behind. If Jellyfiche itself stops partway, it
   clears up the next time it starts.
 - Moving to another drive deletes an original only after it has been copied and
   only if it hasn't changed since.
 - Previews are made by separate, locked-down processes, so a damaged or harmful
   file can't reach your other files or the network.
-- Previews are kept in `~/.cache/aera`, up to 512 MB. You can delete that folder
+- Previews are kept in `~/.cache/jellyfiche`, up to 512 MB. You can delete that folder
   at any time.
-- Aera uses the network only for servers you connect to.
+- Jellyfiche uses the network only for servers you connect to.
 - The list of recent files is your desktop's, shared with your other apps.
 
 ## Troubleshooting
@@ -381,11 +383,11 @@ An item's kind, its size and its position in the folder aren't read out yet.
 | Problem | What to do |
 | --- | --- |
 | A file has no preview | Its type may not be supported, or it's too large to preview safely. It still opens as usual |
-| A phone doesn't show up | Unlock it and allow file access. Aera needs GVfs, the desktop's service for phones and servers |
+| A phone doesn't show up | Unlock it and allow file access. Jellyfiche needs GVfs, the desktop's service for phones and servers |
 | A file opens in the wrong app | Choose the default app in your desktop's settings |
-| Aera says no terminal app is installed | Install one, such as Ptyxis or Console |
+| Jellyfiche says no terminal app is installed | Install one, such as Ptyxis or Console |
 | An archive won't extract | Sparse TAR files and a few rare RAR and split ZIP kinds aren't supported |
 
-To report a problem, open About Aera in the main menu, then System details.
+To report a problem, open About Jellyfiche in the main menu, then System details.
 Copy puts the details on the clipboard, and Report a problem opens the project's
 page.
