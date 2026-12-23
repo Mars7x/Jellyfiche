@@ -114,8 +114,7 @@ named one, a dot between words, or an icon that doesn't ship.
 
 The palette is Skaera's, in light and dark. Jellyfiche adds two things:
 
-- Folders take the folder colours nearest to the desktop's accent, with shades
-  for light and dark.
+- Folders are in the accent, which keeps the hue chosen on the desktop.
 - Each file type has a colour, listed in `data/file_type_colours.csv` and shown
   in its label.
 

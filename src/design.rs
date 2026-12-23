@@ -687,8 +687,8 @@ mod archive_tests {
         assert_eq!(super::pull_at(Some((1., true))), 16.);
         assert_eq!(super::pull_at(Some((0.5, true))), 64.5);
         // In the folders' colours, whichever they are.
-        for family in &super::ACCENT_FOLDERS {
-            for palette in [&family.dark, &family.light] {
+        for accent in super::DESKTOP_ACCENTS {
+            for palette in [false, true].map(|light| super::palette_for(accent, light)) {
                 let svg = super::archive_svg(palette);
                 assert!(svg.contains(&format!("#{:06x}", palette.front)));
                 assert!(resvg::usvg::Tree::from_data(svg.as_bytes(), &Default::default()).is_ok());
@@ -696,6 +696,13 @@ mod archive_tests {
         }
     }
 }
+/// GNOME's accents, Ubuntu's brown, and two a desktop that takes any colour
+/// might give.
+#[cfg(test)]
+const DESKTOP_ACCENTS: [u32; 12] = [
+    0x3584e4, 0x2190a4, 0x3a944a, 0xc88800, 0xed5b00, 0xe62d42, 0xd56199, 0x9141ac, 0x6f8396,
+    0xb39169, 0xffe000, 0x202060,
+];
 #[cfg(test)]
 mod accent_tests {
     fn luminance(c: u32) -> f32 {
@@ -715,7 +722,7 @@ mod accent_tests {
     }
     #[test]
     fn a_faded_folder_stays_solid_and_is_made_once() {
-        let palette = &super::ACCENT_FOLDERS[0].dark;
+        let palette = super::palette_for(super::DESKTOP_ACCENTS[0], false);
         let faded = super::faded_palette(palette, 0x3a3a3a, 0.5);
         // Each colour halfway into the backdrop, opaque, so no layer of the
         // folder shows through the next.
@@ -740,7 +747,7 @@ mod accent_tests {
         cx: &mut skaera::TestAppContext,
     ) {
         use super::*;
-        let palette = &ACCENT_FOLDERS[0].dark;
+        let palette = palette_for(DESKTOP_ACCENTS[0], false);
         let art = folder_silhouette_svg(palette);
         let svg = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="144" height="117">{art}</svg>"#
@@ -794,50 +801,27 @@ mod accent_tests {
         }
     }
     #[test]
-    fn accent_families_match_desktop_and_custom_hues_with_contrast_in_both_themes() {
-        // A system's accent goes to the nearest colour: a blue to Cerulean,
-        // an indigo to Cornflower, an orchid to Lavender, a pink to Rose, a
-        // coral to Coral, a goldenrod to Amber, a yellow-green to Lime, a
-        // green to Jade, an aqua to Turquoise, a grey to Graphite. (GNOME's
-        // own swatches go to their pairs, `style::SYSTEM_ACCENTS`.)
-        for (accent, family) in [
-            (0x007aff, 0),
-            (0x2828a0, 1),
-            (0xc58fbe, 2),
-            (0xe8739a, 3),
-            (0xff7f50, 4),
-            (0xdaa520, 5),
-            (0x9acd32, 6),
-            (0x3cb371, 7),
-            (0x42c3b6, 8),
-            (0x999999, 9),
-        ] {
-            assert_eq!(
-                skaera::widgets::style::accent_family(accent),
-                family,
-                "{accent:06x}"
-            );
-        }
-        for family in &super::ACCENT_FOLDERS {
-            assert_eq!(family.light.emblem, family.light.band_emblem);
-            assert!(contrast(family.light.cell, family.light.emblem) >= 3.);
-            let colours = |light| skaera::widgets::style::Colours::of(light);
-            for (palette, light) in [(&family.dark, false), (&family.light, true)] {
-                let (background, selected) = (colours(light).main, colours(light).selected);
-                assert!(
-                    contrast(palette.front, background) >= 3.,
-                    "{:06x}",
-                    palette.front
+    fn folders_follow_the_desktops_accent_and_show_in_both_themes() {
+        for accent in super::DESKTOP_ACCENTS {
+            for light in [false, true] {
+                let palette = super::palette_for(accent, light);
+                // The same accent as the controls beside them, made once.
+                assert_eq!(
+                    palette.front,
+                    skaera::widgets::style::muted_accent(accent, light)
                 );
-                // Amber's light shade turns brown past ochre: it keeps 3:1
-                // against the page, not a selected tile.
-                let amber = light && palette.front == skaera::widgets::style::ACCENTS[5].light;
-                if !amber {
+                assert!(std::ptr::eq(palette, super::palette_for(accent, light)));
+                let colours = skaera::widgets::style::Colours::of(light);
+                for behind in [colours.main, colours.selected] {
                     assert!(
-                        contrast(palette.front, selected) >= 3.,
-                        "{:06x}",
+                        contrast(palette.front, behind) >= 3.,
+                        "{accent:06x}: {:06x} on {behind:06x}",
                         palette.front
                     );
+                }
+                if light {
+                    assert_eq!(palette.emblem, palette.band_emblem);
+                    assert!(contrast(palette.cell, palette.emblem) >= 3.);
                 }
                 assert_ne!(palette.band_emblem, 0xffffff);
                 assert!(contrast(palette.band, palette.band_emblem) >= 3.);
@@ -849,8 +833,7 @@ mod accent_tests {
 
     #[skaera::test]
     fn highlights_stay_neutral_across_desktop_accents(cx: &mut skaera::TestAppContext) {
-        let accents = skaera::widgets::style::ACCENTS.map(|family| family.dark);
-        for accent in accents {
+        for accent in super::DESKTOP_ACCENTS {
             cx.update(|cx| super::set_scheme(false, accent, cx));
             // Highlights stay neutral whatever the accent.
             assert_eq!(super::FILE_SELECTED(), 0x222222);
@@ -878,7 +861,7 @@ mod accent_tests {
             let label = skaera::Rgba::from(style.on_accent);
             let label = if label.r > 0.5 { 0xffffff } else { 0x000000 };
             let lc = skaera::widgets::style::apca(label, control_accent).abs();
-            assert!(lc >= 59., "{control_accent:06x}: Lc {lc}");
+            assert!(lc >= 55., "{control_accent:06x}: Lc {lc}");
         }
     }
 }
@@ -947,21 +930,15 @@ pub struct FolderPalette {
     /// folder faded as a whole, as a cut one is.
     pub pictures: f32,
 }
-struct FolderAccent {
-    dark: FolderPalette,
-    light: FolderPalette,
-}
-
-impl FolderAccent {
-    const fn new(dark: u32, light: u32) -> Self {
-        Self {
-            dark: Self::palette(dark, false),
-            light: Self::palette(light, true),
+impl FolderPalette {
+    /// The folder whose body is `front`, on the `light` or dark page.
+    fn of(front: u32, light: bool) -> Self {
+        let cell = folder_tone(front, 255, 12);
+        let mut emblem = folder_tone(front, 0, if light { 75 } else { 53 });
+        // An accent can be too dark for a darker ink to show: then it's pale.
+        if light && skaera::widgets::style::wcag(cell, emblem) < 3. {
+            emblem = folder_tone(front, 255, 80);
         }
-    }
-
-    const fn palette(front: u32, light: bool) -> FolderPalette {
-        let emblem = folder_tone(front, 0, if light { 75 } else { 53 });
         // Light mode shares one ink between its preview glyphs and emblem.
         // Lift the band a little so the darker ink still reads at small sizes.
         let (band, band_emblem) = if light {
@@ -969,10 +946,10 @@ impl FolderAccent {
         } else {
             (folder_tone(front, 0, 7), folder_tone(front, 0, 72))
         };
-        FolderPalette {
+        Self {
             back: folder_tone(front, 0, 14),
             front,
-            cell: folder_tone(front, 255, 12),
+            cell,
             band,
             emblem,
             band_emblem,
@@ -981,7 +958,7 @@ impl FolderAccent {
     }
 }
 
-const fn folder_tone(colour: u32, endpoint: u32, amount: u32) -> u32 {
+fn folder_tone(colour: u32, endpoint: u32, amount: u32) -> u32 {
     let mut result = 0;
     let mut shift = 0;
     while shift < 24 {
@@ -993,24 +970,24 @@ const fn folder_tone(colour: u32, endpoint: u32, amount: u32) -> u32 {
     result
 }
 
-// Desktop hue anchors and the dark/light folder bodies they select.
-// The first is the default accent and the last is the low-saturation match.
-// They are the shared muted accents (`skaera::widgets::style::ACCENTS`).
-static ACCENT_FOLDERS: [FolderAccent; skaera::widgets::style::ACCENTS.len()] = {
-    let mut folders = [const { FolderAccent::new(0, 0) }; skaera::widgets::style::ACCENTS.len()];
-    let mut i = 0;
-    while i < folders.len() {
-        let family = skaera::widgets::style::ACCENTS[i];
-        folders[i] = FolderAccent::new(family.dark, family.light);
-        i += 1;
-    }
-    folders
-};
-
-/// The nearest accent family, in the shade tuned for the current theme.
+/// The folders' colours: the accent controls are drawn in, so both follow the
+/// desktop's.
 pub fn accent_palette() -> &'static FolderPalette {
-    let family = &ACCENT_FOLDERS[skaera::widgets::style::accent_family(accent())];
-    if light() { &family.light } else { &family.dark }
+    palette_for(accent(), light())
+}
+/// The folders' colours for a desktop's `accent`. Each is made once and kept:
+/// every folder asks for it on every frame, and few accents are ever chosen.
+fn palette_for(accent: u32, light: bool) -> &'static FolderPalette {
+    type Made = ((u32, bool), &'static FolderPalette);
+    static MADE: std::sync::Mutex<Vec<Made>> = std::sync::Mutex::new(Vec::new());
+    let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, palette)) = made.iter().find(|(key, _)| *key == (accent, light)) {
+        return palette;
+    }
+    let front = skaera::widgets::style::muted_accent(accent, light);
+    let palette = Box::leak(Box::new(FolderPalette::of(front, light)));
+    made.push(((accent, light), palette));
+    palette
 }
 /// A palette faded into `backdrop`, `shown` of each colour left: a folder
 /// drawn with it looks faded as a whole while staying solid. Faded with

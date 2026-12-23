@@ -77,6 +77,11 @@ Changes that someone using Jellyfiche would notice, newest first.
 - System details has Report a problem beside Copy.
 - About says which licences Jellyfiche is under: MIT or Apache 2.0, at your choice.
 
+### Colours
+
+- The accent, on folders too, keeps the hue you chose on your desktop. Yellow used
+  to come out green.
+
 ### Tooltips
 
 - Tooltips stay away while a button's menu is open.
