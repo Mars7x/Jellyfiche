@@ -1,0 +1,617 @@
+//! A video playing: a thread that decodes a little ahead, hands on each frame
+//! when it's due by the sound's clock, and goes to an exact frame when asked.
+//!
+//! What it says is a [`Shown`], always the latest: whoever draws it may miss
+//! one, and never has a queue of old ones to get through.
+use crate::{
+    Time,
+    chip::Frame,
+    decode::Decoder,
+    mp4,
+    sound::{Song, Sound, Track},
+    source::{Picture, Source},
+    subtitles::Subtitles,
+};
+use std::{
+    collections::VecDeque,
+    fs::File,
+    io,
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering::Relaxed},
+        mpsc::{Receiver, RecvTimeoutError, Sender, channel},
+    },
+    time::{Duration, Instant},
+};
+
+/// Frames with whoever draws them: the one on screen, and the next.
+const DRAWN: usize = 2;
+/// The sound starts this long after it's asked for, at the most: past it,
+/// the picture goes on without.
+const SOUND: Duration = Duration::from_millis(400);
+/// The picture's clock is moved to the sound's when they're this far apart;
+/// closer, it's brought there bit by bit, which can't be seen.
+const APART: Time = 80_000_000;
+
+/// What there is to show now.
+#[derive(Clone, Default)]
+pub struct Shown {
+    pub frame: Option<Arc<Frame>>,
+    /// Where it is: the frame's time, or, with sound alone, what's heard.
+    pub at: Time,
+    pub playing: bool,
+    /// It played to its end.
+    pub ended: bool,
+    /// Looking for the frame asked for.
+    pub seeking: bool,
+    /// The last ask to go somewhere that's been done.
+    reached: u64,
+    /// It couldn't go on.
+    pub failed: bool,
+}
+
+/// What a file is.
+#[derive(Clone, Debug)]
+pub struct About {
+    pub picture: Option<Picture>,
+    pub length: Time,
+    pub tracks: Vec<Track>,
+    pub song: Song,
+}
+
+/// Plays one file. Dropped, it stops, and its thread ends.
+pub struct Player {
+    pub about: About,
+    /// What's said in it, by track.
+    pub subtitles: Arc<Subtitles>,
+    asks: Sender<Ask>,
+    /// How many times it's been asked to go somewhere.
+    went: AtomicU64,
+    shown: Arc<Mutex<Shown>>,
+}
+#[derive(Debug)]
+enum Ask {
+    Play,
+    Pause,
+    /// To a time: exactly there, or, for a finger on its way past, near it.
+    Go(Time, bool, u64),
+    Speed(f64),
+    Mute(bool),
+    Track(Track),
+}
+
+impl Player {
+    /// Opens a video, or sound alone. `woken` is called on the player's
+    /// thread whenever there's something new to show.
+    pub fn open(file: File, path: &Path, woken: impl Fn() + Send + 'static) -> io::Result<Self> {
+        let file = Arc::new(file);
+        let kept = file.clone();
+        let sound = Sound::open(file.clone());
+        let video = Source::open(file).and_then(|source| {
+            let chip = Decoder::open(&source.picture)?;
+            Ok(Video {
+                source,
+                chip,
+                ready: VecDeque::new(),
+                behind: VecDeque::new(),
+                given: None,
+                early: Time::MIN,
+                lone: None,
+                room: 3,
+                over: false,
+                first: None,
+            })
+        });
+        let (video, sound) = match (video, sound) {
+            (Err(error), Err(_)) => return Err(error),
+            (video, sound) => (video.ok(), sound.ok()),
+        };
+        let heard = sound.as_ref().and_then(|sound| sound.length);
+        let about = About {
+            picture: video.as_ref().map(|video| video.source.picture.clone()),
+            length: match &video {
+                Some(video) if video.source.length > 0 => video.source.length,
+                _ => heard.unwrap_or(0),
+            },
+            tracks: sound.as_ref().map_or(vec![], |sound| sound.tracks.clone()),
+            song: sound
+                .as_ref()
+                .map(|sound| sound.song.clone())
+                .unwrap_or_default(),
+        };
+        let subtitles = match &video {
+            Some(video) => {
+                let said = video.source.subtitles.clone();
+                // One in a Matroska file is kept as it's read past instead.
+                let _ = mp4::subtitles(&kept, &said);
+                said.beside(path);
+                said
+            }
+            None => Arc::default(),
+        };
+        let (asks, asked) = channel();
+        let shown = Arc::<Mutex<Shown>>::default();
+        let playing = Playing {
+            video,
+            sound,
+            length: about.length,
+            speed: 1.,
+            clock: Clock::Still(0),
+            target: Some((0, true)),
+            number: 0,
+            again: false,
+            shown: shown.clone(),
+            woken: Box::new(woken),
+        };
+        std::thread::Builder::new()
+            .name("video".into())
+            .spawn(move || playing.run(&asked))?;
+        Ok(Player {
+            about,
+            subtitles,
+            asks,
+            went: AtomicU64::new(0),
+            shown,
+        })
+    }
+    pub fn shown(&self) -> Shown {
+        let shown = lock(&self.shown).clone();
+        Shown {
+            seeking: shown.frame.is_none() || shown.reached != self.went.load(Relaxed),
+            ..shown
+        }
+    }
+    pub fn play(&self) {
+        self.ask(Ask::Play);
+    }
+    pub fn pause(&self) {
+        self.ask(Ask::Pause);
+    }
+    /// To the frame that shows at `to`.
+    pub fn go(&self, to: Time) {
+        self.went(to, true);
+    }
+    /// To about `to`, as soon as can be: a finger is on its way past.
+    pub fn pass(&self, to: Time) {
+        self.went(to, false);
+    }
+    fn went(&self, to: Time, exact: bool) {
+        let number = self.went.fetch_add(1, Relaxed) + 1;
+        self.ask(Ask::Go(to, exact, number));
+    }
+    pub fn speed(&self, speed: f64) {
+        self.ask(Ask::Speed(speed));
+    }
+    pub fn mute(&self, muted: bool) {
+        self.ask(Ask::Mute(muted));
+    }
+    pub fn track(&self, track: &Track) {
+        self.ask(Ask::Track(track.clone()));
+    }
+    fn ask(&self, ask: Ask) {
+        // Refused, its thread has stopped, and said so in what's shown.
+        let _ = self.asks.send(ask);
+    }
+}
+/// Whoever broke it left whole values behind.
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|broken| broken.into_inner())
+}
+
+/// The pictures, decoded in order from a keyframe.
+struct Video {
+    source: Source,
+    chip: Decoder,
+    /// Decoded and not due yet.
+    ready: VecDeque<Arc<Frame>>,
+    /// The frames before the one showing, and it, last.
+    behind: VecDeque<Arc<Frame>>,
+    /// The latest time of a packet given since the last seek.
+    given: Option<Time>,
+    /// Frames from before this are decoded and not kept. It's set by a seek and
+    /// stays, so that those after it are every one there is.
+    early: Time,
+    /// The keyframe a seek began at, when those after it weren't kept.
+    lone: Option<Time>,
+    /// How many frames can be kept in all.
+    room: usize,
+    over: bool,
+    /// The film's first frame, when that's later than the last place sought:
+    /// it shows until then.
+    first: Option<Time>,
+}
+impl Video {
+    fn frame(&self) -> Time {
+        self.source.picture.frame
+    }
+    /// Nothing's come out since the last seek.
+    fn cold(&self) -> bool {
+        self.given.is_some() && self.ready.is_empty() && self.behind.is_empty()
+    }
+    /// The end of the file, and every frame of it has come out.
+    fn over(&self) -> bool {
+        self.chip.finished() && self.ready.is_empty()
+    }
+    /// The frame that shows at `at`, if it's one of those about.
+    fn have(&self, at: Time) -> Option<Arc<Frame>> {
+        let earliest = self.behind.front().or(self.ready.front());
+        if let Some(frame) = earliest.filter(|frame| self.first.is_some() && at < frame.at) {
+            return Some(frame.clone());
+        }
+        let next = self.behind.iter().chain(&self.ready).skip(1);
+        // A frame shows until the next, but for one whose next wasn't kept.
+        for (frame, next) in self.behind.iter().chain(&self.ready).zip(next) {
+            if (frame.at..next.at).contains(&at) && self.lone != Some(frame.at) {
+                return Some(frame.clone());
+            }
+        }
+        let last = self.ready.back().or(self.behind.back())?;
+        let shows = last.at..last.at + self.frame();
+        (shows.contains(&at) || self.chip.finished() && at >= last.at).then(|| last.clone())
+    }
+    /// Starts again from the keyframe before `to`, unless going on from here
+    /// gets there sooner.
+    fn seek(&mut self, to: Time) -> io::Result<()> {
+        let from = self.ready.back().or(self.behind.back()).map(|f| f.at);
+        let near = from.is_some_and(|from| (from..from + 40 * self.frame()).contains(&to));
+        if near && !self.over {
+            return Ok(());
+        }
+        self.ready.clear();
+        self.behind.clear();
+        let key = self.source.seek(to)?;
+        self.first = (key > to).then_some(key);
+        self.chip.flush()?;
+        self.early = to - (self.room / 2) as Time * self.frame();
+        (self.given, self.lone, self.over) = (None, None, false);
+        Ok(())
+    }
+    /// Gives the chip what it has room for, and takes what's ready.
+    fn work(&mut self) -> io::Result<()> {
+        while !self.over && self.chip.hungry()? {
+            match self.source.next()? {
+                Some(packet) => {
+                    // The first is kept, to have something to show at once.
+                    let seen = packet.at >= self.early || self.given.is_none();
+                    if packet.at < self.early && self.given.is_none() {
+                        self.lone = Some(packet.at);
+                    }
+                    self.given = self.given.max(Some(packet.at));
+                    self.chip.give(packet, seen)?;
+                }
+                None => {
+                    self.over = true;
+                    self.chip.finish()?;
+                }
+            }
+        }
+        while self.ready.len() + self.behind.len() < self.room {
+            let Some(frame) = self.chip.frame()? else {
+                break;
+            };
+            self.ready.push_back(Arc::new(frame));
+            self.room = self.chip.spare().saturating_sub(DRAWN).max(3);
+        }
+        Ok(())
+    }
+    /// Moves on to the frame that shows at `at`; it, if that's another.
+    fn turn(&mut self, at: Time) -> Option<Arc<Frame>> {
+        let mut turned = None;
+        while self.ready.front().is_some_and(|frame| frame.at <= at) {
+            turned = self.ready.pop_front();
+            self.behind.extend(turned.clone());
+        }
+        while self.behind.len() > self.room / 2 {
+            self.behind.pop_front();
+        }
+        turned
+    }
+}
+
+/// What time it is in the file.
+#[derive(Clone, Copy, Debug)]
+enum Clock {
+    Still(Time),
+    /// Ready to go from here, once the sound's heard, or it's been too long.
+    Waiting(Time, Instant),
+    Going(Time, Instant),
+}
+
+struct Playing {
+    video: Option<Video>,
+    sound: Option<Sound>,
+    length: Time,
+    speed: f64,
+    clock: Clock,
+    /// The time asked for and not reached yet, and whether exactly.
+    target: Option<(Time, bool)>,
+    /// Which ask that is.
+    number: u64,
+    /// It's to seek afresh once the seek before has shown something.
+    again: bool,
+    shown: Arc<Mutex<Shown>>,
+    woken: Box<dyn Fn() + Send>,
+}
+
+impl Playing {
+    fn run(mut self, asked: &Receiver<Ask>) {
+        let mut wait = Duration::ZERO;
+        loop {
+            let first = match asked.recv_timeout(wait) {
+                Ok(ask) => Some(ask),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
+            // Only the last place asked for matters.
+            let mut go = None;
+            for ask in first.into_iter().chain(asked.try_iter()) {
+                match ask {
+                    Ask::Go(to, exact, number) => {
+                        self.number = number;
+                        go = Some((to, exact));
+                    }
+                    ask => self.does(ask),
+                }
+            }
+            let done = match go {
+                Some((to, exact)) => self.go(to, exact),
+                None => Ok(()),
+            };
+            match done.and_then(|()| self.step()) {
+                Ok(next) => wait = next,
+                Err(_) => {
+                    self.stop();
+                    self.say(|shown| shown.failed = true);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn does(&mut self, ask: Ask) {
+        match ask {
+            Ask::Play => {
+                if lock(&self.shown).ended {
+                    // Again, from the start.
+                    let _ = self.go(0, true);
+                }
+                self.start();
+            }
+            Ask::Pause => self.stop(),
+            Ask::Speed(speed) => {
+                let going = self.going();
+                self.stop();
+                self.speed = speed.clamp(0.1, 8.);
+                if going {
+                    self.start();
+                }
+            }
+            Ask::Mute(muted) => {
+                if let Some(sound) = &self.sound {
+                    sound.mute(muted);
+                }
+            }
+            Ask::Track(track) => {
+                let going = self.going();
+                self.stop();
+                if let Some(sound) = &self.sound {
+                    sound.choose(&track);
+                }
+                if going {
+                    self.start();
+                }
+            }
+            Ask::Go(..) => {}
+        }
+    }
+
+    fn going(&self) -> bool {
+        !matches!(self.clock, Clock::Still(_))
+    }
+    fn now(&self) -> Time {
+        match self.clock {
+            Clock::Still(at) | Clock::Waiting(at, _) => at,
+            Clock::Going(at, since) => {
+                at + (since.elapsed().as_nanos() as f64 * self.speed) as Time
+            }
+        }
+    }
+    fn start(&mut self) {
+        if self.going() {
+            return;
+        }
+        let from = self.target.map_or(self.now(), |(to, _)| to);
+        self.clock = Clock::Waiting(from, Instant::now());
+        if self.target.is_none() {
+            self.sound_from(from);
+        }
+        self.say(|shown| (shown.playing, shown.ended) = (true, false));
+    }
+    fn sound_from(&self, from: Time) {
+        if let Some(sound) = &self.sound {
+            sound.play(from, self.speed);
+        }
+    }
+    fn stop(&mut self) {
+        // On the frame that shows, not between it and the next.
+        let at = match &self.video {
+            Some(video) if self.target.is_none() => video.behind.back().map(|frame| frame.at),
+            _ => None,
+        };
+        self.clock = Clock::Still(at.unwrap_or(self.now()));
+        if let Some(sound) = &self.sound {
+            sound.pause();
+        }
+        self.say(|shown| shown.playing = false);
+    }
+
+    fn go(&mut self, to: Time, exact: bool) -> io::Result<()> {
+        let last = self.length - self.video.as_ref().map_or(0, Video::frame);
+        let to = to.clamp(0, last.max(0));
+        if self.going() {
+            // It goes on from there once it's reached.
+            self.clock = Clock::Waiting(to, Instant::now());
+            if let Some(sound) = &self.sound {
+                sound.pause();
+            }
+        } else {
+            self.clock = Clock::Still(to);
+        }
+        self.target = Some((to, exact));
+        self.again = false;
+        if let Some(video) = &mut self.video
+            && video.have(to).is_none()
+        {
+            // A finger dragging asks faster than any frame can come: each
+            // seek is let show something before the next begins.
+            if !exact && video.cold() {
+                self.again = true;
+            } else {
+                video.seek(to)?;
+            }
+        }
+        self.say(|shown| shown.ended = false);
+        Ok(())
+    }
+
+    /// Does what there is to do now; how long until there's more.
+    fn step(&mut self) -> io::Result<Duration> {
+        const SOON: Duration = Duration::from_millis(2);
+        const NEVER: Duration = Duration::from_secs(3600);
+        if let Some((to, exact)) = self.target {
+            let Some(video) = &mut self.video else {
+                self.reached(to);
+                return Ok(Duration::ZERO);
+            };
+            video.work()?;
+            if let Some(frame) = video.have(to) {
+                video.turn(frame.at);
+                let at = frame.at;
+                self.show(frame);
+                self.reached(at);
+                return Ok(Duration::ZERO);
+            }
+            if self.again && !video.cold() {
+                self.again = false;
+                if let Some(frame) = video.ready.front().cloned() {
+                    self.show(frame);
+                }
+                if let Some(video) = &mut self.video {
+                    video.seek(to)?;
+                }
+                return Ok(Duration::ZERO);
+            }
+            // On the way: whatever's nearest, for a finger passing.
+            if let Some(frame) = video.turn(to)
+                && !exact
+            {
+                self.show(frame);
+            }
+            if self.video.as_ref().is_some_and(Video::over) {
+                // Past the last frame, which is as near as can be.
+                self.reached(to);
+                return Ok(Duration::ZERO);
+            }
+            if let Some(video) = &mut self.video {
+                video.chip.wait(Duration::from_millis(4))?;
+            }
+            return Ok(Duration::ZERO);
+        }
+        if let Some(video) = &mut self.video {
+            video.work()?;
+        }
+        if let Clock::Waiting(at, since) = self.clock {
+            let heard = self.sound.as_ref().map(Sound::now);
+            let late = since.elapsed() > SOUND;
+            match heard {
+                Some(None) if !late => return Ok(SOON),
+                Some(Some(heard)) => self.clock = Clock::Going(heard, Instant::now()),
+                _ => self.clock = Clock::Going(at, Instant::now()),
+            }
+        }
+        if !self.going() {
+            // Some frames are still on their way, to be ready to play.
+            let filling = self
+                .video
+                .as_ref()
+                .is_some_and(|video| video.ready.is_empty() && !video.chip.finished());
+            return Ok(if filling { 8 * SOON } else { NEVER });
+        }
+        self.keep_time();
+        let now = self.now();
+        let ended = match &self.video {
+            Some(video) => video.over() && now >= self.last_ends(),
+            None => self.sound.as_ref().is_none_or(Sound::ended),
+        };
+        if ended {
+            self.stop();
+            self.say(|shown| shown.ended = true);
+            return Ok(NEVER);
+        }
+        let Some(video) = &mut self.video else {
+            self.say(|shown| shown.at = now);
+            return Ok(Duration::from_millis(100));
+        };
+        let turned = video.turn(now);
+        let due = video.ready.front().map(|frame| frame.at);
+        if let Some(frame) = turned {
+            self.show(frame);
+        }
+        Ok(match due {
+            Some(due) => {
+                let left = (due - now).max(0) as f64 / self.speed;
+                Duration::from_nanos(left as u64)
+            }
+            // Behind: as soon as there's one.
+            None => SOON,
+        })
+    }
+
+    /// When the last frame has been up for its time.
+    fn last_ends(&self) -> Time {
+        let video = self.video.as_ref();
+        video.map_or(0, |video| {
+            video.behind.back().map_or(0, |frame| frame.at) + video.frame()
+        })
+    }
+
+    /// Brings the clock to the sound's.
+    fn keep_time(&mut self) {
+        let Clock::Going(at, since) = self.clock else {
+            return;
+        };
+        let Some(heard) = self.sound.as_ref().and_then(Sound::now) else {
+            return;
+        };
+        let apart = heard - self.now();
+        let by = match apart.abs() {
+            APART.. => apart,
+            _ => apart / 32,
+        };
+        self.clock = Clock::Going(at + by, since);
+    }
+
+    /// The place asked for is reached.
+    fn reached(&mut self, at: Time) {
+        self.target = None;
+        if self.going() {
+            self.clock = Clock::Waiting(at, Instant::now());
+            self.sound_from(at);
+        } else {
+            self.clock = Clock::Still(at);
+        }
+        let number = self.number;
+        self.say(|shown| (shown.reached, shown.at) = (number, at));
+    }
+    fn show(&self, frame: Arc<Frame>) {
+        self.say(|shown| {
+            shown.at = frame.at;
+            shown.frame = Some(frame);
+        });
+    }
+    fn say(&self, change: impl FnOnce(&mut Shown)) {
+        change(&mut lock(&self.shown));
+        (self.woken)();
+    }
+}

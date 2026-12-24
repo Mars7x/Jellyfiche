@@ -9,6 +9,8 @@ looks is in [Design](design.md).
 - [Threads and listing](#threads-and-listing)
 - [File safety](#file-safety)
 - [Previews and their sandbox](#previews-and-their-sandbox)
+- [PDFs](#pdfs)
+- [Playing video and sound](#playing-video-and-sound)
 - [Archives](#archives)
 - [Working with the desktop](#working-with-the-desktop)
 - [Screen readers](#screen-readers)
@@ -52,8 +54,9 @@ touchscreen. To check those without disturbing your own session:
 | `src/` | The window, built on Skaera |
 | `src/ui_tests/` | Tests that drive the window |
 | `crates/jellyfiche-core/` | Everything that needs no window: listing, search, file jobs, archives, previews |
+| `crates/jellyfiche-player/` | Plays video and sound, with no toolkit in it |
 | `tests/` | Tests of the preview processes, and their sample files |
-| `data/` | The desktop entry, the app icon and the file type colours |
+| `data/` | The desktop entry, what the desktop needs for the file picker, the app icon and the file type colours |
 | `assets/` | Logos of operating systems |
 | `scripts/` | The installer, the hand-drawn control check, and makers of sample files |
 | `bench/` | Speed measurements |
@@ -76,6 +79,8 @@ touchscreen. To check those without disturbing your own session:
 | Background work and textures | `src/jobs.rs`, `src/media.rs` |
 | Sizes, colours and timings | `src/design.rs`, `src/motion.rs` |
 | Servers, phones and cameras | `src/network.rs` |
+| The file picker for other apps | `src/picker/` |
+| Quick look, its seek bar and editing | `src/quick/` |
 
 A change to how an item is pressed, picked, opened or dragged belongs in
 `view/item.rs`, so that every view gets it.
@@ -179,6 +184,61 @@ A preview is at most 512 pixels, 1,024 for large tiles on a sharp display, and
 - Previews are kept in `~/.cache/jellyfiche/thumbnails/v2/large`. Past 512 MB, the
   cache is trimmed to 384 MB. The desktop's shared cache is never touched.
 
+## PDFs
+
+`jellyfiche-core`'s `pdf.rs` draws a PDF's pages with `hayro`, for Quick look.
+
+- It has a worker of its own, locked down as the preview worker is but with 1 GiB of
+  memory besides the file, which is mapped. The worker lives while the PDF is open, so
+  what it has read, and its fonts, serve every page.
+- `src/quick/leaves.rs` lays the pages out. Only those within a view of the one that
+  shows are drawn and kept, the one in the middle first.
+- A page gets 12 seconds. One that fails, or brings the worker down, stays blank, and
+  the next starts the worker again.
+- A PDF beside the one that shows has its first page drawn, ready for a swipe. Out of
+  sight, it keeps only the pages it was left at.
+- `cargo run -p jellyfiche-core --release --example pdf 1800 FILE` times a PDF and says
+  what its worker takes in memory.
+
+## Playing video and sound
+
+`jellyfiche-player` plays what Quick look shows. `player.rs` keeps the time and picks the
+frame, and each part below is on a thread of its own.
+
+| Part | Where |
+| --- | --- |
+| Finding frames in a file, and seeking | `source.rs`, with `mp4.rs`, `avi.rs`, `flv.rs`, `stream.rs` (MPEG's) and `own.rs` (their sound) |
+| Decoding by the video chip (V4L2) | `chip.rs` |
+| Decoding by the processor | `soft.rs` |
+| Choosing between the two | `decode.rs` |
+| Sound, and speed without a change of pitch | `sound.rs`, `stretch.rs` |
+| The small pictures on the seek bar | `strip.rs` |
+| Subtitles | `subtitles.rs` |
+| Trimming and turning without decoding | `trim.rs` |
+
+- A frame goes from the video chip to the graphics chip without being copied, as a
+  dma-buf, and Skaera draws it by itself: nothing else in the window is made again.
+- The video chip is tried first. If it refuses, or fails before its first frame, the
+  processor starts over from the same packets.
+- Sound keeps the time and the picture follows it. With no sound, a clock does.
+- Files that say when each frame is decoded and not when it's shown (AVI, and some
+  MKV) set `Picture::unordered`: the earliest time goes to the next frame out.
+- Trimming keeps the frames as they are. A part that begins between keyframes keeps
+  those before it, and an edit list hides them.
+- Unlike previews, this runs in Jellyfiche's own process. Its decoders are Rust, and one
+  that panics ends its thread and the playing, and not the app.
+
+To check a change, from `crates/jellyfiche-player` run an example on a film:
+
+| Example | What it says |
+| --- | --- |
+| `measure` | How fast it decodes and seeks, and whether each seek is to the exact frame |
+| `frames` | How far its frames are from a reference made by another decoder |
+| `watch` | Frames shown late, skipped or wrong while it plays |
+| `listen` | A file's sound: its length, loudness and clock |
+| `packets` | A film's packets, their times and keyframes |
+| `broken` | Whether a damaged film can make it panic or hang |
+
 ## Archives
 
 `extract.rs` reads archives, `archive_input.rs` joins ones in several parts, and
@@ -204,9 +264,30 @@ A preview is at most 512 pixels, 1,024 for large tiles on a sharp display, and
 | Window buttons, header double click | GNOME's settings |
 | Default apps | GIO, then the Open URI portal |
 | Logging out | Held back through the inhibit portal while a file job runs |
+| Choosing files for other apps | A backend of the file chooser portal |
 
 `gio mount -o` runs while a window is open, to hear about phones coming and
 going. It ends with the window.
+
+### The file picker
+
+`xdg-desktop-portal` finds the picker through `data/jellyfiche.portal`, and D-Bus starts it as
+`jellyfiche --portal` when an app first asks. It's a process of its own, apart from any
+Jellyfiche window, and stops after five minutes with nothing asked.
+
+- `request.rs` reads what an app asks. Everything in it comes from another program:
+  a name can't lead to another folder, and what's malformed is passed over.
+- `service.rs` answers over D-Bus. A request is always answered. A window that goes
+  without choosing, or fails to open, has cancelled.
+- `types.rs` tells file types by name, from the shared MIME database, and reads the
+  start of a file only when its name says nothing.
+- `found.rs` lists folders, Recent and searches, off the UI thread.
+- `view.rs` and `card.rs` draw the window and the save card. Pictures are the file
+  view's own (`Browser::paint_cached_frame`).
+
+A file that's there is replaced by the app, not by Jellyfiche, and only after the
+picker has asked. Files saved together (`SaveFiles`) are numbered rather than asked
+about.
 
 ## Screen readers
 
@@ -235,7 +316,8 @@ Still to do:
 
 ## Command line and environment
 
-`jellyfiche` opens Home and `jellyfiche <folder>` opens a folder. Arguments ending in
+`jellyfiche` opens Home and `jellyfiche <folder>` opens a folder. `jellyfiche --portal`
+is the [file picker](#the-file-picker), started by the desktop. Arguments ending in
 `-worker-v1` start a preview process, and those starting with `--measure` print
 timings for `bench/`. Neither is for people.
 
@@ -285,6 +367,11 @@ of the logos in `assets/LICENSE`.
 
 Not supported yet:
 
+- In Quick look: selecting text or following links in a PDF, making it larger, and
+  PDFs with a password.
+- In Quick look: H.264 with full colour (4:4:4), AV1 where the video chip has none,
+  Windows Media Video, and video chips on Intel and AMD computers, where the processor
+  decodes.
 - Dragging items by touch, and pinching to zoom.
 - Cut files from KDE's apps, which mark them in their own way.
 - Files offered only through the file transfer portal, when dropped on Jellyfiche.

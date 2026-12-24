@@ -18,6 +18,8 @@ toolkit, and runs on Linux with Wayland.
 
 - Previews of pictures, videos, album art and camera raw files, and small
   pictures of what's inside a folder
+- Quick look, which fills the window with a picture, PDF, video, song or text, plays
+  most films, and trims and turns them
 - Search that starts as you type, in one folder or everything under it
 - Tabs, and split view with two folders side by side
 - Copying that shows its progress, never leaves half a file behind, and can be
@@ -27,6 +29,8 @@ toolkit, and runs on Linux with Wayland.
 - USB drives, encrypted drives, disk images, phones and cameras
 - Network folders over SMB, SFTP, FTP and WebDAV
 - Recent, for files you opened, downloaded or captured lately
+- A file picker for other apps to open and save with, if you
+  [turn it on](docs/usage.md#choosing-files-in-other-apps)
 
 ## Install
 

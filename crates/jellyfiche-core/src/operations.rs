@@ -152,7 +152,7 @@ fn inside(dir: &File, item: (u64, u64)) -> io::Result<bool> {
 }
 /// A free name beside `name`: "Photo (copy).jpg" when duplicating in place,
 /// otherwise "Photo (2).jpg". Folders number their whole name.
-fn free_name(
+pub(crate) fn free_name(
     dest: &File,
     name: &OsStr,
     folder: bool,

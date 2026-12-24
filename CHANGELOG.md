@@ -10,6 +10,21 @@ Changes that someone using Jellyfiche would notice, newest first.
   with you the first time you open it.
 - The command is now `jellyfiche`. Installing it takes the old Aera away.
 
+### Choosing files in other apps
+
+- Jellyfiche can be the window other apps open and save files with. It starts on
+  Recent, with large pictures. [How to turn it on](docs/usage.md#choosing-files-in-other-apps).
+
+### Quick look
+
+- Quick look fills the window, with its buttons on glass over the picture. Swipe or
+  use the arrows for the next file. On a phone, a tap on a file opens it there.
+- It shows PDFs, page after page, drawn as you scroll to them.
+- It plays videos and music, with subtitles and a choice of speed, and shows moving
+  pictures. [What it plays](docs/usage.md#quick-look).
+- Drag along the bar to find a place, to the exact frame.
+- Trim a video, or turn a video or picture, and save a copy or replace the original.
+
 ### Tabs
 
 - Folders open in tabs, in a strip under the header: Ctrl+T, New tab in the menu, or
@@ -64,7 +79,7 @@ Changes that someone using Jellyfiche would notice, newest first.
   nowhere to go.
 - Tab reaches the buttons on messages, such as Undo and Cancel.
 - In a split view, the side you use with the keyboard is the one in use.
-- Page Up and Page Down scroll a text in Quick look.
+- Page Up, Page Down, Up, Down, Home and End scroll a text or PDF in Quick look.
 - Keyboard shortcuts lists more of the keys.
 
 ### Menus and dialogs

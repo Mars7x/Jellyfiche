@@ -100,6 +100,28 @@ install_entry() {
     if [ "$changed" = true ]; then
         refresh
     fi
+    install_picker
+}
+
+# What the desktop needs to know of the file picker: that it's there, and how
+# to start it. It's used only once the desktop is told to (docs/usage.md).
+picker=org.freedesktop.impl.portal.desktop.jellyfiche.service
+install_picker() {
+    publish_file "$root/data/jellyfiche.portal" "$data/xdg-desktop-portal/portals/jellyfiche.portal" 644
+    mkdir -p "$data/dbus-1/services"
+    temporary=$(mktemp "$data/dbus-1/services/jellyfiche.XXXXXX")
+    service=$temporary
+    # D-Bus splits Exec as a shell does.
+    executable=$(printf '%s' "$bin/jellyfiche" | sed "s/'/'\\\\''/g")
+    while IFS= read -r line; do
+        case "$line" in
+            Exec=*) printf "Exec='%s' --portal\n" "$executable" ;;
+            *) printf '%s\n' "$line" ;;
+        esac
+    done < "$root/data/$picker" > "$service"
+    publish_file "$service" "$data/dbus-1/services/$picker" 644
+    rm -f "$service"
+    temporary=""
 }
 
 enable_updates() {
@@ -158,6 +180,7 @@ for arg in "$@"; do
         --remove)
             stop_updates
             rm -f "$bin/jellyfiche" "$icons/scalable/apps/jellyfiche.svg" "$data/applications/jellyfiche.desktop"
+            rm -f "$data/xdg-desktop-portal/portals/jellyfiche.portal" "$data/dbus-1/services/$picker"
             refresh
             echo "Removed Jellyfiche from $bin and $data"
             exit 0 ;;

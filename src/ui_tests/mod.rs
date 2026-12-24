@@ -1,7 +1,7 @@
 //! Skaera test-platform tests that drive the real browser window.
 //! Run with `cargo test --features ui-tests`.
 mod batch_rename;
-mod browser;
+pub(crate) mod browser;
 mod drag;
 mod focus;
 mod interaction;
@@ -9,6 +9,7 @@ mod keyboard;
 mod menus;
 mod network;
 mod operations;
+mod quick;
 mod recent;
 mod scrolling;
 mod search;
@@ -21,3 +22,11 @@ mod tabs;
 mod tiles;
 mod view_modes;
 mod window;
+
+/// The text the quick view shows.
+fn quick_text(browser: &skaera::Entity<crate::Browser>, cx: &skaera::App) -> Option<String> {
+    match browser.read(cx).quick.as_ref()?.read(cx).content() {
+        crate::quick::Content::Text(text) => Some(text.to_string()),
+        _ => None,
+    }
+}

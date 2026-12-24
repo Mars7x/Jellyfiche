@@ -179,9 +179,12 @@ pub fn icon(key: &str) -> &'static str {
         _ if camera_raw(key) => "image",
         // MPEG and MPG are often a transport stream as saved from the web;
         // TS stays TypeScript, which most .ts files are.
-        "MP4" | "MOV" | "M4V" | "MKV" | "WEBM" | "AVI" | "MPEG" | "MPG" | "M2TS" | "MTS" => "video",
+        "MP4" | "MOV" | "M4V" | "MKV" | "WEBM" | "AVI" | "MPEG" | "MPG" | "M2TS" | "MTS"
+        | "M2T" | "MPE" | "M1V" | "M2V" | "VOB" | "FLV" | "F4V" | "3GP" | "3G2" | "OGV"
+        | "DIVX" | "WMV" | "ASF" => "video",
         "WAV" | "FLAC" | "MP3" | "M4A" | "OGG" | "OPUS" | "AIFF" | "AAC" | "AU" | "MIDI"
-        | "MID" | "M3U" | "M3U8" | "FLP" | "ALS" | "LOGICX" => "music",
+        | "AIF" | "OGA" | "M4B" | "M4R" | "MKA" | "MP2" | "WEBA" | "CAF" | "WMA" | "MID"
+        | "M3U" | "M3U8" | "FLP" | "ALS" | "LOGICX" => "music",
         "TXT" | "MD" | "PDF" | "DOC" | "DOCX" | "ODT" | "RTF" | "EPUB" | "MOBI" | "AZW3"
         | "TEX" | "BIB" | "LOG" => "file-text",
         "CSV" | "TSV" | "XLS" | "XLSX" | "ODS" | "PARQUET" | "ARROW" => "table",

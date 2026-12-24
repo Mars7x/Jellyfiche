@@ -1,7 +1,7 @@
 [workspace]
 # Skaera, the UI toolkit, comes from the checkout beside this one, where its
 # tests run.
-members = [".", "crates/jellyfiche-core"]
+members = [".", "crates/jellyfiche-core", "crates/jellyfiche-player"]
 default-members = [".", "crates/jellyfiche-core"]
 resolver = "2"
 
@@ -15,6 +15,7 @@ publish = false
 
 [dependencies]
 jellyfiche-core = { path = "crates/jellyfiche-core" }
+jellyfiche-player = { path = "crates/jellyfiche-player" }
 # Skaera, the UI toolkit shared with Cubby, at a release of its own
 # (docs/engineering.md, Dependencies). Its widgets (`skaera::widgets`) hold the
 # design tokens, motion, the focus ring, icons and the typeface.
@@ -34,7 +35,7 @@ libc = "=0.2.191"
 
 [dev-dependencies]
 tempfile = "=3.23.0"
-png = "=0.18.0"
+png = "=0.18.1"
 zip = { version = "=6.0.0", default-features = false, features = ["aes-crypto", "deflate-flate2", "deflate64", "bzip2", "time"] }
 
 [lints.rust]
@@ -57,4 +58,3 @@ codegen-units = 1
 # debug build of the dependencies takes about two minutes longer.
 [profile.dev.package."*"]
 opt-level = 2
-

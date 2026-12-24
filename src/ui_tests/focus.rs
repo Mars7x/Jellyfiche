@@ -483,25 +483,24 @@ fn quick_look_scrolls_a_long_text_by_pages(cx: &mut TestAppContext) {
     w.simulate_keystrokes("home space");
     w.run_until_parked();
     w.update(|_, c| {
-        browser.update(c, |s, c| {
-            s.quick = Some(crate::QuickLook {
-                image: None,
-                text: Some("line\n".repeat(400).into()),
-                error: None,
-                loading: false,
-                _task: None,
-            });
+        let quick = browser.read(c).quick.clone().unwrap();
+        quick.update(c, |quick, c| {
+            quick.set_text("line\n".repeat(400));
             c.notify();
         })
     });
     w.run_until_parked();
     let depth = |w: &mut VisualTestContext| {
-        w.update(|_, c| browser.read(c).dialog_scroll.handle.offset().y)
+        w.update(|_, c| {
+            let quick = browser.read(c).quick.clone().unwrap();
+            quick.read(c).scroll().handle.offset().y
+        })
     };
     w.simulate_keystrokes("pagedown");
     assert!(depth(w) < px(0.));
     w.simulate_keystrokes("pageup");
-    assert_eq!(depth(w), px(0.));
+    // It glides there, and may be a hair short.
+    assert!(depth(w).abs() < px(0.1));
 }
 
 #[skaera::test]

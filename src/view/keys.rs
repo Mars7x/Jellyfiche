@@ -3,6 +3,9 @@ use super::*;
 use skaera::FocusDirection;
 use skaera::widgets::SelectionChange;
 
+/// How far an arrow key scrolls what quick look shows.
+const LINE: f32 = 80.;
+
 impl Browser {
     pub(super) fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let k = e.keystroke.key.as_str();
@@ -168,6 +171,20 @@ impl Browser {
         {
             return;
         }
+        if matches!(self.surface, Some(Surface::QuickLook(_)))
+            && plain
+            && let Some(quick) = self.quick.clone()
+        {
+            let keyboard = self.keyboard;
+            let taken = quick.update(cx, |quick, cx| {
+                quick.keyboard = keyboard;
+                quick.key(k, w, cx)
+            });
+            if taken {
+                cx.stop_propagation();
+                return;
+            }
+        }
         let cmd = if let Some(s) = &self.surface {
             if k == "escape" {
                 Cmd::Close
@@ -198,37 +215,37 @@ impl Browser {
                 }
             } else if let Surface::QuickLook(item) = s {
                 match k {
-                    "left" | "up" => Cmd::QuickStep(-1),
-                    "right" | "down" => Cmd::QuickStep(1),
-                    // A text longer than the preview.
-                    "pageup" | "pagedown" => {
-                        cx.stop_propagation();
-                        let handle = &self.dialog_scroll.handle;
-                        let page = handle.bounds().size.height * 0.9;
-                        let mut at = handle.offset();
-                        at.y = if k == "pageup" {
-                            at.y + page
-                        } else {
-                            at.y - page
+                    "left" => Cmd::QuickStep(-1),
+                    "right" => Cmd::QuickStep(1),
+                    // Through a PDF, or a text longer than the window.
+                    "up" | "down" | "pageup" | "pagedown" | "home" | "end" => {
+                        let Some(quick) = self.quick.clone() else {
+                            return;
                         };
-                        at.y = at.y.clamp(-handle.max_offset().height, px(0.));
-                        handle.set_offset(at);
-                        cx.notify();
-                        return;
-                    }
-                    "space" => Cmd::Close,
-                    "enter" => {
-                        let item = item.clone();
-                        let hit = self
-                            .quick_search
-                            .as_ref()
-                            .and_then(|saved| saved.hits.get(saved.index?).cloned());
-                        self.close(w);
-                        match hit {
-                            Some(hit) => Cmd::OpenMatch(hit),
-                            None => Cmd::Activate(item),
+                        let scroll = quick.read(cx).scroll().clone();
+                        let (handle, most) = (&scroll.handle, scroll.handle.max_offset().height);
+                        let page = f32::from(handle.bounds().size.height) * 0.9;
+                        match k {
+                            // With nothing to scroll, they go between files.
+                            "up" if most <= px(0.) => Cmd::QuickStep(-1),
+                            "down" if most <= px(0.) => Cmd::QuickStep(1),
+                            _ => {
+                                cx.stop_propagation();
+                                match k {
+                                    "up" => scroll.reveal_by(LINE),
+                                    "down" => scroll.reveal_by(-LINE),
+                                    "pageup" => scroll.reveal_by(page),
+                                    "pagedown" => scroll.reveal_by(-page),
+                                    "home" => scroll.to_top(),
+                                    _ => handle.set_offset(skaera::point(px(0.), -most)),
+                                }
+                                quick.update(cx, |_, cx| cx.notify());
+                                return;
+                            }
                         }
                     }
+                    "space" => Cmd::Close,
+                    "enter" => Cmd::QuickOpen(item.clone()),
                     _ => return,
                 }
             } else if matches!(s, Surface::About | Surface::Settings) {

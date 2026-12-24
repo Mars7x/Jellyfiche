@@ -15,6 +15,7 @@ How to use Jellyfiche, from finding a file to connecting a phone.
 - [Previews](#previews)
 - [Drives, phones and servers](#drives-phones-and-servers)
 - [Recent](#recent)
+- [Choosing files in other apps](#choosing-files-in-other-apps)
 - [Settings](#settings)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Touch](#touch)
@@ -111,8 +112,7 @@ In a narrow window, Jellyfiche works like a file app on a phone:
   the path. Enter goes there and Escape cancels.
 - Swipe across the files with two fingers on a touchpad to go back (right) or
   forward (left).
-- Press Space for Quick look, a large preview. Left and Right step through the
-  folder.
+- Press Space for [Quick look](#quick-look), a large view of a file.
 - Press Alt+Enter for Properties: size, date, permissions and more.
 
 If you'd rather open items with a double click, change it in Settings,
@@ -120,6 +120,32 @@ Behaviour. A single click then selects.
 
 Changes made by other apps show up at once. On network folders they take a few
 seconds.
+
+## Quick look
+
+Press Space on a file to see it over the whole window: pictures, PDFs, videos,
+music and text. On a phone, tap it. Left and Right, or a swipe, go to the next file.
+
+- The name at the top opens a menu for the file. The app at the foot opens it there.
+- Up, Down, Page Up, Page Down, Home and End move through a PDF or a long text. The
+  number at the foot is the PDF's page.
+- Space plays or pauses. Comma and full stop go back or on by one frame.
+- Drag along the bar at the foot to find a place. The frame in the lens is the one
+  you'll get.
+- The button at the left of the bar has the speed, the sound and the subtitles. It
+  finds a video's own subtitles, and files beside it with the same name.
+- The pencil trims a video or turns a picture or video. Save a copy, or replace the
+  original, which goes to the Trash.
+
+| Plays | |
+| --- | --- |
+| Video | H.264, H.265, AV1, VP8, VP9, MPEG-1, 2 and 4 (DivX and Xvid), DivX 3, ProRes, Motion JPEG |
+| Sound | AAC, MP3, Opus, Vorbis, FLAC, ALAC, WAV, Dolby Digital and Digital Plus, DTS |
+| Files | MP4, MOV, MKV, WebM, AVI, FLV, and MPEG recordings such as .ts, .m2ts and .mpg |
+
+It can't show a PDF that has a password. It can't play films with copy protection, Windows Media Video, or Dolby TrueHD
+sound. MP4 and MOV videos can be trimmed, and others can't. High-range (HDR) video is
+shown as it is on a display that has it.
 
 ## Selecting
 
@@ -321,6 +347,37 @@ Opened, Downloaded or Captured.
 - To keep a folder out of Recent, open Settings, Privacy and add it there.
   The × beside it takes it off the list.
 - To stop keeping a history, turn off File history in Settings, Privacy.
+
+## Choosing files in other apps
+
+Jellyfiche can be the window other apps open files and save them with. It's
+installed with Jellyfiche but isn't used until you say so: add this line under
+`[preferred]` in `~/.config/xdg-desktop-portal/portals.conf`, or in
+`gnome-portals.conf` beside it if you have one, then log out and in:
+
+```ini
+org.freedesktop.impl.portal.FileChooser=jellyfiche;gnome;gtk;
+```
+
+The desktop's own window is still used if Jellyfiche is removed. To go back to it for
+good, take the line out.
+
+- Opening starts on Recent. The places beside it lead to your folders, and More to
+  the rest. Choosing a folder rather than a file, Recent has the folders your recent
+  files are in.
+- A drive that's plugged in is beside the places. So is the folder an app or website
+  keeps using, once it has been chosen twice.
+- Click a file and choose Open, or double-click it. Where an app takes several, a
+  click ticks each one, and those ticked stay ticked in other folders.
+- Type to search. From Recent it looks through all of Home.
+- The sort button also has the kinds of file the app opens, where there's more than
+  one, and any settings the app adds.
+- Saving asks for a name and offers a few folders. Another folder opens the full
+  window, where you can make a new one.
+
+Escape goes back a step, then cancels. Ctrl+H shows hidden files.
+
+Apps that don't ask the desktop for a file window, but bring their own, aren't changed.
 
 ## Settings
 

@@ -116,22 +116,27 @@ impl Drop for GvfsFetch {
     }
 }
 const HEADER: usize = 12;
-#[allow(unsafe_code)]
 fn sandbox(video: bool, edge: u32) -> Result<(), Box<dyn std::error::Error>> {
+    // A large rendition may hold a whole phone photo and the decoder's
+    // planes for it. A tile's photo takes as much: Skaera's decoders
+    // scale in linear light, through a 16-bit copy of the whole photo
+    // (a 24 megapixel one takes about 300 MB in all).
+    // It may also decode a whole phone photo: a 24 megapixel HEIC takes
+    // about two seconds.
+    confine(512 << 20, if video || edge > EDGE { 5 } else { 2 })
+}
+/// Shuts this process in: from here it can only read what it was given, write
+/// its answer, and use so much memory and processor time.
+#[allow(unsafe_code)]
+pub(crate) fn confine(memory: u64, seconds: u64) -> Result<(), Box<dyn std::error::Error>> {
     // Single-threaded fresh exec, before any source bytes are read. Linux close_range
     // accepts an inclusive fd interval; the worker owns no live Rust file objects here.
     if unsafe { libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, 0u32) } != 0 {
         return Err(io::Error::last_os_error().into());
     }
     for (resource, limit) in [
-        // A large rendition may hold a whole phone photo and the decoder's
-        // planes for it. A tile's photo takes as much: Skaera's decoders
-        // scale in linear light, through a 16-bit copy of the whole photo
-        // (a 24 megapixel one takes about 300 MB in all).
-        (Resource::As, 512 << 20),
-        // A large rendition may decode a whole phone photo: a 24
-        // megapixel HEIC takes about two seconds.
-        (Resource::Cpu, if video || edge > EDGE { 5 } else { 2 }),
+        (Resource::As, memory),
+        (Resource::Cpu, seconds),
         (Resource::Core, 0),
         (Resource::Fsize, 0),
         (Resource::Nofile, 3),
@@ -369,6 +374,129 @@ pub(crate) fn decode_oriented(data: Vec<u8>) -> io::Result<(image::DynamicImage,
         orientation != image::metadata::Orientation::NoTransforms,
     ))
 }
+/// The most memory a moving picture's frames take together. One with more to
+/// it is shown smaller.
+const MOVING: usize = 96 << 20;
+/// A moving picture's longest side.
+const MOVING_EDGE: u32 = 1600;
+/// A frame said to last no time is one for browsers' tenth of a second.
+const NO_TIME: u32 = 20;
+
+/// A moving picture's frames, each with how long it lasts, in milliseconds:
+/// GIF, WebP and PNG. An error for one that holds still.
+fn moving_frames(data: &[u8], room: usize) -> io::Result<Vec<(RgbaImage, u32)>> {
+    use image::{AnimationDecoder, codecs};
+    let input = io::Cursor::new(data);
+    let bad = io::Error::other::<image::ImageError>;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(128 << 20);
+    let still = || io::Error::from(io::ErrorKind::Unsupported);
+    let frames = match image::guess_format(data) {
+        Ok(ImageFormat::Gif) => {
+            let mut decoder = codecs::gif::GifDecoder::new(input).map_err(bad)?;
+            image::ImageDecoder::set_limits(&mut decoder, limits).map_err(bad)?;
+            decoder.into_frames()
+        }
+        Ok(ImageFormat::WebP) => {
+            let mut decoder = codecs::webp::WebPDecoder::new(input).map_err(bad)?;
+            image::ImageDecoder::set_limits(&mut decoder, limits).map_err(bad)?;
+            if !decoder.has_animation() {
+                return Err(still());
+            }
+            decoder.into_frames()
+        }
+        Ok(ImageFormat::Png) => {
+            let decoder = codecs::png::PngDecoder::with_limits(input, limits).map_err(bad)?;
+            if !decoder.is_apng().map_err(bad)? {
+                return Err(still());
+            }
+            decoder.apng().map_err(bad)?.into_frames()
+        }
+        _ => return Err(still()),
+    };
+    let mut kept: Vec<(RgbaImage, u32)> = Vec::new();
+    let mut size = None;
+    for frame in frames {
+        // One cut short still shows what came before.
+        let Ok(frame) = frame else { break };
+        let (numerator, denominator) = frame.delay().numer_denom_ms();
+        let lasts = match numerator / denominator.max(1) {
+            0..NO_TIME => 100,
+            lasts => lasts.min(60_000),
+        };
+        let picture = frame.into_buffer();
+        let (mut width, mut height) = *size.get_or_insert_with(|| {
+            let (width, height) = picture.dimensions();
+            let share = (f64::from(MOVING_EDGE) / f64::from(width.max(height).max(1))).min(1.);
+            let scaled = |edge: u32| ((f64::from(edge) * share) as u32).max(1);
+            (scaled(width), scaled(height))
+        });
+        while (kept.len() + 1) * (width * height * 4) as usize > room {
+            if width.max(height) < 32 {
+                return Ok(kept);
+            }
+            (width, height) = ((width / 2).max(1), (height / 2).max(1));
+            size = Some((width, height));
+            for (picture, _) in &mut kept {
+                *picture = image::imageops::thumbnail(picture, width, height);
+            }
+        }
+        let picture = match picture.dimensions() == (width, height) {
+            true => picture,
+            false => image::imageops::thumbnail(&picture, width, height),
+        };
+        kept.push((picture, lasts));
+    }
+    match kept.len() {
+        0 | 1 => Err(still()),
+        _ => Ok(kept),
+    }
+}
+
+/// Writes a moving picture out: its size and how many frames, then each
+/// one's time and pixels.
+fn write_moving(data: &[u8]) -> io::Result<()> {
+    let frames = moving_frames(data, MOVING)?;
+    let (width, height) = frames[0].0.dimensions();
+    let mut output = io::stdout().lock();
+    output.write_all(b"STM1")?;
+    for number in [width, height, frames.len() as u32] {
+        output.write_all(&number.to_le_bytes())?;
+    }
+    for (mut picture, lasts) in frames {
+        for pixel in picture.pixels_mut() {
+            pixel.0.swap(0, 2);
+        }
+        output.write_all(&lasts.to_le_bytes())?;
+        output.write_all(&picture)?;
+    }
+    output.flush()
+}
+fn read_moving(bytes: &[u8]) -> Option<Vec<(Frame, Duration)>> {
+    let number = |at: usize| {
+        let four = bytes.get(at..at + 4)?.try_into().ok()?;
+        Some(u32::from_le_bytes(four))
+    };
+    let (width, height, count) = (number(4)?, number(8)?, number(12)?);
+    if !bytes.starts_with(b"STM1") || width.max(height) > MOVING_EDGE || width.min(height) == 0 {
+        return None;
+    }
+    let size = (width * height * 4) as usize;
+    let frames = bytes[16..].chunks_exact(4 + size);
+    if frames.len() != count as usize || !frames.remainder().is_empty() {
+        return None;
+    }
+    frames
+        .map(|frame| {
+            let lasts = u32::from_le_bytes(frame[..4].try_into().ok()?);
+            let pixels = RgbaImage::from_raw(width, height, frame[4..].to_vec())?;
+            Some((Frame::new(pixels), Duration::from_millis(lasts.into())))
+        })
+        .collect()
+}
+
 fn worker(video: bool, cache: Option<Vec<String>>, edge: u32) -> i32 {
     if sandbox(video, edge).is_err() {
         return 70;
@@ -424,6 +552,24 @@ fn worker(video: bool, cache: Option<Vec<String>>, edge: u32) -> i32 {
             let _ = writeln!(io::stderr(), "{e}");
             72
         }
+        Err(e) => {
+            let _ = writeln!(io::stderr(), "{e}");
+            71
+        }
+    }
+}
+fn moving_worker() -> i32 {
+    if sandbox(false, LARGE_EDGE).is_err() {
+        return 70;
+    }
+    let mut data = Vec::new();
+    let read = io::stdin()
+        .lock()
+        .take(MAX_INPUT + 1)
+        .read_to_end(&mut data);
+    match read.and_then(|_| write_moving(&data)) {
+        Ok(()) => 0,
+        Err(e) if e.kind() == io::ErrorKind::Unsupported => 72,
         Err(e) => {
             let _ = writeln!(io::stderr(), "{e}");
             71
@@ -495,6 +641,9 @@ pub struct Frame(Arc<RgbaImage>);
 impl Frame {
     fn new(image: RgbaImage) -> Self {
         Self(Arc::new(image))
+    }
+    pub(crate) fn from_bgra8(width: u32, height: u32, pixels: Vec<u8>) -> Option<Self> {
+        RgbaImage::from_raw(width, height, pixels).map(Self::new)
     }
 
     pub fn dimensions(&self) -> (u32, u32) {
@@ -636,6 +785,28 @@ impl Decoder {
         Self { executable }
     }
 
+    /// A moving picture's frames and how long each lasts, or an error for a
+    /// still one. Off the UI thread, as [`Self::decode`] is.
+    pub fn decode_moving(&self, path: &Path) -> io::Result<Vec<(Frame, Duration)>> {
+        let fd = open(
+            path,
+            OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        let pin = File::from(fd);
+        let about = pin.metadata()?;
+        if !about.is_file() || about.len() > MAX_INPUT {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        let input = File::open(crate::linux::fd_path(&pin))?;
+        // Over its pixels, each frame's time.
+        let most = MOVING + (1 << 20);
+        let command = Command::new(&self.executable);
+        let args = ["--moving-worker-v1"];
+        let bytes = run_for_bytes(command, input, &args, most, 5, &|| false)?;
+        read_moving(&bytes).ok_or_else(|| io::Error::other("Invalid worker reply"))
+    }
+
     /// Decode off the UI thread. The cancellation callback is checked while
     /// the worker is running. Each output row is exactly four bytes per pixel.
     pub fn decode(
@@ -667,6 +838,8 @@ pub fn dispatch_worker(
                 EDGE,
             ));
         }
+        "--moving-worker-v1" => return Some(moving_worker()),
+        crate::pdf::MODE => return Some(crate::pdf::worker()),
         "--image-worker-v1" => false,
         "--poster-worker-v1" => true,
         _ => return None,
@@ -825,13 +998,38 @@ fn check_source_version(path: &Path, version: crate::catalog::Version) -> io::Re
     Ok(())
 }
 fn run_command(
-    mut command: Command,
+    command: Command,
     input: File,
     args: &[&str],
     video: bool,
     edge: u32,
     cancelled: &impl Fn() -> bool,
 ) -> io::Result<RgbaImage> {
+    let most = HEADER + edge as usize * edge as usize * 4;
+    // A large rendition may decode a whole photo: it has as long as a
+    // video's poster.
+    let seconds = if video || edge > EDGE { 5 } else { 2 };
+    let bytes = run_for_bytes(command, input, args, most, seconds, cancelled)?;
+    if bytes.len() < HEADER || &bytes[..4] != b"STL1" {
+        return Err(io::Error::other("Invalid worker reply"));
+    }
+    let w = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+    let h = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    if w == 0 || h == 0 || w > edge || h > edge || bytes.len() != HEADER + (w * h * 4) as usize {
+        return Err(io::Error::other("Invalid pixel dimensions"));
+    }
+    RgbaImage::from_raw(w, h, bytes[HEADER..].to_vec())
+        .ok_or_else(|| io::Error::other("Invalid pixels"))
+}
+/// What a worker writes out, `most` bytes of it at the most, in `seconds`.
+fn run_for_bytes(
+    mut command: Command,
+    input: File,
+    args: &[&str],
+    most: usize,
+    seconds: u64,
+    cancelled: &impl Fn() -> bool,
+) -> io::Result<Vec<u8>> {
     let mut proc = command
         .args(args)
         .env_clear()
@@ -862,7 +1060,7 @@ fn run_command(
     let read = thread::spawn(move || {
         let mut bytes = Vec::new();
         output
-            .take((HEADER + edge as usize * edge as usize * 4 + 1) as u64)
+            .take(most as u64 + 1)
             .read_to_end(&mut bytes)
             .map(|_| bytes)
     });
@@ -882,10 +1080,7 @@ fn run_command(
         if let Some(status) = proc.try_wait()? {
             break status;
         }
-        // A large rendition may decode a whole photo: it has as long as a
-        // video's poster.
-        let budget = if video || edge > EDGE { 5 } else { 2 };
-        if cancelled() || start.elapsed() >= Duration::from_secs(budget) {
+        if cancelled() || start.elapsed() >= Duration::from_secs(seconds) {
             let _ = proc.kill();
             let _ = proc.wait();
             let _ = read.join();
@@ -926,16 +1121,76 @@ fn run_command(
             format!("{summary}: {detail}")
         }));
     }
-    if bytes.len() < HEADER || &bytes[..4] != b"STL1" {
-        return Err(io::Error::other("Invalid worker reply"));
+    match bytes.len() > most {
+        true => Err(io::Error::other("Invalid worker reply")),
+        false => Ok(bytes),
     }
-    let w = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-    let h = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
-    if w == 0 || h == 0 || w > edge || h > edge || bytes.len() != HEADER + (w * h * 4) as usize {
-        return Err(io::Error::other("Invalid pixel dimensions"));
+}
+
+#[cfg(test)]
+mod moving_tests {
+    use super::*;
+
+    fn gif(frames: u8, edge: u32) -> Vec<u8> {
+        let mut data = Vec::new();
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut data);
+        for i in 0..frames {
+            let shade = image::Rgba([i * 40, 0, 200, 255]);
+            let picture = RgbaImage::from_pixel(edge, edge, shade);
+            let lasts = image::Delay::from_numer_denom_ms(u32::from(i) * 50, 1);
+            let frame = image::Frame::from_parts(picture, 0, 0, lasts);
+            encoder.encode_frame(frame).unwrap();
+        }
+        drop(encoder);
+        data
     }
-    RgbaImage::from_raw(w, h, bytes[HEADER..].to_vec())
-        .ok_or_else(|| io::Error::other("Invalid pixels"))
+
+    #[test]
+    fn each_frame_comes_with_its_time() {
+        let frames = moving_frames(&gif(3, 40), 1 << 20).unwrap();
+        let times: Vec<_> = frames.iter().map(|(_, lasts)| *lasts).collect();
+        // No time at all is a tenth of a second, as browsers have it.
+        assert_eq!(times, [100, 50, 100]);
+        assert!(
+            frames
+                .iter()
+                .all(|(picture, _)| picture.dimensions() == (40, 40))
+        );
+        assert_ne!(frames[0].0, frames[2].0);
+    }
+    #[test]
+    fn one_too_large_is_shown_smaller_and_whole() {
+        // Room for two of its six frames at full size.
+        let frames = moving_frames(&gif(6, 100), 2 * 40_000).unwrap();
+        assert_eq!(frames.len(), 6);
+        assert!(
+            frames
+                .iter()
+                .all(|(picture, _)| picture.dimensions() == (50, 50))
+        );
+    }
+    #[test]
+    fn a_still_one_isnt_moving() {
+        let error = moving_frames(&gif(1, 10), 1 << 20).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        assert!(moving_frames(b"no picture", 1 << 20).is_err());
+    }
+    #[test]
+    fn a_reply_that_doesnt_add_up_is_refused() {
+        let mut reply = b"STM1".to_vec();
+        for number in [1u32, 1, 2] {
+            reply.extend(number.to_le_bytes());
+        }
+        for lasts in [50u32, 60] {
+            reply.extend(lasts.to_le_bytes());
+            reply.extend([1, 2, 3, 255]);
+        }
+        let frames = read_moving(&reply).unwrap();
+        assert_eq!(frames[1].1, Duration::from_millis(60));
+        assert!(read_moving(&reply[..reply.len() - 1]).is_none());
+        reply[12] = 3;
+        assert!(read_moving(&reply).is_none());
+    }
 }
 
 #[cfg(test)]

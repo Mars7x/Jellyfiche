@@ -517,7 +517,7 @@ pub(crate) fn properties_title(e: &Entry) -> String {
         label(&e.name)
     }
 }
-fn type_label(entry: &Entry) -> String {
+pub(crate) fn type_label(entry: &Entry) -> String {
     let key = crate::file_types::type_key(&entry.name);
     if key == "FILE" && entry.link {
         "LINK".into()
@@ -658,11 +658,8 @@ impl Render for Browser {
                 .dialog
                 .shown()
                 .is_some_and(|(shown, _)| matches!(shown.surface, Surface::QuickLook(_)));
-        if !quick_shown
-            && let Some(quick) = self.quick.take()
-            && let Some(image) = quick.image
-        {
-            cx.drop_image(image, None);
+        if !quick_shown && let Some(quick) = self.quick.take() {
+            quick.update(cx, |quick, cx| quick.drop_pictures(cx));
         }
         let list = self.here().list;
         if self.display_scale != w.scale_factor() {
@@ -976,15 +973,26 @@ impl Render for Browser {
             }
         }
 
-        root = root.children(self.menu_popover(cx));
+        // The quick view has a menu of its own, over it.
+        let menu = self.menu_popover(cx);
+        let (under, over) = match quick_shown {
+            true => (None, menu),
+            false => (menu, None),
+        };
+        root = root.children(under);
         if let Some(dialog) = self.dialogs(w, cx) {
             root = root.child(self.ring.raise()).child(dialog);
         }
+        root = root.children(over);
         // Toasts are over everything, a dialog too, which may be what they're
         // about: a folder pinned in Settings. They stay over the page's foot,
         // clear of the tabs and of selection mode's bar. A section of their
         // own, for Tab to reach their buttons.
-        let tabs = if phone { header_height(self.touch) } else { 0. };
+        let tabs = match &self.quick {
+            Some(quick) if quick_shown => quick.read(cx).foot_room(),
+            _ if phone => header_height(self.touch),
+            _ => 0.,
+        };
         root = root.child(
             div()
                 .id("toasts")

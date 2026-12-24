@@ -345,7 +345,7 @@ impl Browser {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn paint_cached_frame(
+    pub(crate) fn paint_cached_frame(
         e: &Entry,
         list: bool,
         scale: f32,

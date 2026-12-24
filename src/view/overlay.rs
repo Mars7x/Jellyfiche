@@ -10,58 +10,19 @@ use skaera::widgets::{
 };
 
 impl Browser {
-    /// Quick look's preview area: the picture, the text, or a large icon.
-    pub(super) fn quick_content(&self, e: &Entry, height: f32) -> AnyElement {
-        let area = (height - 200.).max(160.);
-        let frame = div()
-            .debug_selector(|| "quick-look".into())
-            .w_full()
-            .h(px(area))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(RADIUS_CONTROL))
-            .bg(dialog_style().inset)
-            .overflow_hidden();
-        let quick = self.quick.as_ref();
-        if let Some(image) = quick.and_then(|q| q.image.clone()) {
-            return frame
-                .child(img(image).size_full().object_fit(ObjectFit::Contain))
-                .into_any_element();
-        }
-        if let Some(text) = quick.and_then(|q| q.text.clone()) {
-            return frame
-                .items_start()
-                .justify_start()
-                .child(
-                    self.dialog_scroll
-                        .attach(div().id("quick-text"))
-                        .size_full()
-                        .p(px(SPACE_L))
-                        .text_size(skaera::widgets::text::SECONDARY.px())
-                        .line_height(px(SECONDARY_LINE))
-                        .font_family("monospace")
-                        .child(text),
-                )
-                .into_any_element();
-        }
-        // Nothing to show: the file's icon, and why.
-        let (title, description) = match quick {
-            Some(q) if q.loading => ("Loading Preview", String::new()),
-            Some(QuickLook { error: Some(e), .. }) => ("Can't Show a Preview", e.clone()),
-            _ => (
-                "No Preview",
-                "There's no preview for this kind of file.".to_owned(),
-            ),
+    /// The quick view, covering the window.
+    fn quick_view(&mut self, phase: Phase, cx: &mut Context<Self>) -> AnyElement {
+        let Some(quick) = self.quick.clone() else {
+            return div().into_any_element();
         };
-        frame
-            .child(
-                StatusPage::new("quick-status", title)
-                    .icon(kind(e))
-                    .description(description)
-                    .compact(true),
-            )
-            .into_any_element()
+        let (phone, touch, keyboard) = (self.phone, self.touch, self.keyboard);
+        quick.update(cx, |quick, cx| {
+            (quick.phone, quick.touch, quick.keyboard) = (phone, touch, keyboard);
+            if phase.leaving {
+                quick.close(cx);
+            }
+        });
+        phase.fading(quick).into_any_element()
     }
 
     pub(super) fn dialog_copy(&self, s: &Surface) -> (&'static str, String) {
@@ -99,20 +60,7 @@ impl Browser {
             ),
             Surface::About => ("About Jellyfiche", String::new()),
             Surface::Shortcuts => ("Keyboard shortcuts", String::new()),
-            Surface::QuickLook(e) => ("Quick look", {
-                let position = match &self.quick_search {
-                    Some(saved) => format!(
-                        "{} of {} results",
-                        saved.index.unwrap_or(0) + 1,
-                        saved.hits.len()
-                    ),
-                    None => self
-                        .visible_position(&e.name)
-                        .map(|i| format!("{} of {}", i + 1, self.order.len()))
-                        .unwrap_or_default(),
-                };
-                format!("{} — {position}", label(&e.name))
-            }),
+            Surface::QuickLook(_) => ("Quick look", String::new()),
             Surface::Login => (
                 "Log in",
                 self.login
@@ -259,7 +207,8 @@ impl Browser {
             | Surface::Skip(..)
             | Surface::Skipped(_)
             | Surface::ArchivePassword(..) => self.alert(&s, field, title, msg, phase, w, cx),
-            Surface::Inspect(_) | Surface::InspectMany(_) | Surface::QuickLook(_) => {
+            Surface::QuickLook(_) => self.quick_view(phase, cx),
+            Surface::Inspect(_) | Surface::InspectMany(_) => {
                 self.info_dialog(&s, title, msg, phase, w, cx)
             }
             _ => self.form_dialog(&s, field, title, msg, phase, &style, w, cx),
@@ -614,7 +563,7 @@ impl Browser {
         dialog.into_any_element()
     }
 
-    /// Properties and quick look: Skaera's `Dialog` with a close button in
+    /// Properties: Skaera's `Dialog` with a close button in
     /// its header, what it shows under it, and its file's Open with and
     /// Open at its foot.
     fn info_dialog(
@@ -627,7 +576,6 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let inset = w.client_inset().map(f32::from).unwrap_or(0.);
-        let width = f32::from(w.viewport_size().width) - 2. * inset;
         let height = f32::from(w.viewport_size().height) - 2. * inset;
         let style = dialog_style();
         let mut dialog = Dialog::new("dialog-surface")
@@ -644,15 +592,6 @@ impl Browser {
                 .child(skaera::widgets::dialog::body(msg, &style));
         }
         match s {
-            Surface::QuickLook(e) => dialog
-                .content_width((width - 48.).min(1400.))
-                .child(self.quick_content(e, height))
-                .child(self.file_actions(
-                    (!e.directory).then(|| Cmd::Launch(e.clone(), true)),
-                    Cmd::Activate(e.clone()),
-                    cx,
-                ))
-                .into_any_element(),
             Surface::Inspect(e) => dialog
                 .child(self.properties_body(e, height))
                 .when(!e.directory, |dialog| {

@@ -42,7 +42,7 @@ pub(super) fn write_ordered(dir: &std::path::Path, names: &[&str], contents: &[u
     }
 }
 /// Two clicks at `p` close enough together to count as a double click.
-pub(super) fn double_click(w: &mut VisualTestContext, p: skaera::Point<skaera::Pixels>) {
+pub(crate) fn double_click(w: &mut VisualTestContext, p: skaera::Point<skaera::Pixels>) {
     use skaera::{MouseButton, MouseDownEvent, MouseUpEvent};
     for count in 1..=2 {
         w.simulate_event(MouseDownEvent {

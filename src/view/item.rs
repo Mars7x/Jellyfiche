@@ -5,6 +5,7 @@
 //! A view says only what differs: where its picks are kept, how an item
 //! opens and what its menu offers (`Source`), and how the item is laid out.
 use super::*;
+use crate::quick;
 use skaera::widgets::Lift;
 
 /// Which view an item is in, and so where its picks are kept.
@@ -156,6 +157,10 @@ impl Browser {
 
     /// What opening item `entry` does.
     fn open_item_cmd(&self, source: Source, entry: &Entry) -> Option<Cmd> {
+        // On a phone, what can be seen here is.
+        if self.phone && !entry.directory && !entry.link && quick::shows(entry) {
+            return Some(Cmd::QuickLook(entry.clone()));
+        }
         match source {
             Source::Folder if matches!(self.surface, Some(Surface::Search)) => {
                 Some(Cmd::OpenMatch(search::Hit {
@@ -308,6 +313,10 @@ impl Browser {
                 } else if s.select || ev.modifiers().control {
                     s.toggle_pick(source, &clicked);
                 } else if let Some(cmd) = s.open_item_cmd(source, &clicked) {
+                    // The quick view goes on from the result it's opened on.
+                    if let (Cmd::QuickLook(_), Source::Search(at)) = (&cmd, source) {
+                        s.result_index = Some(at);
+                    }
                     // Recent opens on a double click when that's the choice,
                     // a single one only choosing.
                     if matches!(source, Source::Recent(_))

@@ -1,5 +1,6 @@
 //! Search and its results.
 use super::browser::*;
+use super::quick_text;
 use crate::{Browser, Cmd, Surface};
 use skaera::{TestAppContext, VisualTestContext};
 use std::{fs, time::Duration};
@@ -480,28 +481,13 @@ fn quick_look_from_search_steps_results_and_returns_to_them(cx: &mut TestAppCont
         })
     };
     assert_eq!(shown(w).as_deref(), Some("note-a.txt"));
-    until(w, |w| {
-        w.update(|_, c| {
-            browser
-                .read(c)
-                .quick
-                .as_ref()
-                .is_some_and(|q| q.text.is_some())
-        })
-    });
+    until(w, |w| w.update(|_, c| quick_text(&browser, c).is_some()));
     // Right steps to the next result, even in another folder.
     w.simulate_keystrokes("right");
     w.run_until_parked();
     assert_eq!(shown(w).as_deref(), Some("deep/note-b.txt"));
     until(w, |w| {
-        w.update(|_, c| {
-            browser
-                .read(c)
-                .quick
-                .as_ref()
-                .and_then(|q| q.text.clone())
-                .is_some_and(|t| t.as_ref() == "beta")
-        })
+        w.update(|_, c| quick_text(&browser, c).as_deref() == Some("beta"))
     });
     // Closing brings the search back on the last result viewed.
     w.simulate_keystrokes("space");

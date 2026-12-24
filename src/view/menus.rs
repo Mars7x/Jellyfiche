@@ -163,6 +163,29 @@ impl Browser {
         self.show_menu(MenuOf::Choices, MenuAt::Button(id), rows, cx);
     }
 
+    /// The quick view's: the file's own, and for a result the search's.
+    pub(crate) fn quick_menu_of(
+        &mut self,
+        of: MenuOf,
+        hit: Option<search::Hit>,
+        cx: &mut Context<Self>,
+    ) {
+        let at = MenuAt::Button("quick-name");
+        match hit {
+            Some(hit) => {
+                let rows = self.label_rows(self.search_choices(&hit), true);
+                self.show_menu(of, at, rows, cx);
+            }
+            None => self.open_menu(of, at, cx),
+        }
+    }
+
+    /// Under the quick view's Save button.
+    pub(crate) fn quick_save_choices(&mut self, rows: Vec<(String, Cmd)>, cx: &mut Context<Self>) {
+        let rows = self.label_rows(rows, true);
+        self.show_menu(MenuOf::Choices, MenuAt::Button("quick-save"), rows, cx);
+    }
+
     fn show_menu(
         &mut self,
         of: MenuOf,
@@ -381,6 +404,8 @@ impl Browser {
                     Cmd::TrashPaths(..) => ("trash-2", "", 2),
                     Cmd::Inspect(_) => ("info", "Alt+Enter", 0),
                     Cmd::Select(_) => ("circle-check", "", 1),
+                    Cmd::QuickSave { copy: true } => ("copy", "", 0),
+                    Cmd::QuickSave { copy: false } => ("swap", "", 1),
                     Cmd::Copy(_) => ("copy", "Ctrl+C", 1),
                     Cmd::Cut(_) => ("scissors", "Ctrl+X", 1),
                     Cmd::Rename(_) => ("pencil", "Ctrl+R", 1),

@@ -358,36 +358,38 @@ impl Browser {
                     .filter(|_| self.keyboard && !self.search_hits.is_empty())
                     .map(|at| at.min(self.search_hits.len() - 1));
             }
-            Cmd::QuickStep(step) => {
+            Cmd::QuickSave { copy } => self.save_edit(copy, w, cx),
+            Cmd::QuickOpen(item) => {
+                let hit = self
+                    .quick_search
+                    .as_ref()
+                    .and_then(|saved| saved.hits.get(saved.index?).cloned());
+                self.close(w);
+                let cmd = match hit {
+                    Some(hit) => Cmd::OpenMatch(hit),
+                    None => Cmd::Launch(item, false),
+                };
+                self.dispatch(cmd, w, cx);
+            }
+            Cmd::QuickStep(step) | Cmd::QuickTurn(step) => {
+                let slides = matches!(cmd, Cmd::QuickStep(_));
                 let Some(Surface::QuickLook(current)) = &self.surface else {
                     return;
                 };
-                // Over search, step through the results instead of the folder.
-                if let Some(saved) = self.quick_search.as_mut() {
-                    let last = saved.hits.len().saturating_sub(1) as i64;
-                    let at = saved.index.unwrap_or(0);
-                    let next = (at as i64 + i64::from(step)).clamp(0, last) as usize;
-                    if next != at
-                        && let Some(e) = saved.entry(next)
-                    {
-                        saved.index = Some(next);
-                        self.surface = Some(Surface::QuickLook(e.clone()));
-                        self.load_quick(e, cx);
-                        cx.notify();
-                    }
-                    return;
-                }
-                let Some(at) = self.visible_position(&current.name) else {
+                let Some((at, e)) = self.quick_next(current, step) else {
                     return;
                 };
-                let next = (at as i64 + i64::from(step)).clamp(0, self.order.len() as i64 - 1);
-                let e = self.entries[self.order[next as usize]].clone();
-                if e.name != current.name {
+                // The keyboard is on it once this closes.
+                if let Some(saved) = self.quick_search.as_mut() {
+                    saved.index = Some(at);
+                } else if self.here().recent {
+                    self.recent_focus = Some(at);
+                } else {
                     self.here_mut().focus = Some(e.name.clone());
-                    self.surface = Some(Surface::QuickLook(e.clone()));
-                    self.load_quick(e, cx);
-                    cx.notify();
                 }
+                self.surface = Some(Surface::QuickLook(e.clone()));
+                self.show_quick(e, step, slides, w, cx);
+                cx.notify();
             }
             Cmd::Pin(paths) => {
                 let paths: Vec<_> = paths.into_iter().filter(|p| self.can_pin(p)).collect();

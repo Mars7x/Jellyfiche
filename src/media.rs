@@ -18,6 +18,21 @@ pub fn decode_large(path: &Path, cancelled: impl Fn() -> bool) -> io::Result<Rgb
     decode_at(path, Rendition::LargePreview, cancelled)
 }
 
+/// A moving picture's frames, with their times; an error for a still one.
+pub fn decode_moving(path: &Path) -> io::Result<Vec<image::Frame>> {
+    let frames = Decoder::new("/proc/self/exe".into()).decode_moving(path)?;
+    frames
+        .into_iter()
+        .map(|(frame, lasts)| {
+            let (width, height) = frame.dimensions();
+            let pixels = RgbaImage::from_raw(width, height, frame.into_bgra8())
+                .ok_or_else(|| io::Error::other("Invalid preview frame"))?;
+            let lasts = image::Delay::from_saturating_duration(lasts);
+            Ok(image::Frame::from_parts(pixels, 0, 0, lasts))
+        })
+        .collect()
+}
+
 fn decode_at(
     path: &Path,
     rendition: Rendition,

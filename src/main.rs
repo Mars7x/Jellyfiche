@@ -8,9 +8,11 @@ mod jobs;
 mod media;
 mod motion;
 mod network;
+mod picker;
 mod places;
 mod platform;
 mod progress;
+mod quick;
 mod recent;
 mod shortcuts;
 mod view;
@@ -261,6 +263,14 @@ enum Cmd {
     QuickLook(Entry),
     /// Quick look at the previous (negative) or next item.
     QuickStep(i32),
+    /// A swipe has turned to another file.
+    QuickTurn(i32),
+    /// Saves what was edited in the quick view.
+    QuickSave {
+        copy: bool,
+    },
+    /// Opens the quick view's file in its app.
+    QuickOpen(Entry),
     /// Opens the folder holding this item and selects it there.
     OpenLocation(PathBuf, u64),
     /// Moves these items, by full path and inode, to Trash.
@@ -563,15 +573,6 @@ struct Resident {
     preview: Preview,
     version: catalog::Version,
     touched: u64,
-}
-/// What quick look shows for the item it is open on.
-#[derive(Default)]
-struct QuickLook {
-    image: Option<Arc<RenderImage>>,
-    text: Option<SharedString>,
-    error: Option<String>,
-    loading: bool,
-    _task: Option<Task<()>>,
 }
 /// A search set aside while a dialog opened from it is open.
 struct SavedSearch {
@@ -970,7 +971,7 @@ struct Browser {
     /// Item counts for folders in list view, keyed by row and whether hidden
     /// items count; `None` while counting, `Some(None)` when it can't be read.
     folder_counts: HashMap<(RowKey, bool), Option<Option<u64>>>,
-    quick: Option<QuickLook>,
+    quick: Option<Entity<quick::QuickView>>,
     /// The search quick look was opened from, put back when it closes.
     quick_search: Option<SavedSearch>,
     focus: FocusHandle,
@@ -2749,7 +2750,7 @@ impl Browser {
             }));
         }
         if let Surface::QuickLook(entry) = &s {
-            self.load_quick(entry.clone(), cx);
+            self.show_quick(entry.clone(), 0, false, w, cx);
         }
         if let Some(field) = &self.field {
             field.read(cx).focus_handle(cx).focus(w)
@@ -3044,60 +3045,94 @@ impl Browser {
     fn tile_size(&self) -> f32 {
         design::TILE * self.zoom()
     }
-    /// Loads what quick look shows for `entry`: a large image for pictures and
-    /// videos, the start of text files, otherwise nothing but its details.
-    fn load_quick(&mut self, entry: Entry, cx: &mut Context<Self>) {
-        if let Some(old) = self.quick.take()
-            && let Some(image) = old.image
-        {
-            cx.drop_image(image, None);
-        }
-        let path = self.here().path.join(&entry.name);
-        let visual = !entry.directory && matches!(view::kind(&entry), "image" | "video");
-        let text = !entry.directory && matches!(view::kind(&entry), "file-text" | "file-code");
-        if !visual && !text {
-            self.quick = Some(QuickLook::default());
-            return;
-        }
-        let task = cx.spawn(async move |this, cx| {
-            let loaded = cx
-                .background_executor()
-                .spawn(async move {
-                    if visual {
-                        media::decode_large(&path, || false).map(|pixels| {
-                            Ok(Arc::new(RenderImage::new([image::Frame::new(pixels)])))
-                        })
-                    } else {
-                        quick_text(&path).map(Err)
-                    }
-                })
-                .await;
-            let _ = this.update(cx, |s, cx| {
-                let current = matches!(&s.surface, Some(Surface::QuickLook(e))
-                    if e.name == entry.name && e.inode == entry.inode);
-                match (current, s.quick.as_mut()) {
-                    (true, Some(quick)) => {
-                        quick.loading = false;
-                        match loaded {
-                            Ok(Ok(image)) => quick.image = Some(image),
-                            Ok(Err(text)) => quick.text = Some(text),
-                            Err(e) => quick.error = Some(e.to_string()),
-                        }
-                    }
-                    _ => {
-                        if let Ok(Ok(image)) = loaded {
-                            cx.drop_image(image, None);
-                        }
-                    }
+    /// The next file `by` on from `entry`, past any folders, for the quick
+    /// view: in the results, over a search, in Recent, or in the folder. With
+    /// its place there.
+    fn quick_next(&self, entry: &Entry, by: i32) -> Option<(usize, Entry)> {
+        let step = |mut at: usize, get: &dyn Fn(usize) -> Option<Entry>| {
+            loop {
+                at = at.checked_add_signed(by as isize)?;
+                match get(at)? {
+                    entry if entry.directory => {}
+                    entry => return Some((at, entry)),
                 }
-                cx.notify()
-            });
-        });
-        self.quick = Some(QuickLook {
-            loading: true,
-            _task: Some(task),
-            ..Default::default()
-        });
+            }
+        };
+        if let Some(saved) = &self.quick_search {
+            step(saved.index.unwrap_or(0), &|at| saved.entry(at))
+        } else if self.here().recent {
+            let path = Path::new(&entry.name);
+            let at = self.recent_items.iter().position(|i| i.path == path)?;
+            step(at, &|at| self.recent_items.get(at).map(Self::recent_entry))
+        } else {
+            step(self.visible_position(&entry.name)?, &|at| {
+                self.entries.get(*self.order.get(at)?).cloned()
+            })
+        }
+    }
+    fn quick_beside(&self, entry: &Entry) -> [Option<quick::Item>; 2] {
+        [-1, 1].map(|by| Some(self.quick_item(self.quick_next(entry, by)?.1)))
+    }
+    fn quick_item(&self, entry: Entry) -> quick::Item {
+        let path = self.here().path.join(&entry.name);
+        quick::Item {
+            entry,
+            path,
+            fixed: self.viewing_trash(),
+        }
+    }
+    /// Shows `entry` in the quick view, `by` files on from the one there;
+    /// `slides` unless a swipe has brought it already.
+    fn show_quick(
+        &mut self,
+        entry: Entry,
+        by: i32,
+        slides: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let beside = self.quick_beside(&entry);
+        let item = self.quick_item(entry);
+        match self.quick.clone() {
+            Some(quick) => quick.update(cx, |quick, cx| {
+                quick.show(item, beside, by, slides, w, cx);
+            }),
+            None => {
+                let (browser, ring) = (cx.entity().downgrade(), self.ring.clone());
+                let quick = cx.new(|cx| quick::QuickView::new(browser, ring, item, beside, w, cx));
+                quick.read(cx).focus.clone().focus(w);
+                self.quick = Some(quick);
+            }
+        }
+    }
+    /// How to save what was edited in the quick view, under its Save button.
+    fn quick_save_menu(&mut self, cx: &mut Context<Self>) {
+        let rows = vec![
+            ("Save a copy".into(), Cmd::QuickSave { copy: true }),
+            (
+                "Replace the original".into(),
+                Cmd::QuickSave { copy: false },
+            ),
+        ];
+        self.quick_save_choices(rows, cx);
+    }
+    /// The menu of the file in the quick view, under its name.
+    fn quick_menu(&mut self, cx: &mut Context<Self>) {
+        let Some(Surface::QuickLook(entry)) = self.surface.clone() else {
+            return;
+        };
+        let hit = self
+            .quick_search
+            .as_ref()
+            .and_then(|saved| saved.hits.get(saved.index?).cloned());
+        let of = match hit {
+            Some(_) => MenuOf::Choices,
+            None => {
+                let targets = [(entry.name.clone(), entry.inode)].into();
+                MenuOf::Context(Some(entry), targets)
+            }
+        };
+        self.quick_menu_of(of, hit, cx);
     }
     /// Rereads Places (folders and bookmarks) off the render thread.
     fn reload_places(home: PathBuf, bookmarks: Option<PathBuf>, cx: &mut Context<Self>) {
@@ -3269,13 +3304,20 @@ impl Browser {
             .map(|(_, toast)| toast.title().to_string())
     }
     /// The item a job about to start acts on: the first chosen in the
-    /// folder, or the one in focus, with its picture.
+    /// folder, or the one in focus, with its picture; in the quick view, the
+    /// file that shows.
     fn operation_subject(&self) -> Option<Subject> {
         let here = self.here();
-        let entry = self
-            .entries
-            .iter()
-            .find(|e| here.selected.get(&e.name) == Some(&e.inode))
+        let shows = match &self.surface {
+            Some(Surface::QuickLook(entry)) => Some(entry),
+            _ => None,
+        };
+        let entry = shows
+            .or_else(|| {
+                self.entries
+                    .iter()
+                    .find(|e| here.selected.get(&e.name) == Some(&e.inode))
+            })
             .or_else(|| {
                 let focus = here.focus.as_ref()?;
                 self.entries.iter().find(|e| &e.name == focus)
@@ -3610,6 +3652,10 @@ fn main() {
     let first = args.next();
     if let Some(code) = jellyfiche_core::media::dispatch_worker(first.as_deref(), &mut args) {
         std::process::exit(code);
+    }
+    // The desktop asking for its file picker, over D-Bus.
+    if first.as_deref() == Some(std::ffi::OsStr::new("--portal")) {
+        return picker::run();
     }
     if first.as_deref() == Some(std::ffi::OsStr::new("--measure-search")) {
         let path = PathBuf::from(args.next().expect("fixture directory"));

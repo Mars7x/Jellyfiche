@@ -1,5 +1,6 @@
 //! Tiles, folder pictures and previews.
 use super::browser::*;
+use super::quick_text;
 use crate::{Browser, Cmd, Surface};
 use skaera::{TestAppContext, VisualTestContext};
 use std::fs;
@@ -197,23 +198,13 @@ fn quick_look_previews_text_and_steps_through_the_folder(cx: &mut TestAppContext
         s.entries[s.order[0]].clone()
     });
     w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::QuickLook(first), win, c)));
-    until(w, |w| {
-        w.update(|_, c| {
-            browser
-                .read(c)
-                .quick
-                .as_ref()
-                .is_some_and(|q| q.text.is_some())
-        })
-    });
+    until(w, |w| w.update(|_, c| quick_text(&browser, c).is_some()));
     w.update(|_, c| {
         let s = browser.read(c);
         assert!(matches!(&s.surface, Some(Surface::QuickLook(e)) if e.name == "a-notes.txt"));
-        assert_eq!(
-            s.quick.as_ref().unwrap().text.as_ref().map(|t| t.as_ref()),
-            Some("first line\nsecond line")
-        );
     });
+    let text = w.update(|_, c| quick_text(&browser, c));
+    assert_eq!(text.as_deref(), Some("first line\nsecond line"));
     assert!(w.debug_bounds("quick-look").is_some());
     // Right steps to the next item, which has no preview: just its details.
     w.simulate_keystrokes("right");
@@ -221,8 +212,11 @@ fn quick_look_previews_text_and_steps_through_the_folder(cx: &mut TestAppContext
     w.update(|_, c| {
         let s = browser.read(c);
         assert!(matches!(&s.surface, Some(Surface::QuickLook(e)) if e.name == "b-data.bin"));
-        let quick = s.quick.as_ref().unwrap();
-        assert!(quick.text.is_none() && quick.image.is_none() && !quick.loading);
+        let quick = s.quick.as_ref().unwrap().read(c);
+        assert!(matches!(
+            quick.content(),
+            crate::quick::Content::Nothing(..)
+        ));
         assert_eq!(
             s.here().focus.as_deref(),
             Some(std::ffi::OsStr::new("b-data.bin"))

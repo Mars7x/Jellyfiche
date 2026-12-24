@@ -757,7 +757,7 @@ impl Browser {
         .detach();
     }
 
-    pub(super) fn recent_entry(item: &crate::recent::Item) -> Entry {
+    pub(crate) fn recent_entry(item: &crate::recent::Item) -> Entry {
         Entry {
             name: item.path.clone().into_os_string(),
             inode: item.inode,

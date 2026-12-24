@@ -102,6 +102,30 @@ named one, a dot between words, or an icon that doesn't ship.
 - An item that moves glides to its new place. One that changes from a row to a
   card fades in instead.
 
+## The file picker
+
+- Opening has no sidebar: a row of places over the files, starting on Recent.
+- What's chosen is on a bar that rises at the foot, with the one button that
+  finishes. The button isn't there until there's something to finish with.
+- A tick is on the picture. Where several can be chosen, every file has a circle.
+- Saving is a small card, as most files go to a folder already in mind. It grows into
+  the full window only for another folder.
+- Files are faded while saving. They show what's there, and one can lend its name.
+
+## Quick look
+
+- The file is all there is: edge to edge, on plain black, in the light theme too.
+- Its controls are on blurred glass, so they can be read over any picture. This is
+  the only blur in Jellyfiche. They fade a moment after the last move.
+- Over a PDF's white paper the glass is darker, so its white words can still be read.
+- A PDF's pages run on, one under another, at one scale.
+- Going to the next file is a swipe or an arrow, with no strip or list of files.
+- On the seek bar the film slides under a lens that stays in the middle, and shows the
+  exact frame. Sound has marks for its seconds there instead.
+- Speed, subtitles and sound are behind one button, and trimming and turning behind
+  another. Neither is on the bar.
+- An edit that replaces the original puts the original in the Trash.
+
 ## Menus and dialogs
 
 - Menus are Skaera's, drawn in the window. They grow out of the pointer or their

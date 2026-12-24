@@ -1,5 +1,7 @@
 //! File, Trash and clipboard commands.
 use crate::*;
+use jellyfiche_core::{catalog::Version, edited};
+use jellyfiche_player::trim;
 
 impl Browser {
     pub(super) fn import_files(
@@ -203,6 +205,94 @@ impl Browser {
                 );
             }
         }
+    }
+
+    /// Saves what was edited in the quick view: a copy beside the file, or in
+    /// its place, the file as it was then in the Trash.
+    pub(super) fn save_edit(&mut self, copy: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let (Some(Surface::QuickLook(entry)), Some(quick)) =
+            (self.surface.clone(), self.quick.clone())
+        else {
+            return;
+        };
+        let Some(change) = quick.read(cx).change() else {
+            return;
+        };
+        let trash = match copy {
+            true => None,
+            false => match self.trash_home.clone() {
+                Some(home) => Some(home),
+                None => return,
+            },
+        };
+        quick.update(cx, |quick, cx| quick.saving(true, cx));
+        let path = self.here().path.join(&entry.name);
+        let (inode, cancel) = (entry.inode, self.cancel.clone());
+        let (saved, hears) = async_channel::bounded(1);
+        let original = path.clone();
+        self.operation_with_feedback(
+            format!("Saving {}", label(&entry.name)),
+            Some(if copy { "Copy saved" } else { "Saved" }.into()),
+            move || {
+                let name = edited::save(&path, inode, trash.as_deref(), |from, to| {
+                    let Some(part) = change.part else {
+                        return edited::turn_picture(from, to, change.turn);
+                    };
+                    let size = from.metadata()?.len() as f64;
+                    trim::save(from, to, &part, |share| {
+                        jellyfiche_core::progress::reached((size * f64::from(share)) as u64);
+                        !cancel.load(std::sync::atomic::Ordering::Acquire)
+                    })
+                })?;
+                let path = path.with_file_name(name);
+                if let Ok(meta) = std::fs::symlink_metadata(&path) {
+                    let _ = saved.try_send((path, meta));
+                }
+                Ok(())
+            },
+            cx,
+        );
+        cx.spawn_in(w, async move |this, cx| {
+            let saved = hears.recv().await;
+            let _ = this.update_in(cx, |s, w, cx| {
+                // Another file, or none, may show by now.
+                let still = matches!(&s.surface, Some(Surface::QuickLook(e)) if *e == entry);
+                let Some(quick) = s.quick.clone().filter(|_| still) else {
+                    return;
+                };
+                let Ok((path, meta)) = saved else {
+                    return quick.update(cx, |quick, cx| quick.saving(false, cx));
+                };
+                // The view goes to what was saved, where it's one of those
+                // that can be stepped through: a copy isn't in a search.
+                let listed = s.quick_search.is_none() && !s.here().recent;
+                if copy && !listed {
+                    return quick.update(cx, |quick, cx| quick.stop_edit(cx));
+                }
+                let name = match path == original {
+                    true => entry.name.clone(),
+                    false => path.file_name().unwrap_or_default().to_os_string(),
+                };
+                let entry = Entry {
+                    version: Some(Version::of(&meta)),
+                    name,
+                    inode: std::os::unix::fs::MetadataExt::ino(&meta),
+                    ..entry
+                };
+                if let Some(saved) = s.quick_search.as_mut()
+                    && let Some(hit) = saved.index.and_then(|at| saved.hits.get_mut(at))
+                {
+                    hit.inode = entry.inode;
+                }
+                if listed {
+                    s.here_mut().focus = Some(entry.name.clone());
+                }
+                s.surface = Some(Surface::QuickLook(entry.clone()));
+                s.show_quick(entry, 0, false, w, cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Copies or moves what a job left out once more.
