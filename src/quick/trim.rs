@@ -1,7 +1,10 @@
 //! Where the two ends of a trimmed video are, and how a finger moves them.
 //! The bar under them shows the whole video; an end held still spreads out
 //! the frames round it, so that a finger can stop on the one it wants.
-use super::scrub;
+use super::{
+    scrub,
+    seek::{CELL, CELL_SIZE, Cell, cells},
+};
 use jellyfiche_player::strip::{Small, Strip, Want};
 use skaera::{RenderImage, widgets::motion::Fade};
 use std::{collections::BTreeMap, sync::Arc, time::Duration, time::Instant};
@@ -16,9 +19,6 @@ const RESTS: f32 = 3.;
 const EDGE: f32 = 22.;
 /// A finger this near an end of the video's part has it, in points.
 const REACH: f32 = 24.;
-/// A small picture's width on the bar, in points, and its size in pixels.
-const CELL: f32 = 34.;
-const CELL_SIZE: (u32, u32) = (68, 84);
 /// The pictures over the two ends, in pixels.
 const END_SIZE: (u32, u32) = (168, 122);
 
@@ -55,14 +55,6 @@ pub(super) struct Trim {
     pub(super) small: BTreeMap<Want, Arc<RenderImage>>,
     /// The picture over each end, and the frame it's of.
     pub(super) ends: [Option<(i64, Arc<RenderImage>)>; 2],
-}
-
-/// A small picture on the bar: from where to where, in points, and its time.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Cell {
-    pub(super) left: f32,
-    pub(super) width: f32,
-    pub(super) at: f64,
 }
 
 impl Trim {
@@ -233,19 +225,7 @@ impl Trim {
 
     /// The small pictures the bar has room for now, side by side.
     pub(super) fn cells(&self, width: f32) -> Vec<Cell> {
-        let (start, span) = self.window();
-        let count = (width / CELL).round().max(1.) as i64;
-        let step = span / count as f64;
-        // Each stays with its frame as they come along.
-        let first = (start / step).floor() as i64;
-        (first..=first + count)
-            .map(|cell| Cell {
-                left: ((cell as f64 * step - start) / span) as f32 * width,
-                width: width / count as f32,
-                at: (cell as f64 + 0.5) * step,
-            })
-            .filter(|cell| cell.left < width - 0.01 && cell.at < self.length())
-            .collect()
+        cells(self.window(), self.length(), width)
     }
     /// The picture nearest a time, of those there are.
     pub(super) fn nearest(&self, at: f64) -> Option<Arc<RenderImage>> {

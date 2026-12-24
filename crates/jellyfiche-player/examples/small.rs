@@ -12,9 +12,18 @@ fn main() -> std::io::Result<()> {
     let file = File::open(&path)?;
     let (sent, woken) = channel();
     let since = Instant::now();
-    let strip = Strip::open(file, (48, 68), move || {
+    let strip = Strip::open(file, move || {
         let _ = sent.send(());
     })?;
+    let length = Source::open(File::open(&path)?.into())?.length;
+    let wants: Vec<_> = (0..15)
+        .map(|i| Want {
+            at: length / 15 * i,
+            exact: false,
+            size: (48, 68),
+        })
+        .collect();
+    strip.want(wants.clone());
     let mut count = 0;
     while woken
         .recv_timeout(std::time::Duration::from_secs(1))
@@ -28,7 +37,7 @@ fn main() -> std::io::Result<()> {
             println!("nine after {:?}", since.elapsed());
         }
     }
-    let made: Vec<_> = (0..15).filter_map(|second| strip.get(second)).collect();
+    let made: Vec<_> = wants.iter().filter_map(|want| strip.wanted(want)).collect();
     println!("{count} asked for, {} made", made.len());
     if let Some(to) = args.next().filter(|_| !made.is_empty()) {
         let mut out = File::create(to)?;

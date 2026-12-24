@@ -6,6 +6,7 @@
 //!   its DMA-BUF.
 //! - [`soft`] decodes with the processor what the chip can't.
 //! - [`player`] puts them together: what shows when, and exact seeking.
+//! - `reel` has the frames round a finger on the seek bar, going either way.
 //! - [`strip`] makes the small pictures along a seek bar.
 //! - [`subtitles`] reads what's said, in the video or beside it.
 //! - [`trim`] saves a part of a video, or one turned, as it is.
@@ -17,6 +18,7 @@ mod flv;
 mod mp4;
 mod own;
 pub mod player;
+mod reel;
 pub mod soft;
 pub mod sound;
 pub mod source;

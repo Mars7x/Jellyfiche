@@ -213,6 +213,7 @@ frame, and each part below is on a thread of its own.
 | Choosing between the two | `decode.rs` |
 | Sound, and speed without a change of pitch | `sound.rs`, `stretch.rs` |
 | The small pictures on the seek bar | `strip.rs` |
+| The frames round a finger on the seek bar | `reel.rs` |
 | Subtitles | `subtitles.rs` |
 | Trimming and turning without decoding | `trim.rs` |
 
@@ -223,6 +224,10 @@ frame, and each part below is on a thread of its own.
 - Sound keeps the time and the picture follows it. With no sound, a clock does.
 - Files that say when each frame is decoded and not when it's shown (AVI, and some
   MKV) set `Picture::unordered`: the earliest time goes to the next frame out.
+- A frame can't be decoded without those since its keyframe, so going back is slow.
+  While a finger is on the seek bar, `reel.rs` keeps the frames around it, made
+  smaller, in 96 MB at the most. When the finger stays or lets go, the film's own
+  frame takes over. Too fast to decode every frame, only keyframes are.
 - Trimming keeps the frames as they are. A part that begins between keyframes keeps
   those before it, and an edit list hides them.
 - Unlike previews, this runs in Jellyfiche's own process. Its decoders are Rust, and one
@@ -233,6 +238,7 @@ To check a change, from `crates/jellyfiche-player` run an example on a film:
 | Example | What it says |
 | --- | --- |
 | `measure` | How fast it decodes and seeks, and whether each seek is to the exact frame |
+| `drag` | How well the picture keeps up with a finger on the seek bar, slow to very fast, both ways |
 | `frames` | How far its frames are from a reference made by another decoder |
 | `watch` | Frames shown late, skipped or wrong while it plays |
 | `listen` | A file's sound: its length, loudness and clock |

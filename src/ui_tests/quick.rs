@@ -1,7 +1,10 @@
 //! The quick view: what it goes to, and saving what's edited in it.
 use super::{browser::*, quick_text};
 use crate::{Browser, Cmd, Surface, quick::Content};
-use skaera::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
+use skaera::{
+    Entity, Modifiers, MouseButton, MouseExitEvent, ScrollDelta, ScrollWheelEvent, TestAppContext,
+    TouchHold, TouchHoldEvent, TouchPhase, VisualTestContext, point, px, size,
+};
 use std::fs;
 
 fn names(cx: &mut VisualTestContext, browser: &Entity<Browser>) -> Option<String> {
@@ -124,6 +127,239 @@ fn a_picture_turned_is_saved_beside_it_or_in_its_place(cx: &mut TestAppContext) 
     let kept = home.path().join("Trash/files/Lake (copy).jpg");
     assert_eq!(upright(&kept), Rotate270);
     assert_eq!(names(w, &browser).as_deref(), Some("Lake (copy).jpg"));
+}
+
+#[skaera::test]
+fn what_lights_fills_its_glass(cx: &mut TestAppContext) {
+    let root = with_picture();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    look(w, &browser, "Lake.jpg");
+    shows_picture(w, &browser);
+    // All but the rim, which is a point on each side.
+    for id in ["quick-name", "quick-close", "quick-open", "quick-edit"] {
+        until(w, |w| w.debug_bounds(id).is_some());
+        let at = w.debug_bounds(id).unwrap();
+        assert_eq!(at.size.height, px(42.), "{id}");
+    }
+    click(w, "quick-edit");
+    for id in ["quick-cancel", "quick-reset", "quick-turn"] {
+        until(w, |w| w.debug_bounds(id).is_some());
+        let at = w.debug_bounds(id).unwrap();
+        assert_eq!(at.size.height, px(42.), "{id}");
+    }
+}
+
+/// Opened from the keyboard, then clicked: its menu has nothing chosen yet.
+#[skaera::test]
+fn a_press_takes_over_from_the_keyboard(cx: &mut TestAppContext) {
+    let root = with_picture();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.update(|_, c| browser.update(c, |s, _| s.enter_keyboard()));
+    look(w, &browser, "Lake.jpg");
+    w.update(|_, c| assert!(browser.read(c).keyboard));
+    click(w, "quick-name");
+    w.update(|_, c| {
+        assert!(browser.read(c).menu.is_some());
+        assert!(!browser.read(c).keyboard);
+    });
+}
+
+/// Tab stays among its controls, and closed, the keyboard is on the file.
+#[skaera::test]
+fn tab_stays_in_the_preview(cx: &mut TestAppContext) {
+    let root = with_picture();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    until(w, |w| w.update(|_, c| !browser.read(c).entries.is_empty()));
+    w.simulate_keystrokes("right");
+    look(w, &browser, "Lake.jpg");
+    shows_picture(w, &browser);
+    until(w, |w| w.debug_bounds("quick-edit").is_some());
+    let inside = |w: &mut VisualTestContext| {
+        w.update(|w, c| {
+            let quick = browser.read(c).quick.clone().unwrap();
+            let focus = quick.read(c).focus.clone();
+            focus.contains_focused(w, c)
+        })
+    };
+    // More of them than it has controls, each way.
+    for key in ["tab", "shift-tab"] {
+        for _ in 0..7 {
+            w.simulate_keystrokes(key);
+            w.run_until_parked();
+            assert!(inside(w), "{key}");
+        }
+    }
+    w.simulate_keystrokes("escape");
+    until(w, |w| w.debug_bounds("quick-look").is_none());
+    w.run_until_parked();
+    w.update(|w, c| {
+        let s = browser.read(c);
+        assert!(s.focus.is_focused(w));
+        assert_eq!(s.here().focus.as_deref(), Some("Lake.jpg".as_ref()));
+    });
+}
+
+/// A minute of silence.
+fn with_sound() -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    let (rate, long) = (8000u32, 480_000u32);
+    let mut wav = Vec::new();
+    wav.extend(b"RIFF");
+    wav.extend((36 + long).to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16u32.to_le_bytes());
+    // Plain samples, of one channel.
+    wav.extend([1, 0, 1, 0]);
+    wav.extend(rate.to_le_bytes());
+    wav.extend(rate.to_le_bytes());
+    // A byte each.
+    wav.extend([1, 0, 8, 0]);
+    wav.extend(b"data");
+    wav.extend(long.to_le_bytes());
+    wav.resize(wav.len() + long as usize, 128);
+    fs::write(root.path().join("Silence.wav"), wav).unwrap();
+    root
+}
+/// The seek bar does the same for a pointer, a touchpad and a finger, each of
+/// which says it another way.
+#[skaera::test]
+fn the_seek_bar_goes_with_whatever_moves_it(cx: &mut TestAppContext) {
+    let root = with_sound();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    look(w, &browser, "Silence.wav");
+    let seeking = |w: &mut VisualTestContext| {
+        w.update(|_, c| {
+            let quick = browser.read(c).quick.clone().unwrap();
+            quick.read(c).seeking()
+        })
+    };
+    until(w, |w| {
+        seeking(w).is_some() && w.debug_bounds("quick-seek").is_some()
+    });
+    // Its strip is 56 points from the bar's left and 12 from its right.
+    let bar = w.debug_bounds("quick-seek").unwrap();
+    let wide = bar.size.width - px(68.);
+    let at = |share: f32| point(bar.left() + px(56.) + wide * share, bar.center().y);
+    let shows = |w: &mut VisualTestContext, second: f64, held: bool, how: &str| {
+        w.run_until_parked();
+        let (at, has) = seeking(w).unwrap();
+        // It plays on for a moment between them.
+        assert!((at - second).abs() < 1., "{how}: {at}, not {second}");
+        assert_eq!(has, held, "{how}");
+    };
+    let none = Modifiers::default();
+    let left = |position| MouseExitEvent {
+        position,
+        pressed_button: None,
+        modifiers: none,
+    };
+    let scroll = |share: f32, touch_phase| ScrollWheelEvent {
+        position: at(0.5),
+        delta: ScrollDelta::Pixels(point(wide * share, px(0.))),
+        touch_phase,
+        ..Default::default()
+    };
+
+    w.simulate_mouse_move(at(0.5), None, none);
+    w.simulate_mouse_down(at(0.5), MouseButton::Left, none);
+    shows(w, 30., true, "pressed");
+    w.simulate_mouse_move(at(0.75), MouseButton::Left, none);
+    shows(w, 45., true, "dragged");
+    w.simulate_mouse_up(at(0.75), MouseButton::Left, none);
+    shows(w, 45., false, "let go");
+
+    // Two fingers on a touchpad take it from where it is, as far as they go:
+    // a third of what's scrolled.
+    w.simulate_mouse_move(at(0.5), None, none);
+    w.simulate_event(scroll(-0.75, TouchPhase::Moved));
+    shows(w, 30., true, "scrolled");
+    // Past the end, they needn't come back all that way.
+    w.simulate_event(scroll(6., TouchPhase::Moved));
+    w.simulate_event(scroll(-1.5, TouchPhase::Moved));
+    shows(w, 30., true, "scrolled back");
+    w.simulate_event(scroll(0., TouchPhase::Ended));
+    shows(w, 30., false, "scrolled and let go");
+
+    // A finger on the screen that slides at once has it come to the finger.
+    w.simulate_mouse_down(at(0.9), MouseButton::Left, none);
+    w.simulate_mouse_up(at(0.9), MouseButton::Left, none);
+    w.simulate_mouse_move(at(0.5), None, none);
+    w.simulate_event(scroll(0.1, TouchPhase::Moved));
+    w.simulate_event(left(at(0.5)));
+    shows(w, 36., true, "slid");
+    w.simulate_event(scroll(0.1, TouchPhase::Moved));
+    shows(w, 42., true, "slid on");
+    w.simulate_event(scroll(0., TouchPhase::Ended));
+    shows(w, 42., false, "slid and let go");
+
+    // One held still has it too, whether or not it moves before it lifts.
+    let hold = TouchHoldEvent {
+        position: at(0.25),
+        phase: TouchHold::Held,
+    };
+    w.simulate_mouse_move(at(0.25), None, none);
+    w.simulate_event(hold.clone());
+    shows(w, 15., true, "held");
+    // Held longer it's a right click too, which doesn't let go.
+    w.simulate_mouse_down(at(0.25), MouseButton::Right, none);
+    w.simulate_mouse_up(at(0.25), MouseButton::Right, none);
+    shows(w, 15., true, "held on");
+    // The pointer is taken off the window as it lifts.
+    let away = point(px(-10000.), px(-10000.));
+    w.simulate_mouse_move(away, None, none);
+    w.simulate_event(left(away));
+    shows(w, 15., false, "held and lifted");
+    w.simulate_mouse_move(at(0.75), None, none);
+    w.simulate_event(TouchHoldEvent {
+        position: at(0.75),
+        ..hold.clone()
+    });
+    // It presses where it was, and then moves: the open strip is a few
+    // seconds wide, so it stays about here.
+    w.simulate_event(TouchHoldEvent {
+        position: at(0.75),
+        phase: TouchHold::Pulled,
+    });
+    w.simulate_mouse_down(at(0.75), MouseButton::Left, none);
+    w.simulate_mouse_move(at(0.76), MouseButton::Left, none);
+    let (now, held) = seeking(w).unwrap();
+    assert!(held && (44.0..48.).contains(&now), "pulled: {now}");
+    w.simulate_mouse_up(at(0.76), MouseButton::Left, none);
+    assert!(!seeking(w).unwrap().1);
+}
+
+/// Recent names a file by its whole path. Here it's by its own, cut to fit.
+#[skaera::test]
+fn a_long_title_fits_beside_the_close_button(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let name = format!("{}.txt", "2c851beec8c".repeat(12));
+    fs::write(root.path().join(&name), "a").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    until(w, |w| {
+        w.update(|_, c| browser.read(c).entries.iter().any(|e| e.name == *name))
+    });
+    let whole = root.path().join(&name);
+    w.update(|w, c| {
+        browser.update(c, |s, c| {
+            let mut entry = s.entries[0].clone();
+            entry.name = whole.clone().into();
+            s.dispatch(Cmd::QuickLook(entry), w, c);
+        })
+    });
+    for (wide, high) in [(1000., 650.), (390., 844.)] {
+        w.simulate_resize(size(px(wide), px(high)));
+        w.run_until_parked();
+        until(w, |w| w.debug_bounds("quick-name").is_some());
+        let title = w.debug_bounds("quick-name").unwrap();
+        let close = w.debug_bounds("quick-close").unwrap();
+        assert!(title.left() >= px(16.), "{title:?}");
+        assert!(title.right() < close.left(), "{title:?} {close:?}");
+        let said = w.update(|w, c| {
+            let quick = browser.read(c).quick.clone().unwrap();
+            quick.read(c).title(w)
+        });
+        assert!(said.starts_with("2c851") && said.contains('…'), "{said}");
+    }
 }
 
 #[skaera::test]

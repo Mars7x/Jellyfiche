@@ -1,11 +1,10 @@
-//! Small pictures of a video, one a second, for a seek bar: made on a thread
-//! of their own with a decoder of their own, so neither the video playing nor
-//! a finger on the bar ever waits for one. Only those near where the bar is
-//! are made or kept, so a film takes no more memory than a clip.
+//! Small pictures of a video, for a seek bar: made on a thread of their own
+//! with a decoder of their own, so neither the video playing nor a finger on
+//! the bar ever waits for one. Only those asked for are made or kept, so a
+//! film takes no more memory than a clip.
 //!
-//! Each is of the keyframe before its second, the one frame that decodes by
-//! itself. The exact frame is the bar's middle, which the player shows. Exact
-//! ones are made too, for those that ask ([`Strip::want`]).
+//! Most are of the keyframe before their time, the one frame that decodes by
+//! itself. The very frame is made for those that ask ([`Want::exact`]).
 use crate::{
     Time,
     chip::Frame,
@@ -21,9 +20,6 @@ use std::{
 };
 
 const SECOND: Time = 1_000_000_000;
-/// How many seconds either side of the bar's place are made, and kept.
-const NEAR: i64 = 14;
-const KEPT: i64 = 45;
 /// A keyframe takes this long at the most, or its second goes without.
 const LONGEST: Duration = Duration::from_millis(600);
 
@@ -53,17 +49,9 @@ struct Shared {
 }
 #[derive(Default)]
 struct State {
-    /// The second the bar is at.
-    at: i64,
-    made: BTreeMap<i64, Option<Arc<Small>>>,
-    /// Asked for by their times, before any other.
     wants: Vec<Want>,
     had: BTreeMap<Want, Option<Arc<Small>>>,
     over: bool,
-}
-enum Next {
-    Second(i64),
-    Wanted(Want),
 }
 impl Shared {
     fn state(&self) -> MutexGuard<'_, State> {
@@ -73,28 +61,16 @@ impl Shared {
     }
 }
 impl State {
-    /// What to make next: what's wanted, or the second nearest the bar with
-    /// no picture yet.
-    fn next(&self, last: i64) -> Option<Next> {
-        let wanted = self.wants.iter().find(|want| !self.had.contains_key(want));
-        if !self.wants.is_empty() {
-            return wanted.copied().map(Next::Wanted);
-        }
-        (0..=NEAR)
-            .flat_map(|off| [self.at + off, self.at - off])
-            .find(|at| (0..=last).contains(at) && !self.made.contains_key(at))
-            .map(Next::Second)
+    /// What to make next.
+    fn next(&self) -> Option<Want> {
+        let made = |want: &&Want| !self.had.contains_key(want);
+        self.wants.iter().find(made).copied()
     }
 }
 
 impl Strip {
-    /// Pictures of `size` pixels. `woken` is called on the strip's thread
-    /// when there's another.
-    pub fn open(
-        file: File,
-        size: (u32, u32),
-        woken: impl Fn() + Send + 'static,
-    ) -> io::Result<Self> {
+    /// `woken` is called on the strip's thread when there's another picture.
+    pub fn open(file: File, woken: impl Fn() + Send + 'static) -> io::Result<Self> {
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             asked: Condvar::new(),
@@ -104,19 +80,9 @@ impl Strip {
             .name("video strip".into())
             .spawn(move || {
                 // Without one, the bar shows its middle alone.
-                let _ = make(file, size, &shared, &woken);
+                let _ = make(file, &shared, &woken);
             })?;
         Ok(strip)
-    }
-    /// The bar is at `at`: those round it are made next.
-    pub fn near(&self, at: Time) {
-        let at = at.div_euclid(SECOND);
-        let mut state = self.0.state();
-        if state.at != at {
-            state.at = at;
-            state.made.retain(|second, _| (second - at).abs() <= KEPT);
-            self.0.asked.notify_one();
-        }
     }
     /// Makes these and no others, in this order, until told otherwise with
     /// none. What was made of others before is let go of.
@@ -132,10 +98,6 @@ impl Strip {
     pub fn wanted(&self, want: &Want) -> Option<Arc<Small>> {
         self.0.state().had.get(want)?.clone()
     }
-    /// The picture for a second, once there is one.
-    pub fn get(&self, second: i64) -> Option<Arc<Small>> {
-        self.0.state().made.get(&second)?.clone()
-    }
 }
 impl Drop for Strip {
     fn drop(&mut self) {
@@ -147,22 +109,21 @@ impl Drop for Strip {
 /// A keyframe's time, the size it was asked for at, and its picture.
 type Made = (Time, (u32, u32), Option<Arc<Small>>);
 
-fn make(file: File, size: (u32, u32), shared: &Shared, woken: &dyn Fn()) -> io::Result<()> {
+fn make(file: File, shared: &Shared, woken: &dyn Fn()) -> io::Result<()> {
     let mut source = Source::open(Arc::new(file))?;
     let mut chip = None;
-    let last = (source.length - 1).max(0) / SECOND;
-    // Seconds between two keyframes show the same one.
+    // Times between two keyframes show the same one.
     let mut before: Option<Made> = None;
     let mut walk = Walk::default();
     loop {
-        let next = {
+        let want = {
             let mut state = shared.state();
             loop {
                 if state.over {
                     return Ok(());
                 }
-                if let Some(next) = state.next(last) {
-                    break next;
+                if let Some(want) = state.next() {
+                    break want;
                 }
                 // Nothing to do for now: the chip is let go of, for others.
                 (walk, chip) = (Walk::default(), None);
@@ -181,7 +142,7 @@ fn make(file: File, size: (u32, u32), shared: &Shared, woken: &dyn Fn()) -> io::
         let picture = source.picture.clone();
         let small =
             |frame: &Frame, size| shrink(frame, picture.colour, picture.turn, size).map(Arc::new);
-        if let Next::Wanted(want @ Want { exact: true, .. }) = next {
+        if want.exact {
             before = None;
             let made = walk
                 .to(want.at, &mut source, chip)?
@@ -190,10 +151,7 @@ fn make(file: File, size: (u32, u32), shared: &Shared, woken: &dyn Fn()) -> io::
             woken();
             continue;
         }
-        let (at, wide) = match next {
-            Next::Second(second) => (second * SECOND, size),
-            Next::Wanted(want) => (want.at, want.size),
-        };
+        let (at, wide) = (want.at, want.size);
         walk = Walk::default();
         let key = source.seek(at)?;
         let made = match &before {
@@ -204,12 +162,7 @@ fn make(file: File, size: (u32, u32), shared: &Shared, woken: &dyn Fn()) -> io::
             }
         };
         before = Some((key, wide, made.clone()));
-        let mut state = shared.state();
-        match next {
-            Next::Second(second) => _ = state.made.insert(second, made),
-            Next::Wanted(want) => _ = state.had.insert(want, made),
-        }
-        drop(state);
+        shared.state().had.insert(want, made);
         woken();
     }
 }
@@ -285,7 +238,7 @@ impl Walk {
 }
 
 /// The first frame to come out.
-fn first(source: &mut Source, chip: &mut Decoder) -> io::Result<Option<Frame>> {
+pub(crate) fn first(source: &mut Source, chip: &mut Decoder) -> io::Result<Option<Frame>> {
     let since = Instant::now();
     let mut given = 0;
     while since.elapsed() < LONGEST {
@@ -469,21 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn those_nearest_the_bar_come_first_and_none_off_its_ends() {
-        let mut state = State {
-            at: 1,
-            ..Default::default()
-        };
-        let mut order = vec![];
-        while let Some(Next::Second(second)) = state.next(4) {
-            order.push(second);
-            state.made.insert(second, None);
-        }
-        assert_eq!(order, [1, 2, 0, 3, 4]);
-    }
-
-    #[test]
-    fn those_wanted_come_before_any_other() {
+    fn those_wanted_are_made_once_each_in_their_order() {
         let want = |at| Want {
             at,
             exact: true,
@@ -494,12 +433,10 @@ mod tests {
             ..Default::default()
         };
         for at in [9, 2] {
-            assert!(matches!(state.next(4), Some(Next::Wanted(it)) if it == want(at)));
+            assert_eq!(state.next(), Some(want(at)));
+            // One that couldn't be made isn't tried again.
             state.had.insert(want(at), None);
         }
-        // With those made it waits, and goes back to the bar's afterwards.
-        assert!(state.next(4).is_none());
-        state.wants.clear();
-        assert!(matches!(state.next(4), Some(Next::Second(0))));
+        assert_eq!(state.next(), None);
     }
 }

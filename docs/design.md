@@ -116,12 +116,19 @@ named one, a dot between words, or an icon that doesn't ship.
 
 - The file is all there is: edge to edge, on plain black, in the light theme too.
 - Its controls are on blurred glass, so they can be read over any picture. This is
-  the only blur in Jellyfiche. They fade a moment after the last move.
+  the only blur in Jellyfiche. They fade a moment after the last move, and once a
+  video plays, unless one is in use.
+- Pixel art is enlarged with its squares sharp.
 - Over a PDF's white paper the glass is darker, so its white words can still be read.
 - A PDF's pages run on, one under another, at one scale.
 - Going to the next file is a swipe or an arrow, with no strip or list of files.
-- On the seek bar the film slides under a lens that stays in the middle, and shows the
-  exact frame. Sound has marks for its seconds there instead.
+- The seek bar is a strip of the whole film, so a place on it is always the same time.
+  The playhead stays under the finger however fast it goes. Held still, the strip
+  opens round the finger until each frame is 10 points wide. Let go, it closes, and
+  the frame stays.
+- It works the same with a pointer, two fingers on a touchpad and a finger on the
+  screen.
+- The time is over the playhead. Sound has marks in place of pictures.
 - Speed, subtitles and sound are behind one button, and trimming and turning behind
   another. Neither is on the bar.
 - An edit that replaces the original puts the original in the Trash.

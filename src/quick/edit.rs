@@ -1,8 +1,8 @@
 //! Editing in the quick view: a video's ends trimmed on the bar, and a video
 //! or picture turned.
 use super::{
-    Content, HEADER, QuickView, dark, glass::glass, lens, playing::Playing, scrub, trim::End,
-    trim::RESTED, trim::Trim,
+    Content, HEADER, INSIDE, QuickView, dark, glass::glass, playing::Playing, scrub, seek,
+    trim::End, trim::RESTED, trim::Trim,
 };
 use jellyfiche_player::trim::Edit;
 use skaera::widgets::{
@@ -146,6 +146,9 @@ impl QuickView {
         let animate = motion::animate(cx);
         self.edit = Some(Editing::new(playing, animate));
         self.settings.head_for(0., animate);
+        if let Some(playing) = self.playing() {
+            playing.trimmed = true;
+        }
         self.focus.focus(w);
         self.wake(w, cx);
         cx.notify();
@@ -173,8 +176,11 @@ impl QuickView {
                 cx.drop_image(image, None);
             }
         }
-        if let Some(strip) = self.playing().and_then(|playing| playing.strip.as_ref()) {
-            strip.want(Vec::new());
+        if let Some(playing) = self.playing() {
+            playing.trimmed = false;
+            if let Some(strip) = &playing.strip {
+                strip.want(Vec::new());
+            }
         }
     }
     /// Before it's drawn: what moves by itself goes on.
@@ -376,7 +382,7 @@ impl QuickView {
         let (open, _) = edit.opening.sample();
         let (quarters, _) = edit.turning.sample();
         let foot = match &edit.trim {
-            Some(_) => FOOT + lens::HEIGHT + OVER + LENS.0 * LENS_TALL + 16.,
+            Some(_) => FOOT + seek::HEIGHT + OVER + LENS.0 * LENS_TALL + 16.,
             None => FOOT + 4.,
         };
         let frame = self.page.frame;
@@ -436,6 +442,7 @@ impl QuickView {
                 view.focus.focus(w);
             }))
             .build(&style)
+            .h(px(INSIDE))
             .debug_selector(|| "quick-cancel".into());
         let browser = self.browser.clone();
         style.accent = skaera::rgb(BLUE).into();
@@ -530,6 +537,7 @@ impl QuickView {
             .disabled(self.change().is_none())
             .on_click(cx.listener(|view, _, _, cx| view.reset_edit(cx)))
             .build(&style)
+            .h(px(INSIDE))
             .debug_selector(|| "quick-reset".into());
         let turn = self.round(
             "quick-turn",
@@ -627,7 +635,7 @@ impl QuickView {
             div()
                 .absolute()
                 .left(px(at[side] - wide / 2.))
-                .bottom(px(lens::HEIGHT + OVER))
+                .bottom(px(seek::HEIGHT + OVER))
                 .w(px(wide))
                 .h(px(tall))
                 .opacity(shown)
@@ -635,7 +643,7 @@ impl QuickView {
                     canvas(
                         |_, _, _| {},
                         move |bounds, (), w, cx| {
-                            lens::framed(bounds, 11., w, |corners, w| {
+                            seek::framed(bounds, 11., w, |corners, w| {
                                 let _ = view.update(cx, |view, _| match (live, still) {
                                     (true, _) => {
                                         if let Some(playing) = view.playing() {
@@ -701,7 +709,7 @@ impl QuickView {
             div()
                 .absolute()
                 .left(px(BEGINS + at - 8.))
-                .top(px((lens::HEIGHT - 46.) / 2.))
+                .top(px((seek::HEIGHT - 46.) / 2.))
                 .w(px(16.))
                 .h(px(46.))
                 .when(!(-1.0..=width + 1.).contains(&at), |hidden| {
@@ -750,7 +758,7 @@ impl QuickView {
             glass(22.)
                 .relative()
                 .w(px(across))
-                .h(px(lens::HEIGHT))
+                .h(px(seek::HEIGHT))
                 .child(strip)
                 .children(handles)
                 .children(ends)
@@ -758,7 +766,7 @@ impl QuickView {
                     div()
                         .absolute()
                         .left(px(4.))
-                        .top(px((lens::HEIGHT - 44.) / 2. - 1.))
+                        .top(px((seek::HEIGHT - 44.) / 2. - 1.))
                         .child(play),
                 )
                 .into_any_element(),

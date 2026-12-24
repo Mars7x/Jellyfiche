@@ -1,11 +1,15 @@
 //! A video or sound playing in the quick view: the player, and what the seek
 //! bar shows of it.
-use super::scrub::Scrub;
+use super::{
+    scrub::Scrub,
+    seek::{self, CELL_SIZE},
+    trim,
+};
 use jellyfiche_player::{
     chip::Frame,
     player::{Player, Shown},
     source::Picture,
-    strip::Strip,
+    strip::{Strip, Want},
 };
 use skaera::{
     Bounds, ContentMask, Corners, Pixels, RenderImage, Shapes, VideoColour, VideoFrame, Window, px,
@@ -59,8 +63,15 @@ pub(crate) struct Playing {
     pub(super) player: Rc<Player>,
     pub(super) length: f64,
     pub(super) strip: Option<Strip>,
-    /// The small pictures, by their second.
-    pub(super) small: BTreeMap<i64, Arc<RenderImage>>,
+    /// The small pictures on its strip, those no longer on it, and how many
+    /// there have been.
+    pub(super) small: BTreeMap<Want, Arc<RenderImage>>,
+    gone: Vec<Arc<RenderImage>>,
+    made: usize,
+    /// How wide the strip is.
+    width: f32,
+    /// While it's trimmed, the small pictures are that bar's.
+    pub(super) trimmed: bool,
     pub(super) bar: Rc<Bar>,
     pub(super) scrub: Scrub,
     /// It was playing when the bar was taken, and goes on once it's let go.
@@ -69,8 +80,9 @@ pub(crate) struct Playing {
     pub(super) muted: bool,
     pub(super) track: usize,
     pub(super) last: Shown,
-    /// The second, and the count of small pictures, last told of.
-    told: (f64, usize),
+    /// The second, the playhead's place in half points, and the count of
+    /// small pictures, last told of.
+    told: (f64, i64, usize),
     /// The track of subtitles chosen, and what it says now.
     pub(super) said: Option<usize>,
     pub(super) saying: Option<String>,
@@ -88,12 +100,11 @@ impl Playing {
     ) -> io::Result<(Player, Option<Strip>)> {
         let file = File::open(path)?;
         let player = Player::open(file.try_clone()?, path, woken.clone())?;
-        // Twice their size on the bar, for a sharp display.
         let strip = player
             .about
             .picture
             .is_some()
-            .then(|| Strip::open(file, (48, 68), woken).ok())
+            .then(|| Strip::open(file, woken).ok())
             .flatten();
         Ok((player, strip))
     }
@@ -111,6 +122,10 @@ impl Playing {
             length,
             strip,
             small: BTreeMap::new(),
+            gone: Vec::new(),
+            made: 0,
+            width: 300.,
+            trimmed: false,
             bar: Rc::new(Bar {
                 at: Cell::new(0.),
                 since: Cell::new(Instant::now()),
@@ -122,7 +137,7 @@ impl Playing {
             muted: false,
             track: 0,
             last: Shown::default(),
-            told: (0., 0),
+            told: (0., 0, 0),
             said: None,
             saying: None,
             drawn: Rc::default(),
@@ -146,7 +161,7 @@ impl Playing {
     }
     /// It plays, or goes on once the bar is let go.
     pub(super) fn plays(&self) -> bool {
-        match self.scrub.busy() {
+        match self.scrub.held() {
             true => self.resumes,
             false => self.last.playing,
         }
@@ -156,7 +171,7 @@ impl Playing {
     /// what's round it is to be drawn again too.
     pub(super) fn heard(&mut self) -> Heard {
         let shown = self.player.shown();
-        if !self.scrub.busy() {
+        if !self.scrub.held() {
             self.scrub.follow(shown.at as f64 / SECOND);
             let speed = match shown.playing && !shown.seeking {
                 true => self.speed,
@@ -174,7 +189,8 @@ impl Playing {
         let said = self.say();
         // Against what was said last, not a moment ago: the bar goes on by
         // itself, and may have passed into another second since.
-        let told = (self.bar.now().floor(), self.small.len());
+        let place = (self.scrub.place() * 2.).round() as i64;
+        let told = (self.bar.now().floor(), place, self.made);
         let round = changed || self.told != told;
         self.told = told;
         Heard { round, said }
@@ -195,36 +211,69 @@ impl Playing {
         self.said = (next < self.player.subtitles.names().len()).then_some(next);
         self.say();
     }
-    /// Takes the small pictures made since for the seconds near the bar.
-    fn gather(&mut self) {
-        let Some(strip) = &self.strip else {
-            return;
-        };
-        let at = self.bar.now();
-        strip.near((at * SECOND) as i64);
-        for second in super::lens::in_sight(at, self.length, 640.) {
-            if !self.small.contains_key(&second)
-                && let Some(small) = strip.get(second)
-                && let Some(pixels) =
-                    image::RgbaImage::from_raw(small.width, small.height, small.pixels.clone())
-            {
-                let image = RenderImage::new([image::Frame::new(pixels)]);
-                self.small.insert(second, Arc::new(image));
-            }
+    /// The strip is this wide.
+    pub(super) fn measure(&mut self, width: f32) {
+        if self.width != width {
+            self.width = width;
+            self.scrub.measure(width.into());
+            self.gather();
         }
     }
-    /// The small pictures now too far off to be wanted.
+    /// Asks for the small pictures that are to be seen, and takes those
+    /// there are.
+    fn gather(&mut self) {
+        let Some(strip) = self.strip.as_ref().filter(|_| !self.trimmed) else {
+            return;
+        };
+        let of = |window: (f64, f64)| {
+            let cells = seek::cells(window, self.length, self.width);
+            // Further apart than keyframes mostly are, those do.
+            let exact = window.1 / f64::from(self.width / seek::CELL) < 1.;
+            cells.into_iter().map(move |cell| Want {
+                at: (cell.at * SECOND) as i64,
+                exact,
+                size: CELL_SIZE,
+            })
+        };
+        let whole = (0., self.length);
+        let window = self.scrub.window();
+        let mut wants: Vec<Want> = Vec::new();
+        // As it opens there'd be others for each frame of it.
+        if window != whole && self.scrub.held() && self.scrub.settled() {
+            wants.extend(of(window));
+        }
+        wants.extend(of(whole).map(|want| Want {
+            exact: false,
+            ..want
+        }));
+        strip.want(wants.clone());
+        for want in &wants {
+            if !self.small.contains_key(want)
+                && let Some(image) = strip.wanted(want).and_then(|small| trim::picture(&small))
+            {
+                self.small.insert(*want, image);
+                self.made += 1;
+            }
+        }
+        // Until it has closed, those it was open on are still seen.
+        if self.scrub.settled() {
+            let far = |want: &Want, _: &mut Arc<RenderImage>| !wants.contains(want);
+            let far = self.small.extract_if(.., far).map(|(_, image)| image);
+            self.gone.extend(far);
+        }
+    }
+    /// The small picture nearest a time, of those there are.
+    pub(super) fn nearest(&self, at: f64) -> Option<Arc<RenderImage>> {
+        let at = (at * SECOND) as i64;
+        let near = |(want, _): &(&Want, &Arc<RenderImage>)| (want.at - at).abs();
+        self.small
+            .iter()
+            .min_by_key(near)
+            .map(|(_, image)| image.clone())
+    }
+    /// The small pictures no longer wanted.
     pub(super) fn stale(&mut self) -> Vec<Arc<RenderImage>> {
-        let at = self.bar.now().floor() as i64;
-        let far: Vec<_> = self
-            .small
-            .keys()
-            .filter(|second| (*second - at).abs() > 40)
-            .copied()
-            .collect();
-        far.iter()
-            .filter_map(|second| self.small.remove(second))
-            .collect()
+        std::mem::take(&mut self.gone)
     }
 
     pub(super) fn toggle(&mut self) {
@@ -233,15 +282,18 @@ impl Playing {
             false => self.player.play(),
         }
     }
-    pub(super) fn press(&mut self, x: f64) {
-        if !self.scrub.busy() {
+    /// A finger comes down at `x` on the strip, and takes the playhead from
+    /// within `reach`.
+    pub(super) fn press(&mut self, x: f64, reach: f64) {
+        if !self.scrub.held() {
             self.resumes = self.last.playing;
         }
         if self.last.playing {
             self.player.pause();
         }
-        self.scrub.press(x, Instant::now());
-        self.bar.set(self.scrub.at(), 0.);
+        self.scrub.press(x, reach, Instant::now());
+        // The frames round here are made before it's moved.
+        self.moved(false);
     }
     pub(super) fn drag(&mut self, x: f64) {
         self.scrub.drag(x, Instant::now());
@@ -249,15 +301,17 @@ impl Playing {
     }
     pub(super) fn release(&mut self) {
         self.scrub.release(Instant::now());
-        self.moved(!self.scrub.busy());
+        self.moved(true);
     }
-    /// Goes on with a flick; whether it's still running on.
-    pub(super) fn run_on(&mut self) -> bool {
-        if !self.scrub.busy() || self.scrub.held() {
-            return false;
+    /// Goes on with what the strip does by itself; whether there's more.
+    pub(super) fn run_on(&mut self, animate: bool) -> bool {
+        let (was, settled) = (self.scrub.at(), self.scrub.settled());
+        let on = self.scrub.step(Instant::now(), animate);
+        if self.scrub.held() && self.scrub.at() != was {
+            self.moved(false);
+        } else if self.scrub.settled() != settled {
+            self.gather();
         }
-        let on = self.scrub.step(Instant::now());
-        self.moved(!on);
         on
     }
     /// Shows the frame at `to`, a start or an end being chosen: exactly, or

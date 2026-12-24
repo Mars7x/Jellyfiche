@@ -5,12 +5,13 @@
 //! frames, and the seek bar's, are painted by themselves as they come, and
 //! nothing of either view is made again for them.
 mod app;
+mod crisp;
 mod edit;
 mod glass;
 mod leaves;
-mod lens;
 mod playing;
 mod scrub;
+mod seek;
 mod trim;
 
 use crate::{Browser, Cmd, design::icon, label, media, view, view::Scroll};
@@ -30,15 +31,25 @@ use skaera::widgets::{
 };
 use skaera::{
     AnyElement, App, Context, Corners, Div, FocusHandle, FontWeight, Hsla, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point, RenderImage,
-    ScrollDelta, ScrollWheelEvent, SharedString, Task, TouchPhase, WeakEntity, Window, canvas, div,
-    img, prelude::*, px, white,
+    MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Pixels, Point,
+    RenderImage, ScrollDelta, ScrollWheelEvent, SharedString, Task, TouchHold, TouchHoldEvent,
+    TouchPhase, WeakEntity, Window, canvas, div, img, prelude::*, px, white,
 };
 use std::{path::PathBuf, sync::Arc, time::Duration, time::Instant};
 
 /// The controls go this long after the last move.
 const LEAVE: Duration = Duration::from_millis(2600);
 const HEADER: f32 = 72.;
+/// A glass button within its rim: what lights fills it.
+const INSIDE: f32 = 42.;
+/// How near the seek bar's playhead takes hold of it, for a pointer and for a
+/// finger.
+const REACH: (f64, f64) = (8., 22.);
+/// How many times further than two fingers on a touchpad Skaera scrolls. On the
+/// seek bar the playhead goes only as far as they do.
+const TOUCHPAD: f64 = 3.;
+/// The most of a file's name the header has.
+const NAME: f32 = 420.;
 /// Where the name of the app that opens the file begins, past its picture.
 const APP: f32 = 44.;
 const SETTINGS: f32 = 165.;
@@ -64,6 +75,15 @@ pub(crate) fn shows(entry: &Entry) -> bool {
 
 fn is_pdf(entry: &Entry) -> bool {
     !entry.directory && crate::file_types::type_key(&entry.name) == "PDF"
+}
+
+/// Whether the controls may go.
+enum Leave {
+    Now,
+    /// Not while they're in use.
+    Later,
+    /// They're all there is to look at.
+    Never,
 }
 
 /// A file read as text, or what it turns out to be.
@@ -148,8 +168,10 @@ pub(crate) struct QuickView {
     /// Where the dial is, in steps, and where a finger has hold of it.
     dial: motion::Glide,
     dialled: Option<(f32, f32)>,
-    /// Where a finger scrolling along the bar has got to.
-    scrolled: Option<f64>,
+    /// Where fingers scrolling along the bar set out from, and have got to.
+    scrolled: Option<(f64, f64)>,
+    /// It's a finger on the screen that has the bar.
+    fingered: bool,
     /// Where the page was pressed, to tell a click from a drag.
     pressed: Option<Point<Pixels>>,
     edit: Option<Editing>,
@@ -189,6 +211,7 @@ impl QuickView {
             dial: motion::Glide::new(speed_at(1.)),
             dialled: None,
             scrolled: None,
+            fingered: false,
             pressed: None,
             edit: None,
             strip_width: 1.,
@@ -205,6 +228,14 @@ impl QuickView {
     #[cfg(test)]
     pub(crate) fn content(&self) -> &Content {
         &self.page.content
+    }
+    /// Where the seek bar is, and whether something has hold of it.
+    #[cfg(test)]
+    pub(crate) fn seeking(&self) -> Option<(f64, bool)> {
+        match &self.page.content {
+            Content::Playing(playing) => Some((playing.scrub.at(), playing.scrub.held())),
+            _ => None,
+        }
     }
     #[cfg(test)]
     pub(crate) fn set_text(&mut self, text: String) {
@@ -267,7 +298,7 @@ impl QuickView {
             }
         }
         self.settings = Fade::new(motion::MOVE, 0.);
-        (self.dialled, self.scrolled) = (None, None);
+        (self.dialled, self.scrolled, self.fingered) = (None, None, false);
         let speed = self.playing().map_or(1., |playing| playing.speed);
         self.dial = motion::Glide::new(speed_at(speed));
         self.load(w, cx);
@@ -519,13 +550,14 @@ impl QuickView {
             cx.notify();
             return;
         }
-        let stopped = plays && !playing.last.playing && !playing.scrub.busy();
+        let stopped = plays && !playing.last.playing && !playing.scrub.held();
+        let started = !plays && playing.last.playing;
         if self.edit.is_some() {
             self.loop_part();
             heard.round |= self.gather_edit(cx);
         }
-        // Stopped, its controls come back, and stay.
-        if stopped {
+        // Stopped, its controls come back, and stay; playing, they go again.
+        if stopped || started && self.controls_shown() {
             self.wake(w, cx);
         }
         let round = heard.round && (self.controls_shown() || self.page.is_sound());
@@ -554,41 +586,55 @@ impl QuickView {
         if self.leaving.is_none() {
             self.leaving = Some(cx.spawn_in(w, async move |this, cx| {
                 loop {
-                    let left = this.update(cx, |view, _| {
-                        LEAVE.saturating_sub(motion::elapsed(view.moved))
+                    let left = this.update_in(cx, |view, w, cx| {
+                        let left = LEAVE.saturating_sub(motion::elapsed(view.moved));
+                        if !left.is_zero() {
+                            return Some(left);
+                        }
+                        match view.may_leave(cx) {
+                            Leave::Now => view.leave(w, cx),
+                            // In use: once they aren't, it's time enough.
+                            Leave::Later => return Some(LEAVE / 4),
+                            Leave::Never => {}
+                        }
+                        view.leaving = None;
+                        None
                     });
                     match left {
-                        Ok(left) if !left.is_zero() => cx.background_executor().timer(left).await,
+                        Ok(Some(left)) => cx.background_executor().timer(left).await,
                         _ => break,
                     }
                 }
-                let _ = this.update_in(cx, |view, w, cx| {
-                    view.leaving = None;
-                    if view.may_leave(w, cx) {
-                        view.controls.head_for(0., motion::animate(cx));
-                        cx.notify();
-                    }
-                });
             }));
         }
     }
     /// Whether the controls may go: not while they're in use, nor when
     /// they're all there is to look at.
-    fn may_leave(&self, w: &Window, cx: &App) -> bool {
+    fn may_leave(&self, cx: &App) -> Leave {
         let looks = match &self.page.content {
             Content::Picture(_) | Content::Leaves(_) => true,
-            Content::Playing(playing) => playing.last.playing && !self.page.is_sound(),
+            Content::Playing(playing) => playing.plays() && !self.page.is_sound(),
             _ => false,
         };
         let menu = self
             .browser
             .upgrade()
             .is_some_and(|browser| browser.read(cx).menu_shown().is_some());
+        let held = matches!(&self.page.content, Content::Playing(playing) if playing.scrub.held());
         let in_use =
             self.edit.is_some() || self.settings.to() > 0. || self.dialled.is_some() || menu;
-        // The keyboard on one of them keeps them.
-        let on_one = self.keyboard && !self.focus.is_focused(w);
-        looks && !in_use && !on_one
+        match (looks, in_use || held) {
+            (false, _) => Leave::Never,
+            (true, true) => Leave::Later,
+            (true, false) => Leave::Now,
+        }
+    }
+    fn leave(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.controls.head_for(0., motion::animate(cx));
+        // None that's gone from sight has the keyboard: the next key brings
+        // them back.
+        self.focus.focus(w);
+        cx.notify();
     }
     fn toggle_settings(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let to = 1. - self.settings.to();
@@ -641,6 +687,24 @@ impl QuickView {
         w.defer(cx, move |w, cx| {
             let _ = browser.update(cx, |browser, cx| browser.dispatch(cmd, w, cx));
         });
+    }
+
+    /// Tab goes round the preview's own controls, never to the window behind.
+    fn tab(&self, back: bool, w: &mut Window, cx: &mut App) {
+        // More steps than there are controls, so the search always ends.
+        for _ in 0..512 {
+            match back {
+                true => w.focus_prev(),
+                false => w.focus_next(),
+            }
+            if self.focus.is_focused(w) {
+                break;
+            }
+            if self.focus.contains_focused(w, cx) {
+                return;
+            }
+        }
+        self.focus.focus(w);
     }
 
     /// Presses and drags on the seek bar.
@@ -888,6 +952,7 @@ impl QuickView {
             .label(label)
             .on_click(cx.listener(move |view, _, w, cx| on_click(view, w, cx)))
             .build(&style)
+            .size(px(INSIDE))
             .debug_selector(move || id.into());
         self.glass(22.)
             .size(px(44.))
@@ -900,10 +965,37 @@ impl QuickView {
             .into_any_element()
     }
 
-    fn header(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The file's own name, cut in the middle where it's too long for the
+    /// header. Out of its folder, as in Recent, an entry's name is its path.
+    pub(crate) fn title(&self, w: &Window) -> String {
+        let mut entry = self.page.item.entry.clone();
+        if let Some(name) = std::path::Path::new(&entry.name).file_name() {
+            entry.name = name.to_owned();
+        }
+        let name = view::caption(&entry, !self.phone);
+        let suffix = crate::file_types::extension(&entry.name)
+            .filter(|_| !self.phone)
+            .map(|extension| format!(".{}", label(extension)));
+        // Less the close button and as much on the other side, and what the
+        // button has beside its words: its padding and its arrow.
+        let room = self.room.width - 2. * (16. + 44. + 12.) - 2. * 28. - 22.;
+        let mut style = w.text_style();
+        style.font_weight = FontWeight::MEDIUM;
+        let size = skaera::widgets::text::BODY.px();
+        let mut runs = vec![style.to_run(name.len())];
+        w.text_system()
+            .line_wrapper(style.font(), size)
+            .truncate_line(
+                name.clone().into(),
+                px(room.clamp(40., NAME)),
+                &crate::design::caption_overflow(&name, suffix.as_deref()),
+                &mut runs,
+            )
+            .into()
+    }
+    fn header(&self, w: &Window, cx: &mut Context<Self>) -> AnyElement {
         let style = dark(cx);
-        let entry = &self.page.item.entry;
-        let name = view::caption(entry, !self.phone);
+        let name = self.title(w);
         let named = Button::new("quick-name")
             .flat()
             .pill()
@@ -917,7 +1009,7 @@ impl QuickView {
                 });
             }))
             .build(&style)
-            .max_w_full()
+            .h(px(INSIDE))
             .debug_selector(|| "quick-name".into());
         let browser = self.browser.clone();
         div()
@@ -975,8 +1067,11 @@ impl QuickView {
         let playing = matches!(self.page.content, Content::Playing(_));
         let paged = matches!(self.page.content, Content::Leaves(_));
         match (self.edits(), self.phone && (playing || paged)) {
-            (true, _) if playing => edit::FOOT + lens::HEIGHT,
+            (true, _) if playing => edit::FOOT + seek::HEIGHT,
             (true, _) => edit::FOOT,
+            // The time is over the bar.
+            (false, true) if playing => HEADER * 2. + seek::TIME + seek::OVER,
+            (false, false) if playing => HEADER + 4. + seek::TIME + seek::OVER,
             (false, true) => HEADER * 2.,
             (false, false) => HEADER + 4.,
         }
@@ -1010,6 +1105,7 @@ impl QuickView {
                 Some(_) => format!("Open in {name}"),
                 None => name,
             })
+            .h(px(INSIDE))
             // Room for the app's picture, over its start.
             .when(picture.is_some(), |button| button.pl(px(APP)))
             .debug_selector(|| "quick-open".into());
@@ -1118,19 +1214,20 @@ impl QuickView {
         let Content::Playing(playing) = &mut self.page.content else {
             return div().into_any_element();
         };
+        playing.measure(across - seek::BEGINS - seek::ENDS);
         let frame = playing.frame();
-        let shows = playing.picture().is_some();
         let at = playing.bar.now();
         // To the frame while it's held or still.
-        let time = scrub::clock(
-            at,
-            frame,
-            !playing.last.playing && playing.picture().is_some(),
-        );
+        let still = playing.scrub.held() || !playing.last.playing;
+        let time = scrub::clock(at, frame, still && playing.picture().is_some());
+        // Over the playhead, and no further than the bar's ends.
+        let wide = time.len() as f32 * 7.6 + 20.;
+        let place = seek::BEGINS + playing.scrub.place() as f32 - wide / 2.;
+        let place = place.clamp(0., across - wide);
         let length = playing.length;
         let paints = cx.entity().downgrade();
         let play = self.play_button(cx);
-        let lens = div()
+        let seek = div()
             .id("quick-seek")
             .debug_selector(|| "quick-seek".into())
             .role(skaera::Role::Slider)
@@ -1168,46 +1265,105 @@ impl QuickView {
                     move |bounds, hitbox, w, cx| {
                         let _ = paints.update(cx, |view, cx| {
                             if let Content::Playing(playing) = &view.page.content {
-                                lens::paint(bounds, playing, w, cx);
+                                seek::paint(bounds, playing, w, cx);
                             }
                         });
-                        let (down, moved, up, wheel) =
-                            (paints.clone(), paints.clone(), paints.clone(), paints);
-                        let pressed = hitbox.clone();
+                        // The play button is over its left end.
+                        let on_strip = move |at: Point<Pixels>| at.x >= bounds.left() + px(54.);
+                        let along = move |at: Point<Pixels>| {
+                            f64::from(f32::from(at.x - bounds.left()) - seek::BEGINS)
+                        };
+                        let (down, hold, moved) = (paints.clone(), paints.clone(), paints.clone());
+                        let (up, left, wheel) = (paints.clone(), paints.clone(), paints);
+                        let (pressed, held) = (hitbox.clone(), hitbox.clone());
                         w.on_mouse_event(move |event: &MouseDownEvent, phase, w, cx| {
-                            // The play button is over its left end.
-                            let on_play = event.position.x < bounds.left() + px(54.);
                             if phase.bubble()
                                 && event.button == MouseButton::Left
                                 && pressed.is_hovered(w)
-                                && !on_play
+                                && on_strip(event.position)
                             {
                                 let _ = down.update(cx, |view, cx| {
-                                    if let Some(playing) = view.playing() {
-                                        playing.press(event.position.x.into());
+                                    // A finger that held on to it presses
+                                    // again as it sets off.
+                                    let fingers = view.fingered;
+                                    if let Some(playing) = view.playing()
+                                        && !fingers
+                                    {
+                                        playing.press(along(event.position), REACH.0);
                                         view.bar_moved(cx);
                                     }
                                 });
                                 cx.stop_propagation();
                             }
                         });
-                        w.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                            if phase.capture() {
-                                let _ = moved.update(cx, |view, cx| {
-                                    if view.scrolled.is_none()
-                                        && let Some(playing) = view.playing()
-                                        && playing.scrub.held()
-                                    {
-                                        playing.drag(event.position.x.into());
+                        // A finger held still where it came down: it has the
+                        // bar from now on, and the strip opens.
+                        w.on_mouse_event(move |event: &TouchHoldEvent, phase, w, cx| {
+                            if phase.bubble()
+                                && event.phase == TouchHold::Held
+                                && held.is_hovered(w)
+                                && on_strip(event.position)
+                            {
+                                w.prevent_default();
+                                cx.stop_propagation();
+                                let _ = hold.update(cx, |view, cx| {
+                                    if let Some(playing) = view.playing() {
+                                        playing.press(along(event.position), REACH.1);
+                                        playing.scrub.rested();
+                                        view.fingered = true;
                                         view.bar_moved(cx);
                                     }
                                 });
                             }
                         });
-                        w.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
-                            if phase.capture() {
+                        w.on_mouse_event(move |event: &MouseMoveEvent, phase, w, cx| {
+                            // Where the pointer goes as a finger lifts: far off
+                            // the window, before the bar is let go.
+                            let lifted = event.position.x < px(-5000.);
+                            if phase.capture() && !lifted {
+                                let _ = moved.update(cx, |view, cx| {
+                                    if view.scrolled.is_none()
+                                        && let Some(playing) = view.playing()
+                                        && playing.scrub.held()
+                                    {
+                                        // It's the finger's to drag.
+                                        w.prevent_default();
+                                        playing.drag(along(event.position));
+                                        view.bar_moved(cx);
+                                    }
+                                });
+                            }
+                        });
+                        // A finger held longer is a right click too: not this.
+                        w.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                            if phase.capture() && event.button == MouseButton::Left {
                                 let _ = up.update(cx, |view, cx| view.let_bar_go(cx));
                             }
+                        });
+                        w.on_mouse_event(move |event: &MouseExitEvent, phase, _, cx| {
+                            if !phase.capture() {
+                                return;
+                            }
+                            let _ = left.update(cx, |view, cx| match view.scrolled {
+                                // The pointer goes as a finger on the screen
+                                // begins to slide, and not for a touchpad's:
+                                // the playhead belongs under this one.
+                                Some((set_out, to)) if !view.fingered => {
+                                    view.fingered = true;
+                                    if let Some(playing) = view.playing() {
+                                        let from = along(event.position);
+                                        let to = from + (to - set_out) * TOUCHPAD;
+                                        playing.press(from, REACH.1);
+                                        playing.drag(to);
+                                        view.scrolled = Some((from, to));
+                                        view.bar_moved(cx);
+                                    }
+                                }
+                                Some(_) => {}
+                                // One that held it lifted without moving.
+                                None if view.fingered => view.let_bar_go(cx),
+                                None => {}
+                            });
                         });
                         w.on_mouse_event(move |event: &ScrollWheelEvent, phase, w, cx| {
                             if phase.capture() && hitbox.should_handle_scroll(w) {
@@ -1222,29 +1378,30 @@ impl QuickView {
                     },
                 )
                 .size_full(),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .flex()
-                    .map(|time| match shows {
-                        true => time.items_end().pb(px(2.)),
-                        false => time.items_center(),
-                    })
-                    .justify_center()
-                    .text_size(px(12.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(white())
-                    .child(time),
             );
         // The ring gives it a place in the flow, so what's round it has the
         // bar's own size.
-        let lens = self.ring.control(lens, "quick-seek".into(), 22., cx);
-        let lens = div().absolute().inset_0().child(lens);
-        self.glass(22.)
+        let seek = self.ring.control(seek, "quick-seek".into(), 22., cx);
+        let seek = div().absolute().inset_0().child(seek);
+        let time = self
+            .glass(seek::TIME / 2.)
+            .debug_selector(|| "quick-time".into())
+            .absolute()
+            .left(px(place))
+            .bottom(px(seek::HEIGHT + grown + seek::OVER))
+            .w(px(wide))
+            .h(px(seek::TIME))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(13.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(white())
+            .child(time);
+        let bar = self
+            .glass(22.)
             .w(px(across))
-            .h(px(lens::HEIGHT + grown))
+            .h(px(seek::HEIGHT + grown))
             .relative()
             .children(panel.map(|panel| {
                 div()
@@ -1263,21 +1420,21 @@ impl QuickView {
                     .bottom_0()
                     .left_0()
                     .right_0()
-                    .h(px(lens::HEIGHT))
-                    .child(lens)
+                    .h(px(seek::HEIGHT))
+                    .child(seek)
                     .child(
                         div()
                             .absolute()
                             .left(px(6.))
-                            .top(px((lens::HEIGHT - 44.) / 2.))
+                            .top(px((seek::HEIGHT - 44.) / 2.))
                             .size(px(44.))
                             .flex()
                             .items_center()
                             .justify_center()
                             .child(play),
                     ),
-            )
-            .into_any_element()
+            );
+        div().relative().child(bar).child(time).into_any_element()
     }
     fn play_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let plays = matches!(&self.page.content, Content::Playing(playing) if playing.plays());
@@ -1308,6 +1465,7 @@ impl QuickView {
             && playing.scrub.held()
         {
             playing.release();
+            self.fingered = false;
             self.bar_moved(cx);
         }
         if self.dialled.take().is_some() {
@@ -1325,7 +1483,7 @@ impl QuickView {
         cx: &mut Context<Self>,
     ) -> bool {
         self.wake(w, cx);
-        let at = self.scrolled;
+        let (at, fingered) = (self.scrolled, self.fingered);
         let Some(playing) = self.playing() else {
             return false;
         };
@@ -1333,7 +1491,7 @@ impl QuickView {
             (TouchPhase::Ended, _) => {
                 if at.is_some() {
                     playing.release();
-                    self.scrolled = None;
+                    (self.scrolled, self.fingered) = (None, false);
                 }
             }
             (_, ScrollDelta::Pixels(delta)) => {
@@ -1341,12 +1499,19 @@ impl QuickView {
                 if at.is_none() && by == 0. {
                     return false;
                 }
-                if at.is_none() {
-                    playing.press(0.);
-                }
-                let to = at.unwrap_or(0.) + by;
+                // The playhead goes as far as they do, from where it is.
+                let (set_out, from) = at.unwrap_or_else(|| {
+                    let place = playing.scrub.place();
+                    playing.press(place, 0.);
+                    (place, place)
+                });
+                // On a touchpad, they turn back from the end at once.
+                let to = match fingered {
+                    true => from + by,
+                    false => playing.scrub.place() + by / TOUCHPAD,
+                };
                 playing.drag(to);
-                self.scrolled = Some(to);
+                self.scrolled = Some((set_out, to));
             }
             // A mouse wheel's notch is a frame.
             (_, ScrollDelta::Lines(delta)) => {
@@ -1647,7 +1812,13 @@ impl Page {
             let path = item.path.clone();
             let picture = cx
                 .background_executor()
-                .spawn(async move { media::decode_large(&path, || false) })
+                .spawn(async move {
+                    let pixels = media::decode_large(&path, || false)?;
+                    std::io::Result::Ok(match crisp::times(&pixels, 1) {
+                        Some(times) => crisp::enlarge(&pixels, times),
+                        None => pixels,
+                    })
+                })
                 .await;
             let shown = picture.is_ok();
             let _ = this.update(cx, |view, cx| {
@@ -1669,7 +1840,17 @@ impl Page {
             let path = item.path.clone();
             let moving = cx
                 .background_executor()
-                .spawn(async move { media::decode_moving(&path) })
+                .spawn(async move {
+                    let mut frames = media::decode_moving(&path)?;
+                    let first = frames.first().map(image::Frame::buffer);
+                    if let Some(times) = first.and_then(|one| crisp::times(one, frames.len())) {
+                        for frame in &mut frames {
+                            let large = crisp::enlarge(frame.buffer(), times);
+                            *frame = image::Frame::from_parts(large, 0, 0, frame.delay());
+                        }
+                    }
+                    std::io::Result::Ok(frames)
+                })
                 .await;
             let Ok(frames) = moving else {
                 return;
@@ -1890,10 +2071,17 @@ fn dark(cx: &App) -> Style {
 
 impl Render for QuickView {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Closed, it gives the keyboard back to what opened it.
+        w.return_focus_after(&self.focus);
         let inset = w.client_inset().map_or(0., f32::from);
         let width = f32::from(w.viewport_size().width) - 2. * inset;
-        // A flick runs on, a step for each of the display's frames.
-        if self.playing().is_some_and(Playing::run_on) {
+        // The seek bar opens and closes, a step for each of the display's
+        // frames.
+        let animate = motion::animate(cx);
+        if self
+            .playing()
+            .is_some_and(|playing| playing.run_on(animate))
+        {
             w.request_animation_frame();
             self.moved = motion::now();
         }
@@ -1988,7 +2176,7 @@ impl Render for QuickView {
                     .child(foot)
             };
             let view = (open < 1.).then(|| {
-                let (header, foot) = (self.header(cx), self.foot(width, w, cx));
+                let (header, foot) = (self.header(w, cx), self.foot(width, w, cx));
                 layer(1. - open, header, foot)
             });
             let edit = (open > 0.).then(|| {
@@ -2004,9 +2192,23 @@ impl Render for QuickView {
         });
         // A move anywhere, over the controls too, keeps them there.
         let view = cx.entity().downgrade();
+        let (pressed, browser) = (view.clone(), self.browser.clone());
         let moves = canvas(
             |_, _, _| {},
             move |_, (), w, _| {
+                // A press takes over from the keyboard, here as in the
+                // window's own view, whatever it's on: a menu it opens has
+                // nothing chosen yet.
+                w.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                    if phase.capture() {
+                        let _ = pressed.update(cx, |view, _| view.keyboard = false);
+                        let _ = browser.update(cx, |browser, cx| {
+                            if std::mem::take(&mut browser.keyboard) {
+                                cx.notify();
+                            }
+                        });
+                    }
+                });
                 w.on_mouse_event(move |_: &MouseMoveEvent, phase, w, cx| {
                     if phase.capture() {
                         let _ = view.update(cx, |view, cx| view.wake(w, cx));
@@ -2051,14 +2253,28 @@ impl Render for QuickView {
             .debug_selector(|| "quick-look".into())
             .role(skaera::Role::Dialog)
             .aria_modal(true)
-            .aria_label(label(&self.page.item.entry.name))
+            .aria_label(view::properties_title(&self.page.item.entry))
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(|view, event: &skaera::KeyDownEvent, w, cx| {
+                let held = event.keystroke.modifiers;
+                if event.keystroke.key == "tab" && !held.control && !held.alt {
+                    cx.stop_propagation();
+                    view.wake(w, cx);
+                    view.tab(held.shift, w, cx);
+                } else {
+                    w.keep_arrows_within(&view.focus);
+                }
+            }))
             .size_full()
             .relative()
             .occlude()
             .overflow_hidden()
             .rounded(corner)
             .bg(skaera::black())
+            // Nor does the pointer stay over a video.
+            .when(seen == 0. && self.playing().is_some(), |view| {
+                view.cursor(skaera::CursorStyle::None)
+            })
             .child(moves)
             .child(page)
             .children(saying)

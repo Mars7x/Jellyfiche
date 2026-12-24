@@ -130,8 +130,11 @@ music and text. On a phone, tap it. Left and Right, or a swipe, go to the next f
 - Up, Down, Page Up, Page Down, Home and End move through a PDF or a long text. The
   number at the foot is the PDF's page.
 - Space plays or pauses. Comma and full stop go back or on by one frame.
-- Drag along the bar at the foot to find a place. The frame in the lens is the one
-  you'll get.
+- Drag along the bar at the foot to find a place, with the pointer, a finger, or two
+  fingers on a touchpad. Hold still and it opens up to single frames. Push on its end
+  to go further. The mouse wheel goes frame by frame.
+- Tab goes round the preview's own buttons. Escape closes it, and leaves you on the
+  last file you looked at.
 - The button at the left of the bar has the speed, the sound and the subtitles. It
   finds a video's own subtitles, and files beside it with the same name.
 - The pencil trims a video or turns a picture or video. Save a copy, or replace the

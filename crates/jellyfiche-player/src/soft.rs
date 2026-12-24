@@ -30,16 +30,16 @@ const KEPT: usize = 72 << 20;
 
 /// A buffer the graphics chip reads frames from.
 pub(crate) struct Memory {
-    bytes: k::Mapped,
-    shared: Arc<OwnedFd>,
-    key: u64,
+    pub(crate) bytes: k::Mapped,
+    pub(crate) shared: Arc<OwnedFd>,
+    pub(crate) key: u64,
     length: usize,
 }
 /// Buffers to use again.
 #[derive(Default)]
 pub(crate) struct Pool(Mutex<Vec<Memory>>);
 impl Pool {
-    fn take(&self, length: usize) -> io::Result<Memory> {
+    pub(crate) fn take(&self, length: usize) -> io::Result<Memory> {
         let mut free = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         free.retain(|memory| memory.length == length);
         // Not one that's still being drawn: whoever draws has it open.

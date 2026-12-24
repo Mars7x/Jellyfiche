@@ -8,6 +8,7 @@ use crate::{
     chip::Frame,
     decode::Decoder,
     mp4,
+    reel::Reel,
     sound::{Song, Sound, Track},
     source::{Picture, Source},
     subtitles::Subtitles,
@@ -33,6 +34,8 @@ const SOUND: Duration = Duration::from_millis(400);
 /// The picture's clock is moved to the sound's when they're this far apart;
 /// closer, it's brought there bit by bit, which can't be seen.
 const APART: Time = 80_000_000;
+/// A finger that's stayed this long is looking at what's there.
+const STAYED: Duration = Duration::from_millis(50);
 
 /// What there is to show now.
 #[derive(Clone, Default)]
@@ -137,6 +140,10 @@ impl Player {
             sound,
             length: about.length,
             speed: 1.,
+            file: kept.clone(),
+            reel: None,
+            passed: Instant::now(),
+            back: false,
             clock: Clock::Still(0),
             target: Some((0, true)),
             number: 0,
@@ -194,6 +201,13 @@ impl Player {
         let _ = self.asks.send(ask);
     }
 }
+/// Whether the frame of `at` is one to go to from the one that's `shown`, for
+/// a finger at `to`: nearer to it, unless the finger is less than `soon` from
+/// coming to the one shown.
+fn nearer(at: Time, shown: Time, to: Time, back: bool, soon: Time) -> bool {
+    let past = if back { to - shown } else { shown - to };
+    (at - to).abs() < (shown - to).abs() && !(1..soon).contains(&past)
+}
 /// Whoever broke it left whole values behind.
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|broken| broken.into_inner())
@@ -250,12 +264,17 @@ impl Video {
         let shows = last.at..last.at + self.frame();
         (shows.contains(&at) || self.chip.finished() && at >= last.at).then(|| last.clone())
     }
+    /// Whether going on from here gets to `to`, and soon.
+    fn on_the_way(&self, to: Time) -> bool {
+        let from = self.ready.back().or(self.behind.back()).map(|f| f.at);
+        let near = from.is_some_and(|from| (from..from + 40 * self.frame()).contains(&to));
+        // Of those before `early` none is kept, but for the keyframe.
+        near && !self.over && to >= self.early
+    }
     /// Starts again from the keyframe before `to`, unless going on from here
     /// gets there sooner.
     fn seek(&mut self, to: Time) -> io::Result<()> {
-        let from = self.ready.back().or(self.behind.back()).map(|f| f.at);
-        let near = from.is_some_and(|from| (from..from + 40 * self.frame()).contains(&to));
-        if near && !self.over {
+        if self.on_the_way(to) {
             return Ok(());
         }
         self.ready.clear();
@@ -323,6 +342,13 @@ struct Playing {
     sound: Option<Sound>,
     length: Time,
     speed: f64,
+    file: Arc<File>,
+    /// What a finger going past is shown, once one has.
+    reel: Option<Reel>,
+    /// When the finger last moved.
+    passed: Instant,
+    /// Which way: to earlier frames.
+    back: bool,
     clock: Clock,
     /// The time asked for and not reached yet, and whether exactly.
     target: Option<(Time, bool)>,
@@ -458,10 +484,26 @@ impl Playing {
         } else {
             self.clock = Clock::Still(to);
         }
+        let before = self.target.map_or(lock(&self.shown).at, |(to, _)| to);
+        if before != to {
+            self.back = to < before;
+        }
         self.target = Some((to, exact));
         self.again = false;
+        if exact {
+            self.reel.iter().for_each(Reel::rest);
+        } else if self.video.is_some() {
+            self.passed = Instant::now();
+            if self.reel.is_none() {
+                self.reel = Reel::open(self.file.clone()).ok();
+            }
+            self.reel.iter().for_each(|reel| reel.near(to));
+        }
+        let reel = self.reel.as_ref().is_some_and(Reel::works);
         if let Some(video) = &mut self.video
             && video.have(to).is_none()
+            // The reel has a finger's frames, until it stays somewhere.
+            && (exact || !reel)
         {
             // A finger dragging asks faster than any frame can come: each
             // seek is let show something before the next begins.
@@ -484,7 +526,23 @@ impl Playing {
                 self.reached(to);
                 return Ok(Duration::ZERO);
             };
-            video.work()?;
+            let shown = lock(&self.shown).at;
+            let reel = self.reel.as_ref().filter(|reel| reel.works());
+            let (mut near, reeled) = (None, reel.is_some());
+            // A frame ahead of a finger that'll soon come to it is left up.
+            let soon = reel.map_or(0, Reel::soon);
+            if let Some(reel) = reel
+                && let Some(at) = reel.nearest(to)
+                && nearer(at, shown, to, self.back, soon)
+            {
+                near = reel.frame(at).ok();
+            }
+            if !reeled || exact || video.on_the_way(to) {
+                video.work()?;
+            } else if self.passed.elapsed() > STAYED {
+                video.seek(to)?;
+                video.work()?;
+            }
             if let Some(frame) = video.have(to) {
                 video.turn(frame.at);
                 let at = frame.at;
@@ -502,9 +560,16 @@ impl Playing {
                 }
                 return Ok(Duration::ZERO);
             }
-            // On the way: whatever's nearest, for a finger passing.
-            if let Some(frame) = video.turn(to)
-                && !exact
+            // On the way: whatever's nearest.
+            let mut on = video.turn(to).filter(|_| !exact);
+            if let Some(near) = near
+                && on.as_ref().is_none_or(|on| on.at < near.at)
+            {
+                on = Some(Arc::new(near));
+            }
+            // Never back the way the finger came.
+            if let Some(frame) = on
+                && nearer(frame.at, shown, to, self.back, soon)
             {
                 self.show(frame);
             }
@@ -512,6 +577,9 @@ impl Playing {
                 // Past the last frame, which is as near as can be.
                 self.reached(to);
                 return Ok(Duration::ZERO);
+            }
+            if reeled && !exact {
+                return Ok(Duration::from_millis(3));
             }
             if let Some(video) = &mut self.video {
                 video.chip.wait(Duration::from_millis(4))?;

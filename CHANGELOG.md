@@ -22,7 +22,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 - It shows PDFs, page after page, drawn as you scroll to them.
 - It plays videos and music, with subtitles and a choice of speed, and shows moving
   pictures. [What it plays](docs/usage.md#quick-look).
-- Drag along the bar to find a place, to the exact frame.
+- Drag along the bar to find a place. Hold still and it opens up to single frames.
 - Trim a video, or turn a video or picture, and save a copy or replace the original.
 
 ### Tabs
