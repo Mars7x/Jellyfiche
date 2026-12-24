@@ -27,11 +27,12 @@ impl PressSpring {
     const DEPTH: f32 = 0.08;
     const PRESS_RATE: f32 = 65.;
     const RELEASE_RATE: f32 = 34.;
-    /// The pressed-state delay, as touch toolkits use (Android 100 ms, iOS
-    /// about 150 ms): the press shows only once the button has been held this
-    /// long. If the pointer travels past `SLOP` first, it is a drag and the
-    /// press never shows; released first, it is a click and plays as a tap.
-    const HOLD: f32 = 0.09;
+    /// The press shows only once the button has been held this long. It's past
+    /// how long a touchpad's tap holds it (libinput waits 180 ms, in case the
+    /// tap becomes a drag), so a tap is as quick a click as any. If the pointer
+    /// travels past `SLOP` first, it is a drag and the press never shows;
+    /// released first, it is a click and plays as a tap.
+    const HOLD: f32 = 0.25;
     /// How far the pointer may travel from where it went down and still be
     /// a click, in logical pixels: Skaera's drag threshold, so the press is
     /// dropped as the drag begins.
@@ -166,8 +167,15 @@ mod tests {
         let target = 1. - PressSpring::DEPTH;
         assert!((press.sample(now + Duration::from_millis(55)).0 - target).abs() < 0.012);
 
+        // A touchpad's tap, its button held a while after the finger's gone.
+        let mut tap = PressSpring::new(now);
+        let up = now + Duration::from_millis(200);
+        assert!(!tap.shown(up));
+        tap.release(up);
+        assert!(tap.tapped());
+
         let mut hold = PressSpring::new(now);
-        let held_at = now + Duration::from_millis(400);
+        let held_at = now + Duration::from_millis(600);
         assert!(hold.shown(held_at));
         assert_eq!(hold.sample(held_at), (target, false, false));
         hold.release_now(held_at);
@@ -216,7 +224,7 @@ mod tests {
     fn a_held_press_and_its_release_both_come_to_rest_exactly() {
         let start = Instant::now();
         let mut press = PressSpring::new(start);
-        let held = start + std::time::Duration::from_millis(400);
+        let held = start + std::time::Duration::from_millis(600);
         // Held, it rests at its depth and asks for no more frames.
         assert_eq!(press.sample(held), (1. - PressSpring::DEPTH, false, false));
         press.release(held);

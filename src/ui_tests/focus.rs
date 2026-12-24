@@ -152,6 +152,7 @@ fn arrows_leave_the_files_at_their_edges(cx: &mut TestAppContext) {
     });
     w.simulate_keystrokes("right");
     assert!(on_files(w, &browser));
+    assert_eq!(keyboard_item(w, &browser).as_deref(), Some(second_row));
     // Up from the first row goes to the header.
     w.simulate_keystrokes("up");
     assert_eq!(keyboard_item(w, &browser).as_deref(), Some("f00"));
@@ -765,4 +766,234 @@ fn a_finger_drags_what_it_holds(cx: &mut TestAppContext) {
     let on = at + skaera::point(px(12.), px(12.));
     w.simulate_mouse_move(on, skaera::MouseButton::Left, Default::default());
     w.update(|_, c| assert!(c.has_active_drag()));
+}
+
+/// Left from the files goes to the place level with the item the keyboard is
+/// on, and Right to the item level with the place: not to the same one each
+/// time, nor to where the keyboard was before.
+#[skaera::test]
+fn the_sidebar_is_entered_level_with_the_item(cx: &mut TestAppContext) {
+    let names: Vec<String> = (0..60).map(|i| format!("f{i:02}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (_root, browser, w) = open(cx, &names);
+    let cols = w.update(|_, c| browser.read(c).cols);
+    let middle = |w: &mut VisualTestContext| {
+        let scale = w.update(|win, _| win.scale_factor());
+        let at = w.a11y_focused().unwrap().bounds().unwrap();
+        px((at.y0 + at.y1) as f32 / 2. / scale)
+    };
+    let item = |w: &mut VisualTestContext, name: &str| {
+        let name: &'static str = format!("entry-{name}").leak();
+        w.debug_bounds(name).unwrap().center().y
+    };
+    w.simulate_keystrokes("home");
+    let mut places = Vec::new();
+    for row in 0..3 {
+        let name = names[row * cols];
+        assert_eq!(keyboard_item(w, &browser).as_deref(), Some(name));
+        let level = item(w, name);
+        w.simulate_keystrokes("left");
+        assert!(!on_files(w, &browser));
+        let place = middle(w);
+        assert!(
+            (place - level).abs() < px(40.),
+            "row {row}: {place:?}, not {level:?}"
+        );
+        places.push(focused_label(w));
+        // And back to the same item.
+        w.simulate_keystrokes("right");
+        w.run_until_parked();
+        assert_eq!(keyboard_item(w, &browser).as_deref(), Some(name));
+        w.simulate_keystrokes("down");
+    }
+    places.dedup();
+    assert_eq!(places.len(), 3, "{places:?}");
+    // Up the sidebar and across, it's the item level with that place.
+    w.simulate_keystrokes("left");
+    for _ in 0..12 {
+        w.simulate_keystrokes("up");
+    }
+    // The header's buttons are over the sidebar's: down to its first place.
+    tab_to(w, "Home");
+    w.simulate_keystrokes("right");
+    w.run_until_parked();
+    assert_eq!(keyboard_item(w, &browser).as_deref(), Some("f00"));
+}
+
+/// At phone width the arrows go down to the tabs, along them and back up
+/// without opening one or losing the place; Enter opens one, and each keeps
+/// its place.
+#[skaera::test]
+fn the_tabs_at_phone_width_keep_the_page_as_it_is(cx: &mut TestAppContext) {
+    let names: Vec<String> = (0..40).map(|i| format!("f{i:02}.txt")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (root, browser, w) = open(cx, &names);
+    let xbel = root.path().join("recent.xbel");
+    let mut list = String::from("<xbel>\n");
+    for (i, name) in names.iter().enumerate() {
+        let uri = url::Url::from_file_path(root.path().join(name)).unwrap();
+        let t = format!("2026-11-20T08:{:02}:00Z", i);
+        list.push_str(&format!(
+            "<bookmark href=\"{uri}\" added=\"{t}\" modified=\"{t}\" visited=\"{t}\"/>\n"
+        ));
+    }
+    list.push_str("</xbel>\n");
+    fs::write(&xbel, list).unwrap();
+    let window = w.cx.windows()[0];
+    w.cx.simulate_window_resize(window, size(px(390.), px(700.)));
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            s.recent_file = Some(xbel);
+            // Over a folder, not Browse's list.
+            s.browse_root = false;
+            s.dispatch(Cmd::ShowRecent, win, c);
+        })
+    });
+    until(w, |w| {
+        w.update(|_, c| browser.read(c).recent_items.len() == 40)
+    });
+    let at = |w: &mut VisualTestContext| {
+        w.run_until_parked();
+        w.update(|_, c| {
+            let s = browser.read(c);
+            (
+                s.recent_focus,
+                s.recent_scroll.handle.offset().y,
+                s.here().recent,
+            )
+        })
+    };
+    // A page at rest, once its scroll has eased to its end.
+    let rest = |w: &mut VisualTestContext| {
+        let mut was = None;
+        until(w, |w| {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            let now = w.update(|_, c| {
+                let s = browser.read(c);
+                let folder = s.here().scroll.0.borrow().base_handle.offset().y;
+                (s.recent_scroll.handle.offset().y, folder)
+            });
+            was.replace(now) == Some(now)
+        });
+    };
+    w.simulate_keystrokes("end");
+    rest(w);
+    let (last, bottom, _) = at(w);
+    assert!(
+        last == Some(39) && bottom < px(-500.),
+        "{last:?} {bottom:?}"
+    );
+    // Nothing is beside the items here.
+    w.simulate_keystrokes("home left");
+    assert!(on_files(w, &browser));
+    rest(w);
+    assert_eq!(at(w).1, px(0.));
+    w.simulate_keystrokes("end");
+    rest(w);
+    // Leaving, the page goes on to its very end, the margin under the last.
+    w.simulate_keystrokes("down");
+    rest(w);
+    let (last, bottom, _) = at(w);
+    assert!(
+        last == Some(39) && bottom < px(-500.),
+        "{last:?} {bottom:?}"
+    );
+    assert!(!on_files(w, &browser));
+    let first = focused_label(w).unwrap();
+    assert!(["Recent", "Browse"].contains(&first.as_str()), "{first}");
+    w.simulate_keystrokes("right");
+    assert_eq!(focused_label(w).as_deref(), Some("Browse"));
+    w.simulate_keystrokes("left");
+    assert_eq!(focused_label(w).as_deref(), Some("Recent"));
+    let (_, offset, recent) = at(w);
+    assert!(
+        recent && (offset - bottom).abs() < px(1.),
+        "still where it was"
+    );
+    // Up goes to an item in sight, at the foot.
+    w.simulate_keystrokes("up");
+    rest(w);
+    {
+        let l = focused_label(w);
+        assert!(on_files(w, &browser), "{l:?} {:?}", at(w));
+    }
+    let (item, offset, _) = at(w);
+    assert!(
+        item >= Some(36) && (offset - bottom).abs() < px(1.),
+        "{item:?} {offset:?}"
+    );
+    // Browse, then Recent again: each where it was.
+    w.simulate_keystrokes("down home right");
+    assert_eq!(focused_label(w).as_deref(), Some("Browse"));
+    w.simulate_keystrokes("enter");
+    assert!(!at(w).2);
+    // Its folder is read behind the scenes.
+    until(w, |w| w.update(|_, c| browser.read(c).order.len() == 41));
+    w.simulate_keystrokes("end");
+    let left = |w: &mut VisualTestContext| {
+        rest(w);
+        let scroll = w.update(|_, c| browser.read(c).here().scroll.clone());
+        let y = scroll.0.borrow().base_handle.offset().y;
+        (keyboard_item(w, &browser), y)
+    };
+    let folder = left(w);
+    assert!(folder.1 < px(-500.), "{folder:?}");
+    w.simulate_keystrokes("down home");
+    assert_eq!(focused_label(w).as_deref(), Some("Recent"));
+    w.simulate_keystrokes("enter");
+    let (_, offset, recent) = at(w);
+    assert!(
+        recent && (offset - bottom).abs() < px(1.),
+        "{offset:?}, not {bottom:?}"
+    );
+    w.simulate_keystrokes("down home right enter");
+    assert_eq!(left(w), folder);
+}
+
+/// Browse's list at phone width: the arrows go through its places and on to
+/// the tabs, and no key acts on the folder under it.
+#[skaera::test]
+fn browse_at_phone_width_is_its_places_to_the_keyboard(cx: &mut TestAppContext) {
+    let (root, browser, w) = open(cx, &["a.txt", "b.txt"]);
+    w.simulate_keystrokes("right ctrl-a");
+    assert_eq!(picks(w, &browser), 2);
+    let window = w.cx.windows()[0];
+    w.cx.simulate_window_resize(window, size(px(390.), px(700.)));
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            s.browse_root = true;
+            s.focus.focus(win);
+            c.notify();
+        })
+    });
+    w.run_until_parked();
+    let before = keyboard_item(w, &browser);
+    w.simulate_keystrokes("delete enter space");
+    w.run_until_parked();
+    assert!(root.path().join("a.txt").exists() && root.path().join("b.txt").exists());
+    w.update(|_, c| assert!(browser.read(c).surface.is_none()));
+    let mut seen = Vec::new();
+    for _ in 0..30 {
+        w.simulate_keystrokes("down");
+        let on = focused_label(w).unwrap();
+        if seen.last() == Some(&on) {
+            break;
+        }
+        seen.push(on);
+    }
+    assert_eq!(keyboard_item(w, &browser), before);
+    let home = seen
+        .iter()
+        .position(|label| label == "Home")
+        .unwrap_or_else(|| panic!("{seen:?}"));
+    let tab = seen.last().unwrap().clone();
+    assert!(
+        home + 1 < seen.len() && ["Recent", "Browse"].contains(&tab.as_str()),
+        "{seen:?}"
+    );
+    // Nothing is beside a place; Up from the tabs is the last again.
+    w.simulate_keystrokes("up");
+    assert_eq!(focused_label(w).as_ref(), seen.get(seen.len() - 2));
+    w.simulate_keystrokes("right");
+    assert_eq!(focused_label(w).as_ref(), seen.get(seen.len() - 2));
 }

@@ -359,10 +359,7 @@ impl Browser {
         if t <= 0. && !self.select || self.phone {
             return None;
         }
-        let phase = skaera::widgets::motion::Phase {
-            t,
-            leaving: self.select_bar.leaving(),
-        };
+        let phase = skaera::widgets::motion::Phase::new(t, self.select_bar.leaving());
         Some(
             div()
                 .id("selection-bar")

@@ -1012,6 +1012,9 @@ struct Browser {
     /// Whether Recent was opened over Browse's list: the Browse tab then
     /// goes back to the list, not to the folder underneath it.
     recent_over_list: bool,
+    /// The folder Recent was opened over, with the keyboard's item and the
+    /// scroll it had, for Browse's tab to go back to.
+    folder_left: Option<(PathBuf, Option<OsString>, Point<Pixels>)>,
     /// Whether the window last laid out at phone width.
     phone: bool,
     /// At phone width, the page coming in: when, and from which side (1
@@ -1510,6 +1513,7 @@ impl Browser {
             browse_free_task: None,
             at_start: true,
             recent_over_list: false,
+            folder_left: None,
             phone: false,
             page_slide: None,
             slide_held: false,

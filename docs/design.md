@@ -60,7 +60,8 @@ named one, a dot between words, or an icon that doesn't ship.
   dragging do.
 - Cut items are dimmed until they're pasted. Items on their way in are dimmed,
   with a bar of their own.
-- A press shows only after 90 ms, so a quick click or drag doesn't flicker. A
+- A press shows only after 250 ms, so a click, a touchpad's tap or a drag doesn't
+  flicker. A
   file opens at once and the press plays out meanwhile.
 
 ## Selection mode
@@ -166,7 +167,10 @@ Moving pictures land on whole pixels, so their edges stay sharp.
 - Every action has a key, and none is an F key, as many laptops hide those.
 - Tab moves between the window's parts and the arrows move within one. At a
   part's edge, an arrow goes on to what's nearest that way: up from the files to
-  the header, left to the sidebar.
+  the header, left to the sidebar. It goes to what's level with the item it left,
+  both ways.
+- In a narrow window the arrows go down to the tabs and back up without opening one
+  or moving the page. Enter opens a tab, and each keeps its place.
 - A key acts only on an item that shows it, as chosen or by the focus ring. In a
   folder just opened with the pointer, the first arrow goes to the first item.
 - Escape undoes one thing at a time: a menu, a dialog, the choice, the search.

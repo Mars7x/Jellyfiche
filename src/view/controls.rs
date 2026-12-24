@@ -237,7 +237,7 @@ impl Browser {
 
     /// A header or bar button: an icon alone (its tooltip saying what it
     /// does, and its keys) or with its label, flat; the empty Trash bar's
-    /// action filled. Sort and the main menu open their menus on the press.
+    /// action filled. Each acts as it's let go, so a drag from it moves the window.
     pub(super) fn control(
         &self,
         id: &'static str,
@@ -350,51 +350,36 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let keyboard_cmd = cmd.clone();
-        el.when(menu_button, |el| {
-            let cmd = cmd.clone();
-            el.on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |s, _: &MouseDownEvent, w, cx| {
-                    // Menu buttons open on the press.
+        el.when(menu_button, |el| el.child(self.menu_place(id)))
+            .map(|el| self.ring.control(el, id.into(), RADIUS_BUTTON, cx))
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, w, cx| {
+                if matches!(e.keystroke.key.as_str(), "space" | "enter")
+                    && !e.keystroke.modifiers.modified()
+                {
                     cx.stop_propagation();
-                    s.keyboard = false;
-                    s.close(w);
-                    s.focus.focus(w);
                     w.prevent_default();
-                    s.dispatch(cmd.clone(), w, cx);
-                }),
-            )
-        })
-        .when(menu_button, |el| el.child(self.menu_place(id)))
-        .map(|el| self.ring.control(el, id.into(), RADIUS_BUTTON, cx))
-        .on_key_down(cx.listener(move |this, e: &KeyDownEvent, w, cx| {
-            if matches!(e.keystroke.key.as_str(), "space" | "enter")
-                && !e.keystroke.modifiers.modified()
-            {
+                    if !e.is_held {
+                        if !keep_open {
+                            this.close(w);
+                        }
+                        this.dispatch(keyboard_cmd.clone(), w, cx)
+                    }
+                }
+            }))
+            .gap(px(SPACE_S))
+            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 cx.stop_propagation();
-                w.prevent_default();
-                if !e.is_held {
+                if !e.is_keyboard() && e.standard_click() && !moved_click(e) {
+                    this.keyboard = false;
                     if !keep_open {
                         this.close(w);
+                        // Pressed with the pointer, the keyboard stays with the
+                        // files.
+                        this.focus.focus(w);
                     }
-                    this.dispatch(keyboard_cmd.clone(), w, cx)
+                    this.dispatch(cmd.clone(), w, cx)
                 }
-            }
-        }))
-        .gap(px(SPACE_S))
-        .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-            cx.stop_propagation();
-            if !menu_button && !e.is_keyboard() && e.standard_click() && !moved_click(e) {
-                this.keyboard = false;
-                if !keep_open {
-                    this.close(w);
-                    // Pressed with the pointer, the keyboard stays with the
-                    // files.
-                    this.focus.focus(w);
-                }
-                this.dispatch(cmd.clone(), w, cx)
-            }
-        }))
+            }))
     }
 }
 

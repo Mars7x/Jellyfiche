@@ -1,5 +1,6 @@
 //! The Places sidebar, on the shared [`Sidebar`].
 use super::*;
+use skaera::FocusDirection;
 use skaera::widgets::collections::{drop_highlight_at, spring_fill};
 use skaera::widgets::{Sidebar, SidebarItem, SidebarSection};
 
@@ -459,14 +460,14 @@ impl Browser {
                     return;
                 }
                 // Right goes to the files.
-                if key == "right" && !m.modified() {
+                if key == "right" && !m.modified() && !this.on_places() {
                     cx.stop_propagation();
                     match this.pane.clone().filter(|_| this.pane_active) {
                         Some(pane) => pane.update(cx, |pane, _| {
                             pane.keyboard = true;
-                            pane.focus.focus(w)
+                            w.focus_by_arrow(&pane.focus, FocusDirection::Right)
                         }),
-                        None => this.focus.focus(w),
+                        None => w.focus_by_arrow(&this.focus, FocusDirection::Right),
                     }
                     cx.notify();
                     return;

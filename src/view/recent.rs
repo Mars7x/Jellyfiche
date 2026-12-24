@@ -174,9 +174,17 @@ impl Browser {
         let page = self.page_left();
         let tab = self.here_mut();
         let old = tab.visit(false, page);
+        let (focus, offset) = (old.restore.focus.clone(), old.restore.offset);
+        let path = old.location.path.clone();
         tab.history.record(old, navigation);
-        self.recent_scroll.to_top();
+        self.folder_left = Some((path, focus, offset));
+        // A tab at phone width keeps its place, the keyboard's with it.
+        let keyed = self.recent_focus.filter(|_| self.phone);
+        if !self.phone {
+            self.recent_scroll.to_top();
+        }
         self.enter_recent(over_list, cx);
+        self.recent_focus = keyed;
     }
 
     pub(crate) fn restore_recent(
@@ -536,6 +544,12 @@ impl Browser {
         // A row out of view isn't built: where it is follows from its place
         // in the list.
         let in_cards = self.recent_card_items();
+        // With the first cards, what's above them comes back too.
+        if index < in_cards && index + self.recent_lead() < self.recent_cards() {
+            let up = -f32::from(self.recent_scroll.handle.offset().y);
+            self.recent_scroll.reveal_by(up);
+            return;
+        }
         let item = match (drawn, self.recent_rows_top.get()) {
             (Some(item), _) => item,
             (None, Some(top)) if index >= in_cards => {
@@ -549,7 +563,23 @@ impl Browser {
                 let height = px(row_height(self.zoom()));
                 Bounds::new(point(view.left(), y), size(view.size.width, height))
             }
-            _ => return,
+            // Nor is a card: as many rows from one that is as it's placed.
+            _ => {
+                let columns = self.recent_cards().max(1) as f32;
+                let lead = self.recent_lead();
+                let row = |at: usize| ((at + lead) as f32 / columns).floor();
+                let near = self
+                    .recent_bounds
+                    .borrow()
+                    .iter()
+                    .find(|(at, _)| **at < in_cards)
+                    .map(|(at, bounds)| (*at, *bounds));
+                let Some((at, bounds)) = near else {
+                    return;
+                };
+                let pitch = f32::from(bounds.size.height) + GAP;
+                bounds + point(px(0.), px((row(index) - row(at)) * pitch))
+            }
         };
         let shift = if item.top() < view.top() {
             view.top() - item.top()
@@ -780,6 +810,8 @@ impl Browser {
         let radius = file_radius(list);
         let bounds = self.recent_bounds.clone();
         let ring = focused.then(|| ElementId::Path(item.path.clone().into()));
+        // Where the arrows set off from as they leave the items.
+        let keyed = focused.then(|| self.focus.clone());
         let entry = Self::recent_entry(item);
         let source = super::item::Source::Recent(index);
         self.item_surface(
@@ -802,7 +834,11 @@ impl Browser {
                 move |b, _, _| {
                     bounds.borrow_mut().insert(index, b);
                 },
-                |_, _, _, _| {},
+                move |b, _, w, _| {
+                    if let Some(focus) = &keyed {
+                        w.note_focused_item(focus, b);
+                    }
+                },
             )
             .absolute()
             .size_full(),

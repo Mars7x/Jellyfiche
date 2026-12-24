@@ -303,21 +303,24 @@ fn keyboard_ring_tracks_the_owning_scope(cx: &mut TestAppContext) {
     w.simulate_mouse_move(point(px(20.), px(50.)), None, Modifiers::default());
     w.run_until_parked();
     assert!(ring.trajectory().is_some());
-    // It slides on from the last item to the next.
+    // It's on the next item at once, its gap still to open; the last one
+    // goes where it is.
     w.simulate_keystrokes("right");
     w.run_until_parked();
     let gamma = w.debug_bounds("entry-gamma").unwrap();
-    assert_eq!(
-        ring.trajectory().unwrap(),
-        (ring_for(beta), ring_for(gamma))
+    let (now, rest) = ring.trajectory().unwrap();
+    assert_eq!(rest, ring_for(gamma));
+    assert!(
+        now.left() > rest.left() && now.right() < rest.right() && now.left() < gamma.left(),
+        "{now:?}"
     );
-    assert_eq!(ring.leaving(), None);
+    assert_eq!(ring.leaving(), Some(ring_for(beta)));
     clock.advance(50);
     w.update(|_, c| browser.update(c, |_, c| c.notify()));
     w.run_until_parked();
     let (now, _) = ring.trajectory().unwrap();
     assert!(
-        now.left() > ring_for(beta).left() && now.right() < ring_for(gamma).right(),
+        now.left() < gamma.left() && now.right() < ring_for(gamma).right(),
         "{now:?}"
     );
     clock.advance(1000);
@@ -895,6 +898,19 @@ fn a_sheet_sinks_gently_at_first_then_speeds_away(cx: &mut TestAppContext) {
     w.cx.simulate_window_resize(window, skaera::size(px(330.), px(700.)));
     w.run_until_parked();
     let mut clock = TestClock::freeze();
+    // Where it's drawn, over all else: it moves as a picture, laid out where
+    // it rests.
+    let top = |w: &mut VisualTestContext| {
+        w.update(|win, _| {
+            let scale = win.scale_factor();
+            let tall = |(at, _): &(skaera::Bounds<_>, _)| {
+                let size: skaera::Size<skaera::ScaledPixels> = at.size;
+                size.width.0 >= 329. * scale && size.height.0 > 300. * scale
+            };
+            let sheet = win.rendered_scene().fills().filter(tall).last();
+            px(sheet.expect("the sheet is drawn").0.top().0 / scale)
+        })
+    };
     w.update(|win, c| {
         browser.update(c, |s, c| {
             s.animations = true;
@@ -904,7 +920,7 @@ fn a_sheet_sinks_gently_at_first_then_speeds_away(cx: &mut TestAppContext) {
     clock.advance(400);
     w.update(|_, c| browser.update(c, |_, c| c.notify()));
     w.run_until_parked();
-    let risen = w.debug_bounds("dialog-surface").unwrap().top();
+    let risen = top(w);
     w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::Close, win, c)));
     // A quarter of the way through closing it has barely moved: the first
     // frames were the jumpiest, the whole sheet in view.
@@ -912,7 +928,7 @@ fn a_sheet_sinks_gently_at_first_then_speeds_away(cx: &mut TestAppContext) {
     clock.advance((skaera::widgets::motion::EXIT * 1000. / 4.) as u64);
     w.update(|_, c| browser.update(c, |_, c| c.notify()));
     w.run_until_parked();
-    let early = w.debug_bounds("dialog-surface").unwrap().top() - risen;
+    let early = top(w) - risen;
     let travel = px(700. - crate::view::SHEET_GAP);
     assert!(
         early > px(0.) && early < travel * 0.1,
@@ -922,7 +938,7 @@ fn a_sheet_sinks_gently_at_first_then_speeds_away(cx: &mut TestAppContext) {
     clock.advance(90);
     w.update(|_, c| browser.update(c, |_, c| c.notify()));
     w.run_until_parked();
-    let late = w.debug_bounds("dialog-surface").unwrap().top() - risen;
+    let late = top(w) - risen;
     assert!(late > travel * 0.5, "{late:?} of {travel:?}");
     drop(clock);
 }

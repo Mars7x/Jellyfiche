@@ -794,7 +794,7 @@ fn resizing_the_window_reflows_at_once(cx: &mut TestAppContext) {
 
 #[skaera::test]
 fn hover_and_a_click_fill_the_tile_in_place(cx: &mut TestAppContext) {
-    use crate::design::{FILE_HOVER, FILE_SELECTED};
+    use crate::design::{FILE_HOVER, FILE_SELECTED, FILE_SELECTED_HOVER, MAIN};
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("alpha"), b"").unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
@@ -803,13 +803,17 @@ fn hover_and_a_click_fill_the_tile_in_place(cx: &mut TestAppContext) {
     let shade = |w: &mut VisualTestContext| {
         w.update(|_, c| browser.read(c).tile_colour(std::ffi::OsStr::new("alpha")))
     };
-    assert_eq!(shade(w), crate::design::MAIN());
+    assert_eq!(shade(w), MAIN());
     // Hovered: the grid's hover fill (Skaera's).
     w.simulate_mouse_move(tile.center(), None, Default::default());
     w.run_until_parked();
     assert_eq!(shade(w), FILE_HOVER());
     // Selected with a Ctrl+click: the grey selected fill, in place.
     w.simulate_click(tile.center(), skaera::Modifiers::control());
+    w.run_until_parked();
+    assert_eq!(shade(w), FILE_SELECTED_HOVER());
+    // The pointer gone, only chosen.
+    w.simulate_mouse_move(Default::default(), None, Default::default());
     w.run_until_parked();
     assert_eq!(shade(w), FILE_SELECTED());
 }

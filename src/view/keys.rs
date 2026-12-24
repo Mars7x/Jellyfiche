@@ -44,7 +44,7 @@ impl Browser {
             Some(Surface::Location) => shortcuts::Scope::Location,
             _ => shortcuts::Scope::Modal,
         };
-        let on_items = self.focus.is_focused(w);
+        let on_items = self.focus.is_focused(w) && !self.on_places();
         let results = matches!(self.surface, Some(Surface::Search));
         // Typing over the folder starts a search with what's typed (GTK's
         // key capture, by Skaera's rule: a plain printable key, outside a
@@ -129,7 +129,10 @@ impl Browser {
             && self.in_first_column()
         {
             cx.stop_propagation();
-            w.focus_toward(FocusDirection::Left);
+            // At phone width there's none, and nothing beside the items.
+            if !self.phone {
+                w.focus_toward(FocusDirection::Left);
+            }
             return;
         }
         if results {
@@ -366,6 +369,13 @@ impl Browser {
 
     /// Whether the item the keyboard is on is in the first column, where
     /// Left leaves the items: every row of a list is.
+    /// Whether Browse's list of places is the page, at phone width. It holds
+    /// the keyboard where the files do, but the folder's under it, unseen:
+    /// no key acts on that, and the arrows go to the places.
+    pub(super) fn on_places(&self) -> bool {
+        self.phone && self.browse_root && !self.here().recent
+    }
+
     pub(super) fn in_first_column(&self) -> bool {
         let at = match self.shown_source() {
             super::item::Source::Search(at) => Some(at),
@@ -706,9 +716,12 @@ impl Browser {
 impl Browser {
     /// Coming to the items from the keyboard, with none of them its own
     /// yet, it's on the first.
-    pub(super) fn place_keyboard(&mut self, w: &Window) {
-        if !self.keyboard || !self.focus.is_focused(w) {
+    pub(super) fn place_keyboard(&mut self, w: &mut Window) {
+        if !self.keyboard || !self.focus.is_focused(w) || self.on_places() {
             return;
+        }
+        if let Some(arrival) = w.take_focus_arrival(&self.focus) {
+            self.arrive(arrival);
         }
         if self.here().recent {
             if self.recent_focus.is_none() && !self.recent_items.is_empty() {
@@ -723,6 +736,77 @@ impl Browser {
             && let Some(&first) = self.order.first()
         {
             self.here_mut().focus = Some(self.entries[first].name.clone());
+        }
+    }
+
+    /// An arrow brought the keyboard to the items, from the sidebar, the
+    /// header or the tabs: it goes to the one nearest where it was, of those
+    /// in sight, taking the selection along as it does within them. Several
+    /// chosen stay so, the keyboard where it left them.
+    fn arrive(&mut self, arrival: skaera::FocusArrival) {
+        let source = self.shown_source();
+        let chosen = match source {
+            super::item::Source::Recent(_) => self.recent_selected.len(),
+            super::item::Source::Search(_) => self.search_selected.len(),
+            super::item::Source::Folder => self.here().selected.len(),
+        };
+        if chosen > 1 {
+            return;
+        }
+        let view = match source {
+            super::item::Source::Recent(_) => self.recent_scroll.handle.bounds(),
+            _ => self.items_bounds(),
+        };
+        let seen = |(_, at): &(usize, Bounds<Pixels>)| view.contains(&at.center());
+        let to = match source {
+            super::item::Source::Recent(_) => {
+                let drawn = self.recent_bounds.borrow();
+                arrival.nearest(drawn.iter().map(|(at, bounds)| (*at, *bounds)).filter(seen))
+            }
+            source => {
+                let results = matches!(source, super::item::Source::Search(_));
+                let drawn = self.frame_bounds.borrow();
+                let places = drawn.iter().filter_map(|(name, bounds)| {
+                    let at = match results {
+                        true => self
+                            .search_hits
+                            .iter()
+                            .position(|hit| hit.path.as_os_str() == name.as_os_str())?,
+                        false => self.visible_position(name)?,
+                    };
+                    Some((at, *bounds))
+                });
+                arrival.nearest(places.filter(seen))
+            }
+        };
+        let Some(to) = to else { return };
+        let follows = chosen == 1 && !self.select;
+        match source {
+            super::item::Source::Recent(_) => {
+                self.recent_focus = Some(to);
+                if let Some(item) = self.recent_items.get(to).filter(|_| follows) {
+                    self.recent_selected = [(item.path.clone(), item.inode)].into_iter().collect();
+                }
+            }
+            super::item::Source::Search(_) => {
+                self.result_index = Some(to);
+                self.result_clicked = false;
+                self.search_selected.clear();
+            }
+            super::item::Source::Folder => {
+                let Some(&entry) = self.order.get(to) else {
+                    return;
+                };
+                let entry = self.entries[entry].clone();
+                let tab = self.here_mut();
+                tab.anchor = None;
+                if follows {
+                    tab.selected.clear();
+                    tab.selected.insert(entry.name.clone(), entry.inode);
+                }
+                tab.focus = Some(entry.name);
+                tab.focus_position = to;
+            }
         }
     }
 

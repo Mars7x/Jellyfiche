@@ -185,8 +185,16 @@ impl Browser {
                     // Back to what Recent was opened over: the folder, or
                     // Browse's list.
                     let path = self.here().path.clone();
-                    self.go(path, Navigation::Open, cx);
+                    self.go(path.clone(), Navigation::Open, cx);
                     self.browse_root = self.recent_over_list;
+                    // As it was left, scroll and all.
+                    if let Some((left, focus, offset)) = self.folder_left.take()
+                        && left == path
+                    {
+                        let tab = self.here_mut();
+                        tab.focus = focus;
+                        tab.restore_offset = Some(offset);
+                    }
                 } else {
                     // On its own tab, Browse goes back to its list.
                     self.browse_root = true;

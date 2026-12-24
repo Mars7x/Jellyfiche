@@ -923,8 +923,11 @@ fn header_drag_retires_pressed_controls(cx: &mut TestAppContext) {
     w.simulate_click(up.center(), Modifiers::default());
     w.run_until_parked();
     w.update(|_, c| assert_eq!(browser.read(c).here().path, parent.parent().unwrap()));
-    // Menu buttons open on the press, as native menus do, and don't drag.
-    for (id, surface) in [("actions", "Menu"), ("sort", "Sort")] {
+    // Menu buttons drag the window too, and open as they're let go.
+    for (nth, (id, surface)) in [("actions", "Menu"), ("sort", "Sort")]
+        .into_iter()
+        .enumerate()
+    {
         let button = w.debug_bounds(id).unwrap();
         w.simulate_mouse_down(button.center(), MouseButton::Left, Modifiers::default());
         w.simulate_mouse_move(
@@ -932,8 +935,12 @@ fn header_drag_retires_pressed_controls(cx: &mut TestAppContext) {
             MouseButton::Left,
             Modifiers::default(),
         );
-        // Still only the move from the folder: a menu button keeps its press.
-        assert_eq!(window_moves(w), 1, "{id} moved the window");
+        w.simulate_mouse_up(button.center(), MouseButton::Left, Modifiers::default());
+        w.run_until_parked();
+        assert_eq!(window_moves(w), nth + 2, "{id} didn't move the window");
+        w.update(|_, c| assert!(browser.read(c).menu_shown().is_none(), "{id} opened"));
+        w.simulate_click(button.center(), Modifiers::default());
+        w.run_until_parked();
         w.update(|_, c| {
             let s = browser.read(c);
             assert_eq!(
@@ -945,7 +952,6 @@ fn header_drag_retires_pressed_controls(cx: &mut TestAppContext) {
                 surface
             );
         });
-        w.simulate_mouse_up(button.center(), MouseButton::Left, Modifiers::default());
         w.simulate_keystrokes("escape");
         w.run_until_parked();
     }

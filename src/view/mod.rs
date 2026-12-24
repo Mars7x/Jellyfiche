@@ -691,12 +691,14 @@ impl Render for Browser {
         }
         let cols = self.cols;
         let lane = lane_width(width - side_w - 2. * MARGIN, cols);
+        // Browse's places are stops themselves; what holds them isn't one.
+        self.focus = self.focus.clone().tab_stop(!self.on_places());
+        self.place_keyboard(w);
         self.frame_bounds.borrow_mut().clear();
         self.ring.begin();
         // The items' own focus is ringed at the keyboard's item.
         self.ring
             .follow_focus(self.pane_in_use(cx) && !self.focus.is_focused(w));
-        self.place_keyboard(w);
         let directory_focused = self.directory_has_focus(w);
         let mut root = self.window_root(cx);
         // The second pane meets the window's right-hand corners: its own

@@ -12,14 +12,21 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ### Keyboard
 
-- The focus ring stands clear of its item, and slides from one to the next.
+- The focus ring stands clear of its item, and is on the next one at once. A key with
+  nowhere to go gives it a small nudge.
 - Ctrl+Q closes the window from anywhere: the location bar, a menu or a dialog too.
 - Delete, Enter and Rename act only on an item you can see is chosen. In a folder
   you've just opened, the first arrow goes to the first item.
 - Ctrl+M opens the menu of a sidebar place or a search result too, beside it.
   Ctrl+Shift+M opens the folder's own menu, and Ctrl+, opens Settings.
 - Up from the first row of files goes to the header, and Left from the first
-  column goes to the sidebar.
+  column goes to the sidebar, to the place level with the file. Right goes back to
+  the file level with the place.
+- Search shows its caret and no focus ring, and has no × in it. Escape empties it.
+- In a narrow window, the arrows go through the places, the files and the tabs in
+  order. Moving onto a tab no longer opens it, so Recent stays where you were.
+  Enter opens a tab, and each tab keeps its place.
+- End and Page Down in a narrow Recent scroll to the file they go to.
 - Search results take the same keys as files. Typing on, or Up from the first
   row, goes back to the search.
 - Escape in search goes back one step at a time. A dialog opened from a search
@@ -48,12 +55,14 @@ Changes that someone using Jellyfiche would notice, newest first.
 - A file's icon fits its picture in a message, with room round it.
 - Nothing is blurred any more. Messages and the file name at the window's foot are
   solid, as menus are.
-- Menus and sheets move more smoothly.
 - Desktop, Public and Templates can be dragged to the sidebar as well, which shows
   them there again.
 - Settings, Privacy lists the folders kept out of Recent, and you can add more
   there.
-- The search bar settles in without shaking the files.
+- The search bar drops into place without a bounce, and without shaking the files.
+- Menus, dialogs, sheets and highlights move smoothly every time, even just after a
+  pause.
+- The name pill goes at once as Settings or a menu opens, never over it.
 - Menus grow out of the pointer or the button that opens them, and dialogs grow and
   fade, as in Cubby and Henday.
 - With a finger, hold an item and it lifts, there to be dragged. Hold on and its menu
@@ -62,6 +71,11 @@ Changes that someone using Jellyfiche would notice, newest first.
   problem, and the rest still goes. What was skipped is listed at the end, to try
   again.
 - A place in the sidebar no longer flickers as a swipe to it ends.
+- Holding an item with a finger always lifts it, even right after you used the mouse
+  or touchpad.
+- A file or folder you let go of glides straight back to its place, with no flicker.
+- Tapping a folder on a touchpad opens it as quickly as a click does.
+- Words in the search bar no longer shift as it finishes opening.
 - The choice of single or double click in Settings has its background again.
 - A closed menu or dialog leaves the keyboard on the button that opened it.
 - With several items chosen, Copy and Cut in their menu take them all.
@@ -138,7 +152,8 @@ Changes that someone using Jellyfiche would notice, newest first.
 - Each folder comes back as you left it, at the same place.
 - In a split view, each side swipes on its own.
 - The page behind stays still as you swipe, and no longer flickers.
-- The sidebar's highlight moves to the other place with your fingers as you swipe.
+- A quick swipe in a narrow window slides the page across, where it flashed.
+- The sidebar's highlight glides to the other place with your fingers as you swipe.
 - An empty folder's message is there at once when you swipe to it.
 
 ### Archives
@@ -175,6 +190,11 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ### The window
 
+- Everything that scrolls bounces at its ends, on a touchpad or a touchscreen.
+- Highlights under the pointer are equally clear everywhere, quicker, and always
+  rounded. What's chosen lights too.
+- Dragging any button in the header moves the window, the menu's and Close too. Menus
+  open as you let go.
 - The main menu is at the top of the sidebar.
 - Split view shows two folders side by side.
 - The path is a row of buttons, one for each folder. Click the last one to type

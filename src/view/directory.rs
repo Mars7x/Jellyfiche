@@ -86,7 +86,6 @@ impl Browser {
                     SearchEntry::new("search-entry", field)
                         .passive(!searching)
                         .touch(self.touch)
-                        .focus_ring(&self.ring)
                         .build(&style, cx),
                 );
             // Jellyfiche times the slide itself: it holds still while a

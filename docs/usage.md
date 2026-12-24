@@ -359,7 +359,8 @@ Tab moves between the parts of the window: the main menu, the places, the header
 and the files, then the messages at the bottom when there are any. Shift+Tab goes
 the other way. The arrow keys move within a part, and Home, End, Page Up and Page
 Down go further. From the first row of files, Up goes to the header. From the
-first column, Left goes to the sidebar.
+first column, Left goes to the sidebar. In a narrow window, Down from the last row
+goes to the tabs, and Enter opens the one you're on.
 
 ## Touch
 

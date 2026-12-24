@@ -147,6 +147,19 @@ impl Browser {
     /// its tile to the drag size centred on the pointer, as it lifts away a
     /// little smaller. With whether it is still easing.
     pub(crate) fn drag_card_rect(&self, w: &Window) -> (Bounds<Pixels>, bool) {
+        // The compositor has ended it: held where it was drawn until Jellyfiche
+        // hears how. A finger that carried it has gone by then, and taken the
+        // pointer off the window: followed there, the card came home from
+        // far outside, seen only as it landed.
+        let native = self.drag_visual.as_ref().is_some_and(|v| v.native);
+        let window = Bounds::new(Point::default(), w.viewport_size());
+        if native
+            && !w.native_file_drag_active()
+            && !window.contains(&w.mouse_position())
+            && let Some(drawn) = self.drag_card_drawn.get()
+        {
+            return (drawn, false);
+        }
         let (rect, easing) = self.lifted_card_rect(w);
         // Over a folder that will take it, a little smaller, so the folder
         // shows; over somewhere it won't, as it is.
@@ -510,7 +523,7 @@ impl Browser {
     }
 
     /// The colour under item `name`'s frame: its fill as Skaera's grid and
-    /// list draw it, chosen, under the pointer or neither.
+    /// list draw it, chosen, under the pointer, both or neither.
     pub(crate) fn tile_colour(&self, name: &std::ffi::OsStr) -> u32 {
         let selected = self.here().selected.contains_key(name)
             || self.showing_results()
@@ -518,12 +531,11 @@ impl Browser {
                     path.strip_prefix(&self.here().path)
                         .is_ok_and(|p| p == name)
                 });
-        if selected {
-            FILE_SELECTED()
-        } else if self.hovered.as_deref() == Some(name) {
-            FILE_HOVER()
-        } else {
-            MAIN()
+        match (selected, self.hovered.as_deref() == Some(name)) {
+            (true, true) => FILE_SELECTED_HOVER(),
+            (true, false) => FILE_SELECTED(),
+            (false, true) => FILE_HOVER(),
+            (false, false) => MAIN(),
         }
     }
 

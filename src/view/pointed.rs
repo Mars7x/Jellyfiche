@@ -17,7 +17,7 @@ impl Browser {
         // Browse's list is over the folder's files.
         let covered = self.phone && self.browse_root;
         if !free || covered || self.select || cx.has_active_drag() {
-            return status;
+            return status.away();
         }
         let Some(entry) = self.told_entry() else {
             return status;

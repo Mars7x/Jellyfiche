@@ -94,10 +94,11 @@ shared!(SURFACE, surface);
 shared!(INSET, inset);
 // File highlights follow the preview curvature.
 pub const CUT_PREVIEW_OPACITY: f32 = 0.5;
-// A file's fill is Skaera's grid and list's (`style.fill` under the pointer,
-// `style.selected` chosen, the same chosen or not under the pointer).
-shared!(FILE_HOVER, fill);
+// A file's fill is Skaera's grid and list's (`style.hover` under the pointer,
+// `style.selected` chosen, `style.pressed` chosen and under it).
+shared!(FILE_HOVER, hover);
 shared!(FILE_SELECTED, selected);
+shared!(FILE_SELECTED_HOVER, pressed);
 shared!(BORDER, border);
 shared!(TEXT, text);
 
@@ -836,7 +837,7 @@ mod accent_tests {
         for accent in super::DESKTOP_ACCENTS {
             cx.update(|cx| super::set_scheme(false, accent, cx));
             // Highlights stay neutral whatever the accent.
-            assert_eq!(super::FILE_SELECTED(), 0x222222);
+            assert_eq!(super::FILE_SELECTED(), 0x1f1f1f);
             // A drag resting on a folder fills it in Skaera's grey, and
             // blinks a lighter grey.
             let style = skaera::widgets::Style::current();

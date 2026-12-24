@@ -480,6 +480,7 @@ impl Browser {
         let scroll = self
             .dialog_scroll
             .attach(div().id("settings-content"))
+            .still_when_whole()
             .debug_selector(|| "settings-content".into())
             .flex()
             .flex_col()

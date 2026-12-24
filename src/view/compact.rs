@@ -414,7 +414,6 @@ impl Browser {
                         div().debug_selector(|| "search-input".into()).child(
                             SearchEntry::new("search-entry", field)
                                 .touch(self.touch)
-                                .focus_ring(&self.ring)
                                 .build(&style, cx),
                         ),
                     )
