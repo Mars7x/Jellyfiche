@@ -188,9 +188,15 @@ impl Browser {
         if csd && !split_chrome && ends_window {
             bar = bar.children(self.csd_buttons(true, &caps, w, cx));
         }
+        // The folders open beside this one, as wide as the bar's own row.
+        let ends = skaera::widgets::header_bar::padding(self.touch) - MARGIN;
+        let tabs = self
+            .tab_strip(self.pane_width - 2. * ends, cx)
+            .map(|tabs| tabs.mx(px(ends)));
         header
             .children(split_chrome.then(|| self.split_chrome_row(&caps, w, cx)))
             .child(bar)
+            .children(tabs)
     }
 
     /// A page's header at phone width, with what `head` says.

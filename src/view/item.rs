@@ -270,6 +270,8 @@ impl Browser {
         };
         let pressed = entry.clone();
         let clicked = entry.clone();
+        // A folder opens in a tab with the middle button.
+        let (tabbed, folder) = (entry.directory, entry.name.clone());
         let menu = entry;
         surface
             .relative()
@@ -319,6 +321,18 @@ impl Browser {
                 }
                 cx.notify();
             }))
+            .when(tabbed, |surface| {
+                surface.on_mouse_up(
+                    MouseButton::Middle,
+                    cx.listener(move |s, _: &MouseUpEvent, w, cx| {
+                        if epoch == s.epoch && !s.viewing_trash() {
+                            cx.stop_propagation();
+                            let path = s.here().path.join(&folder);
+                            s.dispatch(Cmd::OpenTab(path), w, cx);
+                        }
+                    }),
+                )
+            })
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |s, ev: &MouseDownEvent, _, cx| {

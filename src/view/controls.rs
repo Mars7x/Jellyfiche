@@ -48,7 +48,7 @@ impl Browser {
             WindowButton::Maximize => Cmd::MaximizeWindow,
             WindowButton::Close => Cmd::CloseWindow,
         };
-        let key = cmd.clone();
+        // Never focused, as in every app (`window::round_button`): no ring.
         skaera::widgets::window::window_button(
             button,
             w.is_maximized(),
@@ -61,27 +61,9 @@ impl Browser {
         )
         // A press on a window button never moves the window.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .map(|el| {
-            if button == WindowButton::Close {
-                el.tab_index(-1)
-            } else {
-                self.ring.control(el, button.id().into(), 24., cx)
-            }
-        })
-        .on_key_down(cx.listener(move |s, e: &KeyDownEvent, w, cx| {
-            if matches!(e.keystroke.key.as_str(), "enter" | "space")
-                && !e.keystroke.modifiers.modified()
-            {
-                cx.stop_propagation();
-                w.prevent_default();
-                if !e.is_held {
-                    s.dispatch(key.clone(), w, cx)
-                }
-            }
-        }))
         .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
             cx.stop_propagation();
-            if !e.is_keyboard() && e.standard_click() && !moved_click(e) {
+            if e.is_keyboard() || e.standard_click() && !moved_click(e) {
                 s.dispatch(cmd.clone(), w, cx)
             }
         }))
@@ -148,7 +130,7 @@ impl Browser {
                     // The folder shown is the bar's: a click on it opens the
                     // location to type in, as the bar's own does, and the
                     // bar's focus speaks for it.
-                    None => segment.tab_index(-1),
+                    None => segment.tab_index(-1).tab_stop(false),
                 }
             });
         bar.cursor(CursorStyle::Arrow)

@@ -366,6 +366,7 @@ impl Browser {
             .as_ref()
             .map_or(0., |path| self.drop_target.ring(&path.clone().into()));
         let folder = spring.clone();
+        let tab_of = spring.clone();
         let spring = spring.map(|path| SpringTarget::Place(path, row_id.clone()));
         let countdown = spring.as_ref().and_then(|target| self.countdown_on(target));
         let handle = self.ring.handle(row_id.clone(), cx);
@@ -490,6 +491,13 @@ impl Browser {
                 this.dispatch(cmd.clone(), w, cx)
             }
         });
+        // A folder's opens in a tab with the middle button, as a folder does.
+        let middle = cx.listener(move |this, _: &MouseUpEvent, w, cx| {
+            if let Some(path) = tab_of.clone() {
+                cx.stop_propagation();
+                this.dispatch(Cmd::OpenTab(path), w, cx);
+            }
+        });
         let decorate = move |row: Stateful<Div>| {
             row.debug_selector(move || id.to_owned())
                 .on_drag_move::<ExternalPaths>(external)
@@ -498,6 +506,7 @@ impl Browser {
                     el.on_mouse_down(MouseButton::Right, menu)
                 })
                 .on_mouse_down(MouseButton::Left, press)
+                .on_mouse_up(MouseButton::Middle, middle)
                 .track_focus(&handle)
                 .child(marker)
                 .child(
@@ -520,10 +529,17 @@ impl Browser {
 
     /// What a place's right-click menu offers; pinned folders can be unpinned.
     pub(crate) fn place_choices(&self, path: &Path) -> Vec<(String, Cmd)> {
-        let mut rows = vec![(
+        let mut rows = Vec::new();
+        if !self.phone {
+            rows.push((
+                "Open in new tab".to_string(),
+                Cmd::OpenTab(path.to_path_buf()),
+            ));
+        }
+        rows.push((
             "Open terminal here".to_string(),
             Cmd::OpenTerminal(path.to_path_buf()),
-        )];
+        ));
         if let Some(entry) = properties_entry(path) {
             rows.push(("Properties".into(), Cmd::Inspect(entry)));
         }

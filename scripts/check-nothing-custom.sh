@@ -37,6 +37,7 @@ src/design.rs:video_marker	The play mark on a video thumbnail: part of the pictu
 src/design.rs:play_glyph	The play mark on a video thumbnail: part of the picture
 src/view/directory.rs:loading_frame	An empty picture frame where the first tiles of a loading folder will be
 src/view/drag.rs:drag_frame_from	A dragged file picture on the backing its thumbnail sits on
+src/view/tabs.rs:tab_drop	The wash over the side a dragged tab would land on: a place, not a control
 src/view/overlay.rs:quick_content	The Quick Look preview area, round the picture or text it shows
 '
 

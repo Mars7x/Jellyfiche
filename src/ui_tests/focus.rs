@@ -997,3 +997,90 @@ fn browse_at_phone_width_is_its_places_to_the_keyboard(cx: &mut TestAppContext) 
     w.simulate_keystrokes("right");
     assert_eq!(focused_label(w).as_ref(), seen.get(seen.len() - 2));
 }
+
+/// The window's buttons are for the pointer, Close above all: no key ever
+/// puts the focus on one, from anywhere in the window.
+#[skaera::test]
+fn the_window_buttons_are_never_focused(cx: &mut TestAppContext) {
+    let (_root, _, w) = open(cx, &["one", "two", "three"]);
+    w.update(|win, c| {
+        win.request_decorations(skaera::WindowDecorations::Client);
+        c.set_global(skaera::widgets::window::ButtonLayout::parse(
+            "appmenu:minimize,maximize,close",
+        ));
+        c.refresh_windows();
+    });
+    w.run_until_parked();
+    assert!(w.debug_bounds("close-window").is_some());
+    let mut seen = std::collections::BTreeSet::new();
+    for section in 0..4 {
+        for keys in ["right", "up right", "shift-tab"] {
+            for _ in 0..8 {
+                w.simulate_keystrokes(keys);
+                seen.extend(focused_label(w));
+            }
+        }
+        for _ in 0..section {
+            w.simulate_keystrokes("tab");
+        }
+    }
+    // It did get along the header, up to the last button before them.
+    assert!(seen.contains("Search"), "{seen:?}");
+    for button in ["Minimize", "Maximize", "Close"] {
+        assert!(!seen.contains(button), "{seen:?}");
+    }
+}
+
+/// Up from any control in the header leaves the files as they were
+/// scrolled, and the focus where it was, for the ring to nudge.
+#[skaera::test]
+fn up_from_the_header_scrolls_nothing(cx: &mut TestAppContext) {
+    let names: Vec<String> = (0..200).map(|i| format!("file-{i:03}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (_root, browser, w) = open(cx, &names);
+    tab_to(w, "Menu");
+    w.update(|_, c| {
+        let scroll = browser.read(c).here().scroll.clone();
+        let handle = scroll.0.borrow().base_handle.clone();
+        handle.set_offset(skaera::point(px(0.), px(-200.)));
+    });
+    let offset = |w: &mut VisualTestContext| {
+        w.update(|_, c| {
+            let scroll = browser.read(c).here().scroll.clone();
+            scroll.0.borrow().base_handle.offset().y
+        })
+    };
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        let label = focused_label(w);
+        w.simulate_keystrokes("up");
+        assert_eq!(focused_label(w), label);
+        assert_eq!(offset(w), px(-200.), "{label:?}");
+        seen.extend(label);
+        w.simulate_keystrokes("right");
+    }
+    assert!(seen.iter().any(|label| label == "Search"), "{seen:?}");
+}
+
+/// With nowhere to go back or forward to, Right from the menu goes on along
+/// the header, not down into the files, which start nearer.
+#[skaera::test]
+fn right_from_the_menu_stays_in_the_header(cx: &mut TestAppContext) {
+    let (_root, browser, w) = open(cx, &["one", "two", "three"]);
+    let mut keys = ["shift-tab", "left", "up", "left"].iter().cycle();
+    for _ in 0..40 {
+        if focused_label(w).as_deref() == Some("Menu") {
+            break;
+        }
+        w.simulate_keystrokes(keys.next().unwrap());
+    }
+    assert_eq!(focused_label(w).as_deref(), Some("Menu"));
+    // The location's folders, the sort menu, then Search.
+    let mut along = Vec::new();
+    for _ in 0..5 {
+        w.simulate_keystrokes("right");
+        along.extend(focused_label(w));
+        assert!(!on_files(w, &browser), "{along:?}");
+    }
+    assert!(along.iter().any(|label| label == "Search"), "{along:?}");
+}

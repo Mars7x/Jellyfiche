@@ -10,10 +10,35 @@ Changes that someone using Jellyfiche would notice, newest first.
   with you the first time you open it.
 - The command is now `jellyfiche`. Installing it takes the old Aera away.
 
+### Tabs
+
+- Folders open in tabs, in a strip under the header: Ctrl+T, New tab in the menu, or
+  the middle button on a folder. Each keeps its history, its picks and its place.
+- In split view each side has its own tabs. Drag one from side to side, or to the
+  right of the files to open split view with it.
+- With too many to fit, the strip scrolls and a button lists them all.
+- Ctrl+W closes a tab first, then the split view or the window.
+
+### Scrolling
+
+- The scroll bar is thinner and lighter, and squashes against its end as a page bounces.
+- A right-click menu too tall for the screen scrolls right to its edges, with the scroll
+  bar showing.
+
 ### Keyboard
 
+- An arrow at the end of the sidebar no longer scrolls the page beside it.
+- A page or sidebar that fits its window stays still under a swipe, where it bounced and
+  hitched.
+- Highlights fade in without a flash at the start.
+- An item lights as the focus ring opens round it, not ahead of it.
+- Up from the header nudges the ring on every control. It scrolled the files instead.
+- Right from the menu goes along the header, not into the files.
 - The focus ring stands clear of its item, and is on the next one at once. A key with
   nowhere to go gives it a small nudge.
+- The window's buttons never take the keyboard's focus, Close included.
+- The focus ring moves smoothly while the name at the page's foot changes.
+- In Settings, the focus ring goes round a whole row, not close round its words.
 - Ctrl+Q closes the window from anywhere: the location bar, a menu or a dialog too.
 - Delete, Enter and Rename act only on an item you can see is chosen. In a folder
   you've just opened, the first arrow goes to the first item.

@@ -70,6 +70,7 @@ touchscreen. To check those without disturbing your own session:
 | What each key does where it's pressed | `src/view/keys.rs` |
 | What an item does in every view | `src/view/item.rs`, `src/view/select_mode.rs` |
 | Folders, search results and Recent | `src/view/directory.rs`, `tiles.rs`, `list.rs`, `recent.rs` |
+| Tabs | `src/view/tabs.rs` |
 | The phone layout and split view | `src/view/compact.rs`, `src/view/split.rs` |
 | Dialogs, Settings and menus | `src/view/overlay.rs`, `settings.rs`, `menus.rs` |
 | Background work and textures | `src/jobs.rs`, `src/media.rs` |

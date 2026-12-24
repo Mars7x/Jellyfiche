@@ -17,13 +17,15 @@ impl Browser {
         self.pane_owner.is_some()
     }
 
-    /// Closes the second pane at once. Its file operations carry on: they
+    /// Closes the second pane at once. Its tabs, if it had several, join
+    /// this one's. Its file operations carry on: they
     /// belong to the window, so this pane takes them over, their cards and
     /// all, and they report here as they go and when they finish.
     pub(crate) fn close_pane(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(pane) = self.pane.take() else {
             return;
         };
+        self.keep_tabs(&pane, w, cx);
         let host = cx.weak_entity();
         let jobs = pane.update(cx, |p, _| {
             *p.job_host.borrow_mut() = Some(host);

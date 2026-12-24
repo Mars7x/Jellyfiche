@@ -44,6 +44,10 @@ named one, a dot between words, or an icon that doesn't ship.
   Browse. Browse opens on the list of places.
 - There's no split view below 600 points, as two panes don't fit.
 - In split view the sidebar acts on the pane in use.
+- Tabs are in a strip under the header, once there's more than one. Each pane has its
+  own. They share its width, and past that it scrolls beside a button that lists them.
+- A new tab goes after the rest. The middle button opens one behind the folder shown.
+- There are no such tabs below 600 points. Those open wait until the window is wider.
 - What the pointer rests on is named in a small label at the window's foot, with
   its size or item count. It moves aside when the pointer comes near.
 - The shadow under a header grows over the first 24 points of scrolling, so it

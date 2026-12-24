@@ -10,8 +10,11 @@ pub enum Scope {
 pub enum WindowCommand {
     Search,
     Location,
-    /// Closes the view: the second pane, or the window.
+    /// Closes the view: the tab, the second pane, or the window.
     CloseView,
+    NewTab,
+    NextTab,
+    PreviousTab,
     Hidden,
     Back,
     Forward,
@@ -51,6 +54,9 @@ pub fn window_command(
     }
     match (key, shift) {
         ("w", false) => Some(WindowCommand::CloseView),
+        ("t", false) => Some(WindowCommand::NewTab),
+        ("tab", false) => Some(WindowCommand::NextTab),
+        ("tab", true) => Some(WindowCommand::PreviousTab),
         _ if scope == Scope::Location => None,
         ("h", false) => Some(WindowCommand::Hidden),
         _ => None,
@@ -116,7 +122,11 @@ pub const HELP: &[Page] = &[
             ("A page up", "Page Up"),
             ("A page down", "Page Down"),
             ("Split view", "Ctrl+\\"),
-            ("Close split view or window", "Ctrl+W"),
+            ("New tab", "Ctrl+T"),
+            ("Next tab", "Ctrl+Tab"),
+            ("Previous tab", "Ctrl+Shift+Tab"),
+            ("Open a folder in a tab", "middle click"),
+            ("Close tab, split view or window", "Ctrl+W"),
             ("Close window", "Ctrl+Q"),
             ("Settings", "Ctrl+,"),
             ("Keyboard shortcuts", "Ctrl+?"),

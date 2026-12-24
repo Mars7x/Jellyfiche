@@ -107,6 +107,9 @@ impl Browser {
         }
         rows.push(("Properties", Cmd::Inspect(e.clone())));
         if hit.directory {
+            if !self.phone {
+                rows.push(("Open in new tab", Cmd::OpenTab(path.clone())));
+            }
             rows.push(("Open terminal here", Cmd::OpenTerminal(path.clone())));
         }
         if !self.select {
@@ -154,6 +157,12 @@ impl Browser {
         Lift::anchor(cx).map_or(MenuAt::Point(point), MenuAt::Item)
     }
 
+    /// Every tab, listed under the button `id` that counts them.
+    pub(super) fn tabs_menu(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        let rows = self.label_rows(self.tab_choices(), false);
+        self.show_menu(MenuOf::Choices, MenuAt::Button(id), rows, cx);
+    }
+
     fn show_menu(
         &mut self,
         of: MenuOf,
@@ -199,7 +208,9 @@ impl Browser {
             let kind = match &cmd {
                 Cmd::Sort(_) | Cmd::SetDefaultSort(_) => ItemKind::Radio(label.checked),
                 Cmd::ReverseSort => ItemKind::Check(label.checked),
-                Cmd::Go(_) | Cmd::Drive(_) | Cmd::ShowTrash => ItemKind::Radio(label.selected),
+                Cmd::Go(_) | Cmd::Drive(_) | Cmd::ShowTrash | Cmd::ShowTab(_) => {
+                    ItemKind::Radio(label.selected)
+                }
                 _ => ItemKind::Plain,
             };
             let default = matches!(cmd, Cmd::Activate(_) | Cmd::OpenMatch(_));
@@ -280,6 +291,9 @@ impl Browser {
             rows.push(("Properties", Cmd::Inspect(e.clone())));
             let path = self.here().path.join(&e.name);
             if e.directory && !self.viewing_trash() {
+                if !self.phone {
+                    rows.push(("Open in new tab", Cmd::OpenTab(path.clone())));
+                }
                 if self.is_pinned(&path) {
                     rows.push(("Unpin from sidebar", Cmd::Unpin(path.clone())));
                 }
@@ -399,6 +413,9 @@ impl Browser {
                     Cmd::About => ("info", "", 3),
                     Cmd::Shortcuts => ("info", "Ctrl+?", 3),
                     Cmd::SplitView => ("panel-left", "Ctrl+\\", 3),
+                    Cmd::NewTab => ("plus", "Ctrl+T", 3),
+                    Cmd::OpenTab(_) => ("plus", "", 0),
+                    Cmd::ShowTab(id) => (self.tab_icon(*id), "", 0),
                     Cmd::Go(p) if p == &self.home => ("house", "", 0),
                     Cmd::Go(p) if p == Path::new("/") => ("hard-drive", "", 0),
                     Cmd::Go(p) => (
@@ -428,6 +445,7 @@ impl Browser {
                         .any(|d| &d.id == id && d.mount.as_ref() == Some(&self.here().path)),
                     Cmd::Go(p) => p == &self.here().path,
                     Cmd::ShowTrash => self.viewing_trash(),
+                    Cmd::ShowTab(id) => *id == self.tabs.id(self.tabs.shown()),
                     _ => false,
                 };
                 // Toggles and exclusive choices are checked without the highlight,
@@ -479,8 +497,9 @@ impl Browser {
             .collect(),
             _ if self.here().recent => {
                 let mut a = Vec::new();
-                // At phone width there's no split view to offer.
+                // At phone width there are no tabs or split view to offer.
                 if !self.phone {
+                    a.push(("New tab", Cmd::NewTab));
                     a.push((
                         if self.pane.is_some() || self.is_pane() {
                             "Close split view"
@@ -510,8 +529,9 @@ impl Browser {
                     },
                     Cmd::View,
                 ));
-                // At phone width there's no split view to offer.
+                // At phone width there are no tabs or split view to offer.
                 if !self.phone {
+                    a.push(("New tab", Cmd::NewTab));
                     a.push((
                         if self.pane.is_some() || self.is_pane() {
                             "Close split view"

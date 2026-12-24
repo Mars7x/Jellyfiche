@@ -19,7 +19,7 @@ toolkit, and runs on Linux with Wayland.
 - Previews of pictures, videos, album art and camera raw files, and small
   pictures of what's inside a folder
 - Search that starts as you type, in one folder or everything under it
-- Split view, with two folders side by side
+- Tabs, and split view with two folders side by side
 - Copying that shows its progress, never leaves half a file behind, and can be
   undone
 - Archives: open ZIP, RAR, 7z and tar, with a password if they have one, and

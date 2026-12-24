@@ -209,7 +209,7 @@ impl Browser {
         self.enter_recent(visit.restore.recent_over_list, cx);
     }
 
-    fn enter_recent(&mut self, over_list: bool, cx: &mut Context<Self>) {
+    pub(super) fn enter_recent(&mut self, over_list: bool, cx: &mut Context<Self>) {
         self.recent_over_list = over_list;
         self.browse_root = false;
         self.at_start = false;
@@ -273,6 +273,12 @@ impl Browser {
         let current = self.recent_focus.filter(|i| *i < n);
         let item = current.map(|i| self.recent_items[i].clone());
         if let Some(to) = self.recent_step(k, m, current) {
+            if current == Some(to)
+                && !held
+                && let Some(direction) = skaera::FocusDirection::from_key(k)
+            {
+                w.stop_focus(direction);
+            }
             self.recent_move(to, m);
             cx.notify();
             return true;

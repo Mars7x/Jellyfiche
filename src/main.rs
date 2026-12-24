@@ -196,7 +196,7 @@ enum Cmd {
     StopAndClose,
     /// Picks every item in the folder.
     SelectAll,
-    /// Closes the view: the second pane, or the window (Ctrl+W).
+    /// Closes the view: the tab, the second pane, or the window (Ctrl+W).
     CloseView,
     Menu,
     Inspect(Entry),
@@ -228,6 +228,14 @@ enum Cmd {
     CopyText(String),
     /// Shows a second folder beside the first, or closes it.
     SplitView,
+    /// Opens Home in a tab of its own.
+    NewTab,
+    /// Opens a folder in a tab behind the one shown.
+    OpenTab(PathBuf),
+    /// Shows the tab of this number.
+    ShowTab(u64),
+    /// Shows the tab after the one shown (1), or before it (-1).
+    StepTab(isize),
     /// Keeps a folder out of Recent (true), or lets it back in.
     HideFromRecent(PathBuf, bool),
     /// Asks for folders to add to one of Settings's lists.
@@ -920,6 +928,8 @@ struct Browser {
     /// come back under it, scanned again or not.
     preview_epoch: u64,
     here: Browsing,
+    /// The folders open beside it, and where it is among them.
+    tabs: view::FolderTabs,
     entries: Vec<Entry>,
     order: Vec<usize>,
     status: String,
@@ -1474,6 +1484,7 @@ impl Browser {
             folder_refresh: Default::default(),
             resident: Default::default(),
             here: Browsing::new(path),
+            tabs: Default::default(),
             entries: vec![],
             order: vec![],
             status: "Loading…".into(),

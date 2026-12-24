@@ -63,6 +63,24 @@ Settings, Sidebar lists your pinned folders too, and adds or removes them.
 Dropped onto a place, files go into that folder. Rest the drag there a moment
 longer and the folder opens.
 
+### Tabs
+
+Tabs keep several folders open. The strip shows under the header once there's more
+than one.
+
+- Press Ctrl+T, or choose New tab in the menu, to open Home in a new tab.
+- Click a folder with the middle button to open it in a tab behind this one. Open in
+  new tab, in its menu, does the same. Both work on the sidebar's places.
+- Press Ctrl+Tab for the next tab, and Ctrl+Shift+Tab for the one before.
+- Drag a tab along the strip to move it.
+- Close a tab with its ×, the middle button or Ctrl+W.
+
+When there are too many to fit, the strip scrolls. The number beside it lists them all.
+
+In split view each side has its own tabs. Drag a tab to the other side to move it there,
+or to the right of the files to open split view with it. Closing split view keeps the
+tabs of a side that had several.
+
 ### Split view
 
 Split view shows two folders side by side. Press Ctrl+\, or choose Split view
@@ -81,7 +99,7 @@ In a narrow window, Jellyfiche works like a file app on a phone:
 - Each folder fills the window, with Back at the top left and a search field
   above the files.
 - Dialogs rise from the bottom. Tap above one to close it.
-- There is no split view.
+- There are no folder tabs or split view.
 
 ## Browsing
 
@@ -350,7 +368,9 @@ Press Ctrl+? in Jellyfiche to see and search this list.
 | Ctrl+M or Menu | Open the item's menu, or the place's in the sidebar |
 | Ctrl+Shift+M | Open the folder's own menu |
 | Ctrl+\ | Split view |
-| Ctrl+W | Close split view, or the window |
+| Ctrl+T | New tab |
+| Ctrl+Tab, Ctrl+Shift+Tab | Next tab, previous tab |
+| Ctrl+W | Close the tab, split view or the window |
 | Ctrl+Q | Close the window, from a field, a menu or a dialog too |
 | Ctrl+, | Settings |
 | Ctrl+? | Keyboard shortcuts |

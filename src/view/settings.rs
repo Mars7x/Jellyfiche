@@ -480,7 +480,6 @@ impl Browser {
         let scroll = self
             .dialog_scroll
             .attach(div().id("settings-content"))
-            .still_when_whole()
             .debug_selector(|| "settings-content".into())
             .flex()
             .flex_col()
@@ -591,9 +590,7 @@ impl Browser {
                 s.dispatch(cmd.clone(), w, cx)
             }))
             .build(&dialog_style());
-        self.ring
-            .control(row, id.into(), RADIUS_CONTROL, cx)
-            .into_any_element()
+        self.ring.card_row(row, id.into(), cx).into_any_element()
     }
 
     /// The default sort order row: the whole row opens the menu, which
@@ -609,9 +606,7 @@ impl Browser {
                 s.dispatch(Cmd::DefaultSortMenu, w, cx)
             }))
             .build(&dialog_style());
-        self.ring
-            .control(row, id.into(), RADIUS_CONTROL, cx)
-            .into_any_element()
+        self.ring.card_row(row, id.into(), cx).into_any_element()
     }
 
     /// Single click or Double click: two equal segments with a pill that

@@ -36,7 +36,6 @@ impl Browser {
                 .child(
                     self.dialog_scroll
                         .attach(div().id("quick-text"))
-                        .still_when_whole()
                         .size_full()
                         .p(px(SPACE_L))
                         .text_size(skaera::widgets::text::SECONDARY.px())
@@ -453,7 +452,6 @@ impl Browser {
                 alert = alert.extra_child(
                     self.dialog_scroll
                         .attach(div().id("skipped-items"))
-                        .still_when_whole()
                         .max_h(px(280.))
                         .child(PreferencesGroup::new().rows(rows).build(&dialog_style())),
                 );
@@ -704,7 +702,6 @@ impl Browser {
         let mut body = self
             .dialog_scroll
             .attach(div().id("properties-content"))
-            .still_when_whole()
             .debug_selector(|| "properties-content".into())
             .flex()
             .flex_col()
@@ -774,7 +771,6 @@ impl Browser {
         let mut body = self
             .dialog_scroll
             .attach(div().id("properties-content"))
-            .still_when_whole()
             .debug_selector(|| "properties-content".into())
             .flex()
             .flex_col()

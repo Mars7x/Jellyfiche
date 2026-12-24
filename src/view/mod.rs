@@ -25,6 +25,7 @@ mod recent;
 mod root;
 mod scroll;
 mod settings;
+mod tabs;
 mod tiles;
 mod transition;
 use compact::PhoneHead;
@@ -40,6 +41,7 @@ pub(crate) use settings::{FolderKind, FolderList, SettingsPage};
 pub(crate) use skaera::widgets::dialog::SHEET_GAP;
 #[cfg(all(test, feature = "ui-tests"))]
 pub(crate) use skaera::widgets::preferences::sheet_height as settings_sheet_height;
+pub(crate) use tabs::FolderTabs;
 pub(crate) mod item;
 pub(crate) use directory::subject_picture;
 pub(crate) mod select_mode;
@@ -884,7 +886,8 @@ impl Render for Browser {
         let view = self
             .page_view(main, pages, results, w)
             .child(left)
-            .child(status);
+            .child(status)
+            .children(self.tab_drop(cx));
         // At phone width, the page view goes under a header of its own.
         let (mut main, shell) = match &phone_outer {
             Some(_) => (

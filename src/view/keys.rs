@@ -68,6 +68,9 @@ impl Browser {
                 W::Search => Cmd::Search,
                 W::Location => Cmd::Location,
                 W::CloseView => Cmd::CloseView,
+                W::NewTab => Cmd::NewTab,
+                W::NextTab => Cmd::StepTab(1),
+                W::PreviousTab => Cmd::StepTab(-1),
                 W::Hidden => Cmd::Hidden,
                 W::Shortcuts => Cmd::Shortcuts,
                 W::Settings => Cmd::Settings,
@@ -130,8 +133,8 @@ impl Browser {
         {
             cx.stop_propagation();
             // At phone width there's none, and nothing beside the items.
-            if !self.phone {
-                w.focus_toward(FocusDirection::Left);
+            if (self.phone || !w.focus_toward(FocusDirection::Left)) && !e.is_held {
+                w.stop_focus(FocusDirection::Left);
             }
             return;
         }
@@ -333,6 +336,12 @@ impl Browser {
                         "left" => i.saturating_sub(1),
                         _ => (i + 1).min(self.order.len().saturating_sub(1)),
                     };
+                    if j == i
+                        && !e.is_held
+                        && let Some(direction) = FocusDirection::from_key(k)
+                    {
+                        w.stop_focus(direction);
+                    }
                     let change = if m.shift {
                         SelectionChange::Range {
                             to: j,
@@ -474,6 +483,9 @@ impl Browser {
                 "right" if plain => {
                     cx.stop_propagation();
                     let last = self.search_hits.len().saturating_sub(1);
+                    if self.result_index == Some(last) && !e.is_held {
+                        w.stop_focus(FocusDirection::Right);
+                    }
                     self.view_select(&SelectionChange::Only(last), true, w, cx);
                     return;
                 }

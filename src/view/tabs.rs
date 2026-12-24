@@ -1,0 +1,465 @@
+//! Tabs: folders kept open beside the one shown. Only the one shown is
+//! listed and watched; the rest are places to come back to, each with its
+//! history, its picks and how far it was scrolled. In split view each side
+//! has its own.
+use super::*;
+use skaera::widgets::navigation::{DraggedTab, Tab, TabBar, TabBarState, TabPart};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The button that counts the tabs, for its menu to open from.
+const LIST: &str = "tabs-list";
+
+/// A folder tab: the same one wherever it moves, to the other side too.
+struct FolderTab {
+    id: u64,
+    /// What it shows, while another tab is shown.
+    kept: Option<KeptTab>,
+}
+
+/// A tab not shown now, as it was left.
+pub(crate) struct KeptTab {
+    here: Browsing,
+    page: Option<Rc<DepartingDirectory>>,
+    recent_over_list: bool,
+}
+
+/// One side's tabs, in order, and which is shown.
+pub(crate) struct FolderTabs {
+    all: Vec<FolderTab>,
+    shown: usize,
+    bar: TabBarState,
+}
+
+impl Default for FolderTabs {
+    fn default() -> Self {
+        FolderTabs {
+            all: vec![FolderTab {
+                id: next_id(),
+                kept: None,
+            }],
+            shown: 0,
+            bar: TabBarState::default(),
+        }
+    }
+}
+
+/// Tabs are told apart by number, whichever side they're on.
+fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+impl FolderTabs {
+    pub fn count(&self) -> usize {
+        self.all.len()
+    }
+
+    pub fn shown(&self) -> usize {
+        self.shown
+    }
+
+    /// The number of the tab at `index`.
+    pub fn id(&self, index: usize) -> u64 {
+        self.all[index].id
+    }
+
+    fn position(&self, id: u64) -> Option<usize> {
+        self.all.iter().position(|tab| tab.id == id)
+    }
+}
+
+impl KeptTab {
+    fn new(path: PathBuf, like: &Browsing) -> Self {
+        let mut here = Browsing::new(path);
+        (here.hidden, here.list) = (like.hidden, like.list);
+        KeptTab {
+            here,
+            page: None,
+            recent_over_list: false,
+        }
+    }
+}
+
+impl Browser {
+    /// Whether the strip of tabs shows: with more than one, and not at phone
+    /// width, whose tabs are its pages.
+    pub(crate) fn tabs_shown(&self) -> bool {
+        self.tabs.count() > 1 && !self.phone
+    }
+
+    /// Takes the tab shown off the view, as it is.
+    fn put_away(&mut self, w: &mut Window) -> KeptTab {
+        self.close(w);
+        self.leave_select();
+        if self.here().recent {
+            self.stop_recent_updates();
+        }
+        let page = self.page_left();
+        let mut here = std::mem::replace(&mut self.here, Browsing::new(PathBuf::new()));
+        let left = std::mem::take(&mut here.scroll);
+        here.restore_offset
+            .get_or_insert_with(|| left.0.borrow().base_handle.offset());
+        KeptTab {
+            here,
+            page,
+            recent_over_list: self.recent_over_list,
+        }
+    }
+
+    /// Shows a tab as it was left, its folder listed again.
+    fn bring_out(&mut self, tab: KeptTab, cx: &mut Context<Self>) {
+        self.here = tab.here;
+        self.browse_root = false;
+        self.browse_base = 0;
+        self.list_over = false;
+        self.at_start = false;
+        self.page_slide = None;
+        self.folder_left = None;
+        self.last_activation = None;
+        // The order may have been changed since, for this folder or all.
+        let order = self
+            .preferences
+            .for_location(&self.here().path, self.viewing_trash());
+        let recent = {
+            let here = self.here_mut();
+            (here.sort, here.reversed) = (order.key, order.reversed);
+            std::mem::take(&mut here.recent)
+        };
+        self.reload(cx);
+        self.change_watch();
+        // Its files as they were, until they're listed.
+        self.arriving = tab.page.filter(|_| !recent);
+        let depth = self.arriving.as_ref().map_or(0., |page| page.depth);
+        self.header_fade.retarget(header_edge(depth), false);
+        if recent {
+            self.enter_recent(tab.recent_over_list, cx);
+        }
+        cx.notify();
+    }
+
+    /// Shows the tab numbered `id`.
+    pub(crate) fn show_tab(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.tabs.position(id) else {
+            return;
+        };
+        if let Some(tab) = self.tabs.all[index].kept.take() {
+            let left = self.put_away(w);
+            let shown = std::mem::replace(&mut self.tabs.shown, index);
+            self.tabs.all[shown].kept = Some(left);
+            self.bring_out(tab, cx);
+        }
+    }
+
+    /// Shows the tab `by` along from the one shown, round from either end
+    /// to the other.
+    pub(crate) fn step_tab(&mut self, by: isize, w: &mut Window, cx: &mut Context<Self>) {
+        let count = self.tabs.count() as isize;
+        let to = (self.tabs.shown as isize + by).rem_euclid(count);
+        self.show_tab(self.tabs.id(to as usize), w, cx);
+        self.focus.focus(w);
+    }
+
+    /// Opens a tab on `path`, after the rest, and shows it unless it's to
+    /// open `behind` the one shown.
+    pub(crate) fn open_tab(
+        &mut self,
+        path: PathBuf,
+        behind: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // At phone width there's no strip to reach it by.
+        if self.phone {
+            return;
+        }
+        let id = next_id();
+        self.tabs.all.push(FolderTab {
+            id,
+            kept: Some(KeptTab::new(path, &self.here)),
+        });
+        if !behind {
+            self.show_tab(id, w, cx);
+            self.focus.focus(w);
+        }
+        cx.notify();
+    }
+
+    /// Takes the tab numbered `id` out of the strip, unless it's the only
+    /// one. Shown, the one after it takes its place, or the one before.
+    fn take_tab(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) -> Option<KeptTab> {
+        let index = self.tabs.position(id)?;
+        if self.tabs.count() < 2 {
+            return None;
+        }
+        if index == self.tabs.shown {
+            let next = if index + 1 < self.tabs.count() {
+                index + 1
+            } else {
+                index - 1
+            };
+            self.show_tab(self.tabs.id(next), w, cx);
+        }
+        let taken = self.tabs.all.remove(index);
+        if self.tabs.shown > index {
+            self.tabs.shown -= 1;
+        }
+        cx.notify();
+        taken.kept
+    }
+
+    /// Closes the tab numbered `id`; what it was doing goes on.
+    pub(crate) fn close_tab(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
+        self.take_tab(id, w, cx);
+        self.focus.focus(w);
+    }
+
+    /// Puts `tab`, numbered `id`, at `index` in the strip, and shows it.
+    fn put_tab(
+        &mut self,
+        id: u64,
+        tab: KeptTab,
+        index: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let index = index.min(self.tabs.count());
+        if index <= self.tabs.shown {
+            self.tabs.shown += 1;
+        }
+        let kept = Some(tab);
+        self.tabs.all.insert(index, FolderTab { id, kept });
+        self.show_tab(id, w, cx);
+        self.focus.focus(w);
+    }
+
+    /// Takes the other side's tab, dropped here at `index`.
+    fn adopt_tab(&mut self, id: u64, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(other) = self.other_pane() else {
+            return;
+        };
+        if let Some(tab) = other.update(cx, |other, cx| other.take_tab(id, w, cx)) {
+            self.put_tab(id, tab, index, w, cx);
+        }
+    }
+
+    /// Opens split view with the tab numbered `id` on the second side.
+    fn split_with(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
+        if self.phone || self.pane.is_some() || self.is_pane() {
+            return;
+        }
+        let Some(tab) = self.take_tab(id, w, cx) else {
+            return;
+        };
+        self.toggle_split(w, cx);
+        if let Some(pane) = &self.pane {
+            pane.update(cx, |pane, cx| {
+                // In place of the folder it opened on.
+                let own = pane.tabs.id(0);
+                pane.put_tab(id, tab, 1, w, cx);
+                pane.take_tab(own, w, cx);
+            });
+        }
+    }
+
+    /// Takes over the tabs of a side that's closing, after its own, if it
+    /// had several; a lone folder goes with its side. The number of the one
+    /// it showed.
+    pub(crate) fn keep_tabs(
+        &mut self,
+        pane: &Entity<Browser>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
+        pane.update(cx, |pane, _| {
+            if pane.tabs.count() < 2 {
+                return None;
+            }
+            let shown = pane.tabs.shown;
+            pane.tabs.all[shown].kept = Some(pane.put_away(w));
+            let id = pane.tabs.id(shown);
+            self.tabs.all.append(&mut pane.tabs.all);
+            // It's drawn no more, but whole until it's dropped.
+            pane.tabs = FolderTabs::default();
+            Some(id)
+        })
+    }
+
+    /// Moves a tab along the strip.
+    fn move_tab(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let shown = self.tabs.id(self.tabs.shown);
+        let tab = self.tabs.all.remove(from);
+        self.tabs.all.insert(to, tab);
+        self.tabs.shown = self.tabs.position(shown).unwrap_or(0);
+        cx.notify();
+    }
+
+    /// What each tab is called, with its icon, and its number.
+    fn tab_labels(&self) -> Vec<(u64, String, &'static str)> {
+        self.tabs
+            .all
+            .iter()
+            .map(|tab| {
+                let here = tab.kept.as_ref().map_or(&self.here, |kept| &kept.here);
+                if here.recent {
+                    return (tab.id, "Recent".into(), "clock");
+                }
+                if self.trash_view.as_ref() == Some(&here.path) {
+                    return (tab.id, "Trash".into(), "trash-2");
+                }
+                let icon = if here.path == self.home {
+                    "house"
+                } else {
+                    let place = self.places.iter().find(|place| place.path == here.path);
+                    place.map_or("folder", |place| place.icon)
+                };
+                (tab.id, self.folder_title(&here.path), icon)
+            })
+            .collect()
+    }
+
+    pub(super) fn tab_icon(&self, id: u64) -> &'static str {
+        let mut labels = self.tab_labels().into_iter();
+        labels
+            .find(|(tab, ..)| *tab == id)
+            .map_or("folder", |(.., icon)| icon)
+    }
+
+    /// Every tab, to choose from.
+    pub(super) fn tab_choices(&self) -> Vec<(String, Cmd)> {
+        self.tab_labels()
+            .into_iter()
+            .map(|(id, label, _)| (label, Cmd::ShowTab(id)))
+            .collect()
+    }
+
+    /// What this side's strip is called.
+    fn tab_strip_id(&self) -> &'static str {
+        if self.is_pane() {
+            "pane-tabs"
+        } else {
+            "folder-tabs"
+        }
+    }
+
+    /// The strip under the header, `width` points wide.
+    pub(super) fn tab_strip(&mut self, width: f32, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.tabs_shown() {
+            return None;
+        }
+        let style = cx.global::<skaera::widgets::Style>().clone();
+        let bar = self
+            .tab_labels()
+            .into_iter()
+            .fold(
+                TabBar::new(self.tab_strip_id(), &self.tabs.bar, width),
+                |bar, (id, label, icon)| bar.tab(Tab::new(tab_name(id), label).icon(icon)),
+            )
+            .active(self.tabs.shown)
+            .touch(self.touch)
+            .label("Folders")
+            .list_open(self.menu_button_open(LIST))
+            .on_activate(cx.listener(|s, index: &usize, w, cx| {
+                s.show_tab(s.tabs.id(*index), w, cx);
+                s.focus.focus(w);
+            }))
+            .on_close(cx.listener(|s, index: &usize, w, cx| {
+                s.close_tab(s.tabs.id(*index), w, cx);
+            }))
+            .on_move(
+                cx.listener(|s, (from, to): &(usize, usize), _, cx| s.move_tab(*from, *to, cx)),
+            )
+            .on_adopt(cx.listener(|s, (tab, index): &(DraggedTab, usize), w, cx| {
+                if let Some(id) = tab_number(tab) {
+                    s.adopt_tab(id, *index, w, cx);
+                }
+            }))
+            .on_list({
+                let browser = cx.entity().downgrade();
+                move |w, cx| {
+                    let _ = browser.update(cx, |s, cx| {
+                        s.close(w);
+                        s.tabs_menu(LIST, cx);
+                    });
+                }
+            })
+            .on_new({
+                let browser = cx.entity().downgrade();
+                move |w, cx| {
+                    let _ = browser.update(cx, |s, cx| s.dispatch(Cmd::NewTab, w, cx));
+                }
+            })
+            .build_with(&style, |part, el| {
+                let id: ElementId = match part {
+                    TabPart::Tab(index) => tab_name(self.tabs.id(index)).into(),
+                    TabPart::List => LIST.into(),
+                    TabPart::New => "tabs-new".into(),
+                };
+                let radius = match part {
+                    TabPart::Tab(_) => RADIUS_BUTTON - 3.,
+                    _ => RADIUS_BUTTON,
+                };
+                let el = el.when(part == TabPart::List, |el| el.child(self.menu_place(LIST)));
+                self.ring.control(el, id, radius, cx)
+            });
+        // The side not in use dims its tabs, as its location.
+        let opacity = if self.pane_in_use(cx) { 1. } else { 0.5 };
+        Some(
+            div()
+                .flex_none()
+                .pb(px(SPACE_S))
+                .opacity(opacity)
+                .child(bar),
+        )
+    }
+
+    /// While a tab is dragged: where letting it go puts it on the other
+    /// side, or opens split view with it there.
+    pub(super) fn tab_drop(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if self.phone || !cx.is_dragging::<DraggedTab>() {
+            return None;
+        }
+        let split = self.pane.is_some() || self.is_pane();
+        let own = self.tab_strip_id();
+        let accent = cx.global::<skaera::widgets::Style>().accent;
+        let place = div()
+            .id("tab-drop")
+            .debug_selector(move || format!("{own}-drop"))
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right_0()
+            .when(split, |place| place.left_0())
+            .when(!split, |place| place.w(relative(0.5)))
+            .rounded(px(RADIUS_BUTTON))
+            .can_drop(move |dragged, _, _| {
+                dragged
+                    .downcast_ref::<DraggedTab>()
+                    .is_some_and(|tab| (tab.bar != own) == split)
+            })
+            .drag_over::<DraggedTab>(move |place, _, _, _| place.bg(accent.opacity(0.16)))
+            .on_drop(cx.listener(move |s, tab: &DraggedTab, w, cx| {
+                let Some(id) = tab_number(tab) else {
+                    return;
+                };
+                if split {
+                    s.adopt_tab(id, usize::MAX, w, cx);
+                } else {
+                    s.split_with(id, w, cx);
+                }
+            }));
+        // Under the header and the strip, which take a drop of their own.
+        let strip = control_height(self.touch) + SPACE_S;
+        let top = header_height(self.touch) + if self.tabs_shown() { strip } else { 0. };
+        let area = div().absolute().inset_0().top(px(top)).child(place);
+        Some(area)
+    }
+}
+
+/// A tab's name in the strip, from its number, and back.
+pub(crate) fn tab_name(id: u64) -> SharedString {
+    format!("tab-{id}").into()
+}
+
+fn tab_number(tab: &DraggedTab) -> Option<u64> {
+    tab.tab.name.strip_prefix("tab-")?.parse().ok()
+}

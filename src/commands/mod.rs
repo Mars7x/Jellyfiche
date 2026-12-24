@@ -32,7 +32,12 @@ impl Browser {
             && self.pane_active
             && matches!(
                 cmd,
-                Cmd::Go(_) | Cmd::ShowTrash | Cmd::ShowRecent | Cmd::Drive(_)
+                Cmd::Go(_)
+                    | Cmd::ShowTrash
+                    | Cmd::ShowRecent
+                    | Cmd::Drive(_)
+                    | Cmd::NewTab
+                    | Cmd::OpenTab(_)
             )
         {
             self.close(w);
@@ -659,6 +664,16 @@ impl Browser {
                 self.here_mut().list = !self.here().list;
             }
             Cmd::CloseView => self.close_view(w, cx),
+            Cmd::NewTab => self.open_tab(self.home.clone(), false, w, cx),
+            Cmd::OpenTab(path) => {
+                self.close(w);
+                self.open_tab(path, true, w, cx)
+            }
+            Cmd::ShowTab(id) => {
+                self.show_tab(id, w, cx);
+                self.focus.focus(w);
+            }
+            Cmd::StepTab(by) => self.step_tab(by, w, cx),
             Cmd::Activate(e) => self.activate(e, w, cx),
             Cmd::Toggle(e) => self.toggle_pick(crate::view::item::Source::Folder, &e),
             Cmd::Select(e) => self.select_from(&e),
@@ -749,16 +764,29 @@ impl Browser {
         }
     }
 
-    /// Ctrl+W: the second pane closes the split view; the first, with a
+    /// Ctrl+W: a tab beside others closes. Alone on its side, the second
+    /// pane closes the split view; the first, with a
     /// second beside it, gives the window to that pane's folder (taking over
     /// its file operations); alone, the window closes, once no file
     /// operation is running.
     fn close_view(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.count() > 1 {
+            self.close_tab(self.tabs.id(self.tabs.shown()), w, cx);
+            return;
+        }
         if self.is_pane() {
             self.toggle_split(w, cx);
             return;
         }
         if let Some(pane) = self.pane.clone() {
+            // The second side's tabs come over whole.
+            let own = self.tabs.id(0);
+            if let Some(shown) = self.keep_tabs(&pane, w, cx) {
+                self.close_pane(w, cx);
+                self.show_tab(shown, w, cx);
+                self.close_tab(own, w, cx);
+                return;
+            }
             let (path, recent) = {
                 let p = pane.read(cx);
                 (p.here().path.clone(), p.here().recent)
