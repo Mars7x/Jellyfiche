@@ -175,13 +175,6 @@ if [ "$build" = true ]; then
         echo "Jellyfiche needs a C linker (cc): install gcc (Fedora), build-essential (Debian, Ubuntu) or base-devel (Arch)" >&2
         exit 1
     }
-    # Skaera, the UI toolkit, is a path dependency beside Jellyfiche: fetched
-    # there the first time.
-    skaera=$(dirname "$root")/skaera
-    if [ ! -d "$skaera" ]; then
-        echo "Fetching Skaera, Jellyfiche's UI toolkit, into $skaera"
-        git clone --depth 1 https://github.com/Mars7x/skaera "$skaera"
-    fi
     (cd "$root" && cargo build --release --locked -p jellyfiche)
 fi
 publish_file "$root/target/release/jellyfiche" "$bin/jellyfiche" 755

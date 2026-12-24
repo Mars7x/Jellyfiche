@@ -33,7 +33,7 @@ seccompiler = "=0.5.0"
 # Skaera's picture decoders (no UI): PNG, JPEG, WebP, GIF and JPEG XL for
 # previews, with colour profiles and scaling in linear light. Run inside
 # Jellyfiche's own worker sandbox; Skaera's worker pool isn't used here.
-skaera-decode = { path = "../../../skaera/crates/skaera-decode" }
+skaera-decode = { git = "https://github.com/Mars7x/Skaera", tag = "v2026.12.24" }
 sevenz-rust2 = { version = "=0.25.0", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
 tar = { version = "=0.4.44", default-features = false }
 tempfile = "=3.23.0"

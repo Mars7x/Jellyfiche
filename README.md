@@ -47,13 +47,11 @@ scripts/install-desktop.sh
 ```
 
 This builds Jellyfiche and adds it to your app grid, for your user only. The first
-time, it also downloads Skaera into a folder beside Jellyfiche.
+time, it also downloads Skaera and the other parts it's built from.
 
-To update, get the new code and install again. Do the same in the `skaera`
-folder beside it:
+To update, get the new code and install again:
 
 ```sh
-git -C ../skaera pull
 git pull
 scripts/install-desktop.sh
 ```

@@ -48,8 +48,9 @@ named one, a dot between words, or an icon that doesn't ship.
   own. They share its width, and past that it scrolls beside a button that lists them.
 - A new tab goes after the rest. The middle button opens one behind the folder shown.
 - There are no such tabs below 600 points. Those open wait until the window is wider.
-- What the pointer rests on is named in a small label at the window's foot, with
-  its size or item count. It moves aside when the pointer comes near.
+- The selected or focused item is named in a small label at the window's foot, with
+  its size or item count. It never covers that item. Resting the pointer on a file
+  shows nothing.
 - The shadow under a header grows over the first 24 points of scrolling, so it
   never pops in.
 
@@ -103,8 +104,8 @@ named one, a dot between words, or an icon that doesn't ship.
 
 ## Menus and dialogs
 
-- Menus are Skaera's, drawn in the window. They fade in and rise a little, and
-  fade out.
+- Menus are Skaera's, drawn in the window. They grow out of the pointer or their
+  button, and go back into it.
 - Closed, a menu or dialog gives the keyboard back to what opened it.
 - Something that goes wrong while a dialog is open waits its turn, and is said
   once that dialog closes.
@@ -129,9 +130,9 @@ Everything else stays neutral, including hover, selection and the current place.
 
 - Text is Inter at Skaera's sizes, and grows with the desktop's Large Text
   setting.
-- A file name that doesn't fit is shortened. The whole name shows when the
-  pointer rests on the file.
-- Labels use sentence case and British spelling: Behaviour, not Behavior.
+- A file name that doesn't fit is shortened. The whole name shows at the
+  window's foot when it's selected or has the focus.
+- Labels use sentence case and Canadian spelling: Behaviour, not Behavior.
 - Parts of a sentence are joined with commas, never with dots: "2 of 5, 1.2 of
   3.4 GB".
 

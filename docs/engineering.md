@@ -19,8 +19,8 @@ looks is in [Design](design.md).
 ## Building and testing
 
 Jellyfiche builds against [Skaera](https://github.com/Mars7x/Skaera), its UI toolkit,
-checked out beside it as `../skaera`. `scripts/install-desktop.sh` fetches
-Skaera if it's missing, then builds and installs Jellyfiche. By hand:
+at the release `Cargo.toml` names, which Cargo downloads.
+`scripts/install-desktop.sh` builds and installs Jellyfiche. By hand:
 
 ```sh
 cargo build --release --locked           # the app: target/release/jellyfiche
@@ -251,13 +251,25 @@ Settings are in `~/.config/jellyfiche/settings`.
 
 ## Dependencies
 
-- Skaera is the checkout beside Jellyfiche. Changes to the toolkit, or to the crates
-  it keeps in its own `vendor/`, are made there.
+- Skaera is one of its releases, the same in `Cargo.toml` and
+  `crates/jellyfiche-core/Cargo.toml`. Changes to the toolkit, or to the crates it
+  keeps in its own `vendor/`, are made there. To move to a newer release, change the
+  tag in both and run `cargo check`.
 - `Cargo.lock` pins everything else. Nothing is patched or vendored here.
 - The build compiles no C or C++. Keep it so: choose Rust crates, and check that
   `readelf -d target/release/jellyfiche` lists only `libc`, `libm`, `libgcc_s` and the
   loader. The graphics driver is loaded when Jellyfiche starts.
 - FFmpeg is used only to make sample files for the tests.
+
+To try a change to Skaera here before it's released, add this to the end of
+`Cargo.toml`, with Skaera checked out beside this repository. Don't commit it, or the
+`Cargo.lock` it changes:
+
+```toml
+[patch."https://github.com/Mars7x/Skaera"]
+skaera = { path = "../skaera/crates/skaera" }
+skaera-decode = { path = "../skaera/crates/skaera-decode" }
+```
 
 Before a release, run `cargo audit`, check the linked libraries as above, and
 review the licences. A new dependency whose licence asks for a notice needs its
