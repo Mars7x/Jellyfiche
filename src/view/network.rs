@@ -151,7 +151,8 @@ impl Browser {
             return;
         };
         let Some(gio) = self.gio.clone() else { return };
-        let icons = dirs::cache_dir().map(|cache| cache.join("libimobiledevice/icons"));
+        let icons =
+            jellyfiche_core::dirs::cache_dir().map(|cache| cache.join("libimobiledevice/icons"));
         // The pixels each is drawn at (`tiles::paint_frame`): 56 points on a
         // grid tile, 14 on a list row, at the zoom and the display's scale.
         let pixels = |points: f32| (points * self.display_scale).round().max(1.) as u32;

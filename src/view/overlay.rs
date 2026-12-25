@@ -70,7 +70,7 @@ impl Browser {
             ),
             Surface::Question(_, _, text, _) => ("Connect to server", text.clone()),
             Surface::ArchivePassword(path, _) => (
-                "Password Required",
+                "Password required",
                 format!(
                     "“{}” is password-protected.",
                     path.file_name().map(label).unwrap_or_default()
@@ -248,16 +248,16 @@ impl Browser {
                 default = Some("dismiss");
             }
             Surface::CloseBusy => {
-                answers.push(("dismiss".into(), "Keep Open", Plain, Cmd::Close));
+                answers.push(("dismiss".into(), "Keep open", Plain, Cmd::Close));
                 answers.push((
                     "stop-and-close".into(),
-                    "Stop and Close",
+                    "Stop and close",
                     Destructive,
                     Cmd::StopAndClose,
                 ));
                 answers.push((
                     "close-when-done".into(),
-                    "Close When Done",
+                    "Close when done",
                     Suggested,
                     Cmd::CloseWhenDone,
                 ));
@@ -286,7 +286,7 @@ impl Browser {
                 }
                 answers.push((
                     "conflict-keep".into(),
-                    "Keep Both",
+                    "Keep both",
                     Plain,
                     Cmd::Resolve(transfer.clone(), Conflict::KeepBoth),
                 ));
@@ -339,7 +339,7 @@ impl Browser {
                 answers.push((close.into(), "Stop", Plain, Cmd::Answer(*id, Answer::Stop)));
                 answers.push((
                     "skip-retry".into(),
-                    "Try Again",
+                    "Try again",
                     Plain,
                     Cmd::Answer(*id, Answer::Retry),
                 ));
@@ -377,7 +377,7 @@ impl Browser {
                 answers.push(("dismiss".into(), "Close", Plain, Cmd::Close));
                 answers.push((
                     "retry-skipped".into(),
-                    "Try Again",
+                    "Try again",
                     Suggested,
                     Cmd::RetrySkipped(items.clone()),
                 ));
@@ -473,7 +473,7 @@ impl Browser {
             Surface::NewFolder | Surface::NewFile => "Create",
             Surface::Compress(..) => "Compress",
             Surface::Rename(_) | Surface::BatchRename => "Rename",
-            Surface::Login => "Log In",
+            Surface::Login => "Log in",
             Surface::Unlock(_) => "Unlock",
             _ => "Go",
         };
@@ -624,7 +624,7 @@ impl Browser {
             self.ring.control(element, id.into(), RADIUS_BUTTON, cx)
         };
         let open_with =
-            open_with.map(|cmd| button("open-with", "Open With\u{2026}", ButtonRole::Neutral, cmd));
+            open_with.map(|cmd| button("open-with", "Open with", ButtonRole::Neutral, cmd));
         let open = button("open", "Open", ButtonRole::Primary, open);
         div()
             .flex()

@@ -37,7 +37,7 @@ fn locked_drive_asks_for_a_masked_passphrase(cx: &mut TestAppContext) {
                 .into_iter()
                 .map(|(n, _)| n)
                 .collect::<Vec<_>>(),
-            ["Unlock…"]
+            ["Unlock"]
         );
     });
     let drive = w.debug_bounds("drive").unwrap().center();

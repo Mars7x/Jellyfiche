@@ -28,6 +28,8 @@ pub fn thumbnail_parallelism() -> usize {
 
 /// Longest side for quick look, which shows one image at a time.
 pub(crate) const LARGE_EDGE: u32 = 2048;
+/// Longest side for a picture zoomed into: a phone's 12 megapixels, whole.
+pub(crate) const FULL_EDGE: u32 = 4096;
 /// Longest side for sharp thumbnails, when a tile shows larger than the
 /// standard rendition can fill (high zoom on a high-density display).
 pub(crate) const SHARP_EDGE: u32 = 1024;
@@ -620,6 +622,8 @@ pub enum Rendition {
     SharpThumbnail,
     /// A preview up to 2048 pixels per side for quick look.
     LargePreview,
+    /// One up to 4096 pixels per side, to zoom into.
+    FullPreview,
 }
 
 impl Rendition {
@@ -819,6 +823,7 @@ impl Decoder {
             Rendition::Thumbnail => EDGE,
             Rendition::SharpThumbnail => SHARP_EDGE,
             Rendition::LargePreview => LARGE_EDGE,
+            Rendition::FullPreview => FULL_EDGE,
         };
         decode_at(&self.executable, path, cancelled, edge)
     }
@@ -846,6 +851,7 @@ pub fn dispatch_worker(
     };
     let edge = match args.next().as_deref().and_then(OsStr::to_str) {
         Some("--large") => LARGE_EDGE,
+        Some("--full") => FULL_EDGE,
         Some("--sharp") => SHARP_EDGE,
         _ => EDGE,
     };
@@ -969,6 +975,7 @@ fn decode_at(
             };
             let args = match edge {
                 LARGE_EDGE => &[mode, "--large"][..],
+                FULL_EDGE => &[mode, "--full"][..],
                 SHARP_EDGE => &[mode, "--sharp"][..],
                 _ => &[mode][..],
             };

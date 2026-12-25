@@ -162,7 +162,8 @@ reads anything:
   back, whose size it checks.
 
 A preview is at most 512 pixels, 1,024 for large tiles on a sharp display, and
-2,048 for Quick look. HDR video is converted to normal range.
+2,048 for Quick look. A picture zoomed into gets up to 4,096, let go of once it's
+whole again. HDR video is converted to normal range.
 
 | File | Read by |
 | --- | --- |
@@ -195,6 +196,11 @@ A preview is at most 512 pixels, 1,024 for large tiles on a sharp display, and
   shows are drawn and kept, the one in the middle first.
 - A page gets 12 seconds. One that fails, or brings the worker down, stays blank, and
   the next starts the worker again.
+- A page is painted in strips 512 pixels high, only those in sight, so a tall page
+  costs no more to scroll than a short one.
+- The same worker says where each letter is (`pdf_text.rs`), a page at a time once the
+  pages in view are drawn. That's what is selected and copied.
+- Zoomed, pages are stretched until it settles, then drawn afresh at their new size.
 - A PDF beside the one that shows has its first page drawn, ready for a swipe. Out of
   sight, it keeps only the pages it was left at.
 - `cargo run -p jellyfiche-core --release --example pdf 1800 FILE` times a PDF and says
@@ -373,8 +379,8 @@ of the logos in `assets/LICENSE`.
 
 Not supported yet:
 
-- In Quick look: selecting text or following links in a PDF, making it larger, and
-  PDFs with a password.
+- In Quick look: following links in a PDF, selecting all its text or selecting by
+  touch, text in scans that have none, PDFs with a password, and pinching to zoom.
 - In Quick look: H.264 with full colour (4:4:4), AV1 where the video chip has none,
   Windows Media Video, and video chips on Intel and AMD computers, where the processor
   decodes.

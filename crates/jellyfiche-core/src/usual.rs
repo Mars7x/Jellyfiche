@@ -22,7 +22,7 @@ struct Kept {
 }
 
 pub fn file() -> Option<PathBuf> {
-    Some(dirs::state_dir()?.join("jellyfiche").join("picker"))
+    Some(crate::dirs::state_dir()?.join("jellyfiche").join("picker"))
 }
 
 /// Who asks: opening and saving are remembered apart. None for an app the

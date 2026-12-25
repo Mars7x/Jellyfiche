@@ -129,6 +129,11 @@ music and text. On a phone, tap it. Left and Right, or a swipe, go to the next f
 - The name at the top opens a menu for the file. The app at the foot opens it there.
 - Up, Down, Page Up, Page Down, Home and End move through a PDF or a long text. The
   number at the foot is the PDF's page.
+- Ctrl and the wheel, or Ctrl+Plus and Ctrl+Minus, zoom. So do two clicks on a
+  picture. Drag or scroll to move about in it, and tap to have the buttons back.
+  Ctrl+0 shows it whole.
+- Drag over a PDF's text to select it, or click twice for a word and three times for a
+  line. Ctrl+C copies it. A scan with no text of its own has none to select.
 - Space plays or pauses. Comma and full stop go back or on by one frame.
 - Drag along the bar at the foot to find a place, with the pointer, a finger, or two
   fingers on a touchpad. Hold still and it opens up to single frames. Push on its end

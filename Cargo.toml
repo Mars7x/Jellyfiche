@@ -26,16 +26,15 @@ async-io = "=2.6.0"
 ashpd = { version = "=0.11.0", default-features = false, features = ["async-std"] }
 futures-lite = "=2.6.1"
 rustix = { version = "=1.1.2", features = ["fs","process","event"] }
-resvg = { version = "=0.45.1", default-features = false, features = ["text"] }
 image = { version = "=0.25.8", default-features = false, features = ["jpeg", "png", "webp", "gif", "ico"] }
 url = "=2.5.7"
-dirs = "=5.0.1"
 notify = { version = "=8.2.0", default-features = false }
 libc = "=0.2.191"
 
 [dev-dependencies]
 tempfile = "=3.23.0"
 png = "=0.18.1"
+resvg = { version = "=0.45.1", default-features = false, features = ["text"] }
 zip = { version = "=6.0.0", default-features = false, features = ["aes-crypto", "deflate-flate2", "deflate64", "bzip2", "time"] }
 
 [lints.rust]

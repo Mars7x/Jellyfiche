@@ -785,7 +785,7 @@ impl Browser {
         let e = Self::recent_entry(item);
         let mut rows = Vec::new();
         if !item.directory {
-            rows.push(("Open with…".into(), Cmd::Launch(e.clone(), true)));
+            rows.push(("Open with".into(), Cmd::Launch(e.clone(), true)));
         }
         rows.extend([
             (
@@ -1272,7 +1272,7 @@ impl Browser {
             page = page.child(if self.recent_loading {
                 div().flex_1().into_any_element()
             } else {
-                StatusPage::new("recent-empty", "No Recent Files")
+                StatusPage::new("recent-empty", "No recent files")
                     .icon("clock")
                     .description("Files you open appear here.")
                     .narrow(self.phone)

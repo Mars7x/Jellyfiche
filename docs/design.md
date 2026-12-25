@@ -121,7 +121,13 @@ named one, a dot between words, or an icon that doesn't ship.
 - Pixel art is enlarged with its squares sharp.
 - Over a PDF's white paper the glass is darker, so its white words can still be read.
 - A PDF's pages run on, one under another, at one scale.
-- Going to the next file is a swipe or an arrow, with no strip or list of files.
+- Going to the next file is a swipe or an arrow, with no strip or list of files. Its
+  name comes with it, growing as the last one shrinks. Buttons both files have stay
+  still, and the others fade.
+- It opens and closes in place, by fading.
+- A picture shows at once from the folder's small one, and the large one fades in
+  over it.
+- Zoomed in, only the picture is there. A tap has the controls back.
 - The seek bar is a strip of the whole film, so a place on it is always the same time.
   The playhead stays under the finger however fast it goes. Held still, the strip
   opens round the finger until each frame is 10 points wide. Let go, it closes, and

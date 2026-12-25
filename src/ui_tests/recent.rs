@@ -71,7 +71,10 @@ fn recent_shows_the_newest_as_cards_and_the_rest_listed(cx: &mut TestAppContext)
     let row = w.debug_bounds("recent-row-3").unwrap();
     let next = w.debug_bounds("recent-row-4").unwrap();
     // 56 px at the default zoom (design::BASE_ZOOM).
-    assert_eq!(row.size.height, skaera::px((56. * crate::design::BASE_ZOOM).round()));
+    assert_eq!(
+        row.size.height,
+        skaera::px((56. * crate::design::BASE_ZOOM).round())
+    );
     assert!(
         next.top() - row.bottom() >= skaera::px(4.),
         "{row:?} {next:?}"
@@ -439,7 +442,10 @@ fn recent_items_drag_like_tiles(cx: &mut TestAppContext) {
         let bounds = s.frame_bounds.borrow();
         let picture = bounds.get(files[0].as_os_str()).expect("drawn");
         // 52 px at the default zoom (design::BASE_ZOOM).
-        assert_eq!(picture.size.width, px((52. * crate::design::BASE_ZOOM).round()));
+        assert_eq!(
+            picture.size.width,
+            px((52. * crate::design::BASE_ZOOM).round())
+        );
     });
     let from = w.debug_bounds("recent-row-4").unwrap().center();
     let to = from + point(px(40.), px(0.));

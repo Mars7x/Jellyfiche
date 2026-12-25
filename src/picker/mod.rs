@@ -99,11 +99,11 @@ impl Setup {
     /// Reads it all for a request, off the UI thread; `lately` only to save,
     /// as only that's offered it.
     pub fn read(types: Arc<Types>, ask: &Ask) -> Self {
-        let home = dirs::home_dir().unwrap_or_else(|| "/".into());
+        let home = jellyfiche_core::dirs::home_dir().unwrap_or_else(|| "/".into());
         let mut setup = Setup {
             places: places::discover(&home, None),
             histories: recent::histories(&home),
-            downloads: dirs::download_dir(),
+            downloads: jellyfiche_core::dirs::download_dir(),
             preferences: preferences::path()
                 .ok()
                 .and_then(|path| preferences::load(&path).ok())
@@ -218,6 +218,9 @@ pub(crate) struct Picker {
     focus: FocusHandle,
     ring: Ring,
     keyboard: bool,
+    /// No key has been pressed for `RING_IDLE`: the focus ring hides.
+    ring_idle: bool,
+    ring_timer: Option<Task<()>>,
     _tasks: Vec<Task<()>>,
     _watches: Vec<Subscription>,
 }
@@ -340,6 +343,8 @@ impl Picker {
             focus,
             ring: Ring::default(),
             keyboard: false,
+            ring_idle: false,
+            ring_timer: None,
             _tasks: vec![pictures, gone],
             _watches: watches,
             ask,

@@ -391,7 +391,7 @@ fn search_results_have_a_menu_and_open_their_location(cx: &mut TestAppContext) {
     w.simulate_mouse_down(point, MouseButton::Right, Default::default());
     w.simulate_mouse_up(point, MouseButton::Right, Default::default());
     w.run_until_parked();
-    choose(&browser, w, "Open with…");
+    choose(&browser, w, "Open with");
     w.update(|_, c| {
         let s = browser.read(c);
         assert_eq!(s.test_launches.as_deref().unwrap(), &[(path.clone(), true)]);

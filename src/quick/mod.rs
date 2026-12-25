@@ -6,6 +6,7 @@
 //! nothing of either view is made again for them.
 mod app;
 mod crisp;
+mod drive;
 mod edit;
 mod glass;
 mod leaves;
@@ -13,17 +14,18 @@ mod playing;
 mod scrub;
 mod seek;
 mod trim;
+mod zoom;
 
 use crate::{Browser, Cmd, design::icon, label, media, view, view::Scroll};
 
+use drive::Drive;
 use edit::Editing;
-use glass::glass;
 use jellyfiche_core::{
     catalog::Entry,
     edited,
     pdf::{Closed, Pdf},
 };
-use leaves::{Leaves, Room};
+use leaves::{By, Leaves, Room};
 use playing::Playing;
 use skaera::widgets::{
     Button, Pager, PagerState, StatusPage, Style,
@@ -35,11 +37,21 @@ use skaera::{
     RenderImage, ScrollDelta, ScrollWheelEvent, SharedString, Task, TouchHold, TouchHoldEvent,
     TouchPhase, WeakEntity, Window, canvas, div, img, prelude::*, px, white,
 };
-use std::{path::PathBuf, sync::Arc, time::Duration, time::Instant};
+use std::{
+    cell::Cell, collections::BTreeSet, path::PathBuf, rc::Rc, sync::Arc, time::Duration,
+    time::Instant,
+};
+use zoom::{Look, Zoom};
 
 /// The controls go this long after the last move.
-const LEAVE: Duration = Duration::from_millis(2600);
+pub(crate) const LEAVE: Duration = Duration::from_millis(2600);
 const HEADER: f32 = 72.;
+/// How large it is as it begins to open.
+const ARRIVES: f32 = 0.96;
+/// Two taps come within this of each other.
+const TWICE: Duration = Duration::from_millis(280);
+/// This near the top or the foot, text being chosen brings more into view.
+const EDGE: f32 = 28.;
 /// A glass button within its rim: what lights fills it.
 const INSIDE: f32 = 42.;
 /// How near the seek bar's playhead takes hold of it, for a pointer and for a
@@ -110,6 +122,8 @@ pub(crate) struct Item {
     pub(crate) path: PathBuf,
     /// It's in the Trash, or somewhere else it isn't to be changed.
     pub(crate) fixed: bool,
+    /// The folder's small picture of it, to show until the large one's here.
+    pub(crate) small: Option<Arc<RenderImage>>,
 }
 impl PartialEq for Item {
     fn eq(&self, other: &Self) -> bool {
@@ -139,10 +153,20 @@ struct Page {
     cover: Option<Arc<RenderImage>>,
     /// How far down it is, if there's more of it than fits.
     scroll: Scroll,
+    /// The arrow keys, scrolling it.
+    drive: Drive,
     /// Where it was when it was left, in seconds.
     left: Option<f64>,
     /// Whether it can be trimmed or turned, once that's known.
     edits: Option<bool>,
+    /// The app it opens in, if any, once that's known.
+    app: Option<Option<app::App>>,
+    _app: Option<Task<()>>,
+    /// The picture coming in over the folder's small one.
+    sharp: Fade,
+    /// The picture in more detail, while it's zoomed into.
+    finer: Option<Arc<RenderImage>>,
+    _finer: Option<Task<()>>,
     _task: Option<Task<()>>,
 }
 
@@ -156,8 +180,18 @@ pub(crate) struct QuickView {
     pager: PagerState,
     /// How large the window is, for laying pages out.
     room: Room,
-    app: Option<app::App>,
-    _app: Option<Task<()>>,
+    /// Where a PDF's first page is: its top, and the window's left.
+    leaves_from: Rc<Cell<Point<Pixels>>>,
+    zoom: Zoom,
+    /// Zoomed in, only what it shows is there: no controls.
+    bare: Fade,
+    /// Until it's plain a tap isn't the first of two.
+    tapped: Option<Task<()>>,
+    /// Where a drag that moves what's zoomed has got to.
+    dragged: Option<Point<Pixels>>,
+    opened: Fade,
+    /// Each control at the foot, coming in once the file has it.
+    came: [Fade; 4],
     pub(crate) phone: bool,
     pub(crate) touch: bool,
     pub(crate) keyboard: bool,
@@ -199,8 +233,13 @@ impl QuickView {
             beside: beside.map(|item| item.map(Page::waiting)),
             pager: PagerState::default(),
             room: Room::default(),
-            app: None,
-            _app: None,
+            leaves_from: Rc::default(),
+            zoom: Zoom::default(),
+            bare: Fade::new(motion::MOVE, 0.),
+            tapped: None,
+            dragged: None,
+            opened: Fade::new(motion::MOVE, 0.),
+            came: std::array::from_fn(|_| Fade::new(motion::MOVE, 0.)),
             phone: false,
             touch: false,
             keyboard: false,
@@ -218,6 +257,7 @@ impl QuickView {
             finger: None,
             resting: None,
         };
+        view.opened.head_for(1., motion::animate(cx));
         view.load(w, cx);
         view.wake(w, cx);
         view
@@ -248,6 +288,13 @@ impl QuickView {
         self.page.content = Content::Leaves(Box::new(Leaves::new(sizes)));
     }
 
+    /// How far in it's going, and whether the controls make way.
+    #[cfg(test)]
+    pub(crate) fn zoomed_in(&self) -> (f32, bool) {
+        let gone = self.bare.to() == 1. || self.controls.to() == 0.;
+        (self.zoom.heading(), gone)
+    }
+
     /// A picture, as though it had been decoded, that may be turned.
     #[cfg(test)]
     pub(crate) fn set_picture(&mut self, width: u32, height: u32) {
@@ -269,6 +316,7 @@ impl QuickView {
         cx: &mut Context<Self>,
     ) {
         self.end_edit(cx);
+        self.page.drop_finer(cx);
         if slides && motion::animate(cx) {
             self.pager.slide(by);
         }
@@ -297,6 +345,8 @@ impl QuickView {
                 playing.player.pause();
             }
         }
+        (self.zoom, self.tapped, self.dragged) = Default::default();
+        self.bare.head_for(0., motion::animate(cx));
         self.settings = Fade::new(motion::MOVE, 0.);
         (self.dialled, self.scrolled, self.fingered) = (None, None, false);
         let speed = self.playing().map_or(1., |playing| playing.speed);
@@ -307,6 +357,7 @@ impl QuickView {
     }
     /// It's closing: what plays stops, and pictures are let go of.
     pub(crate) fn close(&mut self, cx: &mut Context<Self>) {
+        self.opened.head_for(0., motion::animate(cx));
         if let Content::Playing(playing) = &self.page.content {
             playing.player.pause();
         }
@@ -333,23 +384,7 @@ impl QuickView {
             Content::Leaves(leaves) if !leaves.is_open() => self.page.open_leaves(cx),
             _ => {}
         }
-        self.app = None;
-        let item = self.page.item.clone();
-        self._app = (!item.entry.directory).then(|| {
-            let path = item.path.clone();
-            cx.spawn(async move |this, cx| {
-                let found = cx
-                    .background_executor()
-                    .spawn(async move { app::default_for(&path) })
-                    .await;
-                let _ = this.update(cx, |view, cx| {
-                    if view.page.item == item {
-                        view.app = found;
-                        cx.notify();
-                    }
-                });
-            })
-        });
+        self.page.load_app(cx);
     }
     fn load_page(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let item = self.page.item.clone();
@@ -393,40 +428,16 @@ impl QuickView {
             self.load_beside(cx);
         }
     }
-    /// Finds out whether the file can be trimmed or turned, and saved.
+    /// Finds out which files can be trimmed or turned, and saved: those beside
+    /// too, so Edit stays as one goes to another.
     fn ask_if_edits(&mut self, cx: &mut Context<Self>) {
-        let video = match &self.page.content {
-            Content::Playing(_) if self.page.is_sound() => return,
-            Content::Playing(_) => true,
-            Content::Picture(image) if image.frame_count() == 1 => false,
-            _ => return,
-        };
-        let item = self.page.item.clone();
-        if self.page.edits.is_some() || item.fixed {
-            return;
+        for page in std::iter::once(&mut self.page).chain(self.beside.iter_mut().flatten()) {
+            page.ask_if_edits(cx);
         }
-        self.page.edits = Some(false);
-        cx.spawn(async move |this, cx| {
-            let path = item.path.clone();
-            let edits = cx
-                .background_executor()
-                .spawn(async move {
-                    let kind = match video {
-                        true => std::fs::File::open(&path)
-                            .is_ok_and(|file| jellyfiche_player::trim::can(&file)),
-                        false => path.file_name().is_some_and(edited::turns),
-                    };
-                    kind && edited::may_save(&path)
-                })
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                view.set(&item, cx, |page, _| page.edits = Some(edits));
-            });
-        })
-        .detach();
     }
     fn load_beside(&mut self, cx: &mut Context<Self>) {
         for page in self.beside.iter_mut().flatten() {
+            page.load_app(cx);
             if !matches!(page.content, Content::Waiting) || page.item.entry.directory {
                 continue;
             }
@@ -453,8 +464,8 @@ impl QuickView {
             .find(|page| page.item == *item);
         if let Some(page) = page {
             change(page, cx);
+            self.ask_if_edits(cx);
             if shows {
-                self.ask_if_edits(cx);
                 self.load_beside(cx);
             }
             cx.notify();
@@ -466,14 +477,14 @@ impl QuickView {
         item: &Item,
         leaf: usize,
         wide: u32,
-        picture: Option<Arc<RenderImage>>,
+        picture: Option<leaves::Strips>,
         cx: &mut Context<Self>,
     ) {
         let page = std::iter::once(&mut self.page)
             .chain(self.beside.iter_mut().flatten())
             .find(|page| page.item == *item);
         if let Some(Content::Leaves(leaves)) = page.map(|page| &mut page.content) {
-            if let Some(old) = leaves.turn_up(leaf, wide, picture) {
+            for old in leaves.turn_up(leaf, wide, picture) {
                 cx.drop_image(old, None);
             }
             cx.notify();
@@ -707,6 +718,260 @@ impl QuickView {
         self.focus.focus(w);
     }
 
+    /// An arrow key scrolls what shows, as long as it's held.
+    pub(crate) fn scroll_key(&mut self, down: bool, held: bool, cx: &mut Context<Self>) {
+        let scroll = &self.page.scroll;
+        if !motion::animate(cx) {
+            let by = if down { -drive::LINE } else { drive::LINE };
+            scroll.reveal_by(by);
+        } else if !held {
+            let at = self::down(scroll);
+            self.page.drive.press(down, at, motion::now());
+        }
+        cx.notify();
+    }
+    /// The text chosen in a PDF.
+    pub(crate) fn chosen_text(&self) -> Option<String> {
+        match &self.page.content {
+            Content::Leaves(leaves) => leaves.chosen_text(),
+            _ => None,
+        }
+    }
+    /// The PDF that shows, while text is being chosen in it.
+    fn choosing(&mut self) -> Option<&mut Leaves> {
+        match &mut self.page.content {
+            Content::Leaves(leaves) if leaves.is_held() => Some(leaves),
+            _ => None,
+        }
+    }
+    /// Held at the top or the foot of the window, the pages go on by.
+    fn step_choosing(&mut self, w: &mut Window) {
+        let (at, tall) = (w.mouse_position(), f32::from(w.viewport_size().height));
+        let handle = self.page.scroll.handle.clone();
+        let from = self.leaves_from.get();
+        let Some(leaves) = self.choosing() else {
+            return;
+        };
+        let y = f32::from(at.y);
+        let past = (y - (tall - EDGE)).max(0.) - (EDGE - y).max(0.);
+        let was = handle.offset().y;
+        let to =
+            (was - px(past.clamp(-EDGE, EDGE) * 0.4)).clamp(-handle.max_offset().height, px(0.));
+        if past != 0. && to != was {
+            handle.set_offset(skaera::point(px(0.), to));
+            leaves.drag(at - from);
+            w.request_animation_frame();
+        }
+    }
+    /// How a page is looked at: the one that shows may be zoomed, and grows
+    /// the last of the way as it opens.
+    fn look(&self, page: &Page) -> Look {
+        if page.item != self.page.item {
+            return Zoom::default().now();
+        }
+        let now = self.zoom.now();
+        let opened = match page.content {
+            Content::Text(_) => 1.,
+            _ => ARRIVES + (1. - ARRIVES) * self.opened.sample().0,
+        };
+        Look {
+            scale: now.scale * opened,
+            ..now
+        }
+    }
+    /// How large a song's cover is.
+    fn sleeve(&self) -> f32 {
+        if self.phone { 240. } else { 300. }
+    }
+    /// How large what shows is before it's zoomed, if it can be.
+    fn extent(&self) -> Option<(f32, f32)> {
+        let room = (self.room.width, self.room.height);
+        let within = |(width, height): (f32, f32)| {
+            let scale = (room.0 / width).min(room.1 / height);
+            (width * scale, height * scale)
+        };
+        match &self.page.content {
+            _ if self.edit.is_some() => None,
+            Content::Picture(image) => {
+                let size = image.size(0).map(|side| i32::from(side) as f32);
+                Some(within((size.width, size.height)))
+            }
+            Content::Playing(playing) => match playing.upright() {
+                Some(size) => Some(within(size)),
+                None => self.page.cover.as_ref().map(|_| {
+                    // Nowhere to go but over the rest of the window.
+                    (self.sleeve(), self.sleeve())
+                }),
+            },
+            // They scroll up and down as ever.
+            Content::Leaves(leaves) => {
+                let zoomed = self.zoom.now().scale;
+                Some((leaves.places.across() / zoomed, 0.))
+            }
+            Content::Text(_) => Some((0., 0.)),
+            _ => None,
+        }
+    }
+    /// Zooms by `times` about a point in the window, or its middle.
+    pub(crate) fn zoom(
+        &mut self,
+        times: f32,
+        at: Option<Point<Pixels>>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(size) = self.extent() else {
+            return;
+        };
+        let about = self.off_middle(at);
+        self.zoom
+            .by(times, about, size, (self.room.width, self.room.height));
+        self.zoomed(w, cx);
+    }
+    fn off_middle(&self, at: Option<Point<Pixels>>) -> (f32, f32) {
+        at.map_or((0., 0.), |at| {
+            let (x, y) = (f32::from(at.x), f32::from(at.y));
+            (x - self.room.width / 2., y - self.room.height / 2.)
+        })
+    }
+    /// The controls go as it's zoomed in, and come back once it isn't.
+    fn zoomed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let bare = if self.zoom.is_in() { 1. } else { 0. };
+        if bare == 0. && self.bare.to() == 1. {
+            self.wake(w, cx);
+        }
+        self.bare.head_for(bare, motion::animate(cx));
+        self.tapped = None;
+        cx.notify();
+    }
+    /// Goes on by a frame while it zooms.
+    fn step_zoom(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let was = self.zoom.now().scale;
+        self.zoom.step(motion::now(), motion::animate(cx));
+        let (room, now) = (self.room, self.zoom.now().scale);
+        if let Content::Leaves(leaves) = &mut self.page.content
+            && now != was
+        {
+            // The point it's about stays where it is, by scrolling.
+            let at = self.zoom.about.1 + room.height / 2.;
+            let from = down(&self.page.scroll) + at - over(leaves, room);
+            leaves.fit(room, now);
+            let to = (from * now / was + over(leaves, room) - at).max(0.);
+            self.page.drive.stop();
+            let to = skaera::point(px(0.), px(-to));
+            self.page.scroll.handle.set_offset(to);
+        }
+        if !self.zoom.is_moving() {
+            match self.extent().filter(|_| self.zoom.is_in()) {
+                Some((across, _)) => self.page.load_finer(across * now * room.scale, cx),
+                None => self.page.drop_finer(cx),
+            }
+        }
+        let fades = [&self.opened, &self.bare, &self.page.sharp];
+        if self.zoom.is_moving() || fades.iter().any(|fade| fade.sample().1) {
+            w.request_animation_frame();
+        }
+    }
+    /// The wheel or fingers, before anything else has them: with Ctrl they
+    /// zoom, and zoomed in, they move what shows. Whether they did.
+    fn wheeled(
+        &mut self,
+        event: &skaera::ScrollWheelEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(size) = self.extent() else {
+            return false;
+        };
+        if event.modifiers.control {
+            let times = match event.delta {
+                skaera::ScrollDelta::Lines(lines) => 1.25_f32.powf(lines.y / 3.),
+                skaera::ScrollDelta::Pixels(by) => (f32::from(by.y) * 0.008).exp(),
+            };
+            self.zoom(times, Some(event.position), w, cx);
+            return true;
+        }
+        let moved = event.touch_phase == skaera::TouchPhase::Moved;
+        if !self.zoom.is_in() || !moved || self.menu_open(cx) {
+            return false;
+        }
+        let by = event.delta.pixel_delta(px(20.)).map(f32::from);
+        let scrolls = matches!(self.page.content, Content::Leaves(_) | Content::Text(_));
+        // Up and down is for its own scrolling.
+        if scrolls && by.y.abs() >= by.x.abs() {
+            return false;
+        }
+        self.zoom
+            .pan(by.x, by.y, size, (self.room.width, self.room.height));
+        cx.notify();
+        true
+    }
+    /// Zoomed in, a drag moves what shows.
+    fn drag_zoomed(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(last) = self.dragged else {
+            return;
+        };
+        let (Some(MouseButton::Left), Some(size)) = (event.pressed_button, self.extent()) else {
+            self.dragged = None;
+            return;
+        };
+        self.dragged = Some(event.position);
+        let by = (event.position - last).map(f32::from);
+        self.zoom
+            .pan(by.x, by.y, size, (self.room.width, self.room.height));
+        if matches!(self.page.content, Content::Leaves(_)) {
+            self.page.scroll.reveal_by(by.y);
+        }
+        cx.notify();
+    }
+    fn menu_open(&self, cx: &App) -> bool {
+        self.browser
+            .upgrade()
+            .is_some_and(|browser| browser.read(cx).menu_shown().is_some())
+    }
+    /// A tap while it's zoomed in: the controls come, or go again, once it's
+    /// plain it wasn't the first of two.
+    fn tap_zoomed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.tapped = Some(cx.spawn_in(w, async move |this, cx| {
+            cx.background_executor().timer(TWICE).await;
+            let _ = this.update_in(cx, |view, w, cx| {
+                // They may have gone by themselves.
+                let shown = view.bare.to() == 0. && view.controls.to() == 1.;
+                if !shown {
+                    view.wake(w, cx);
+                }
+                let bare = if shown { 1. } else { 0. };
+                view.bare.head_for(bare, motion::animate(cx));
+                cx.notify();
+            });
+        }));
+    }
+    /// Another key takes the page elsewhere.
+    pub(crate) fn stop_scrolling(&mut self) {
+        self.page.drive.stop();
+    }
+    fn scroll_key_up(&mut self, cx: &mut Context<Self>) {
+        self.page.drive.release();
+        cx.notify();
+    }
+    /// Goes on by a frame while the arrow keys scroll.
+    fn step_drive(&mut self, w: &mut Window) {
+        // Its letting go isn't heard from another window.
+        if !w.is_window_active() {
+            self.page.drive.release();
+        }
+        let handle = &self.page.scroll.handle;
+        let most = f32::from(handle.max_offset().height);
+        let at = down(&self.page.scroll);
+        if let Some(to) = self.page.drive.step(at, most, motion::now()) {
+            // On whole pixels, or letters shimmer as they go by.
+            let scale = w.scale_factor();
+            let to = (to * scale).round() / scale;
+            handle.set_offset(skaera::point(px(0.), px(-to)));
+            w.request_animation_frame();
+        }
+    }
+
     /// Presses and drags on the seek bar.
     fn bar_moved(&mut self, cx: &mut Context<Self>) {
         self.moved = motion::now();
@@ -719,14 +984,25 @@ impl QuickView {
     fn body(&self, page: &Page, cx: &mut Context<Self>) -> AnyElement {
         let style = dark(cx);
         let place = div().size_full().flex().items_center().justify_center();
+        let look = self.look(page);
+        let small = page.item.small.clone();
         match &page.content {
-            Content::Waiting | Content::Loading => match &page.cover {
-                Some(still) => place.child(whole(still.clone(), 0)).into_any_element(),
+            Content::Waiting | Content::Loading => match page.cover.clone().or(small) {
+                Some(still) => place.child(whole(still, 0, look)).into_any_element(),
                 None => place.into_any_element(),
             },
-            Content::Picture(image) => place
-                .child(whole(image.clone(), page.frame))
-                .into_any_element(),
+            Content::Picture(image) => {
+                // Over the small one, which is there at once.
+                let (sharp, _) = page.sharp.sample();
+                let small = small.filter(|_| sharp < 1.);
+                let image = page.finer.as_ref().unwrap_or(image).clone();
+                let picture = whole(image, page.frame, look);
+                place
+                    .relative()
+                    .children(small.map(|small| whole(small, 0, look).absolute().inset_0()))
+                    .child(div().size_full().opacity(sharp).child(picture))
+                    .into_any_element()
+            }
             Content::Text(text) => place
                 .items_start()
                 .child(
@@ -736,22 +1012,27 @@ impl QuickView {
                         .pt(px(HEADER))
                         .pb(px(HEADER))
                         .px(px(20.))
-                        .text_size(skaera::widgets::text::SECONDARY.px())
-                        .line_height(px(crate::design::SECONDARY_LINE))
+                        .text_size(skaera::widgets::text::SECONDARY.px() * look.scale)
+                        .line_height(px(crate::design::SECONDARY_LINE * look.scale))
                         .font_family("monospace")
                         .text_color(style.text)
-                        .child(div().mx_auto().max_w(px(920.)).child(text.clone())),
+                        .child(
+                            div()
+                                .mx_auto()
+                                .max_w(px(920. * look.scale))
+                                .child(text.clone()),
+                        ),
                 )
                 .into_any_element(),
             Content::Leaves(leaves) => self.leaves(leaves, &page.scroll, &style),
             Content::Playing(playing) if playing.picture().is_some() => {
                 let (view, item) = (cx.entity().downgrade(), page.item.clone());
                 // Until its first frame's here.
-                let still = page.cover.clone();
+                let still = page.cover.clone().or(small);
                 let still = still.filter(|_| playing.last.frame.is_none());
                 place
                     .relative()
-                    .children(still.map(|still| whole(still, 0).absolute().inset_0()))
+                    .children(still.map(|still| whole(still, 0, look).absolute().inset_0()))
                     .child(
                         canvas(
                             |_, _, _| {},
@@ -762,7 +1043,12 @@ impl QuickView {
                                     if let Some(Content::Playing(playing)) =
                                         page.map(|page| &page.content)
                                     {
-                                        playing.paint(bounds, Corners::default(), false, w);
+                                        playing.paint(
+                                            looked(bounds, look),
+                                            Corners::default(),
+                                            false,
+                                            w,
+                                        );
                                     }
                                 });
                             },
@@ -786,7 +1072,7 @@ impl QuickView {
                     })
                 };
                 let named = song.title.is_some() || song.artist.is_some();
-                let edge = if self.phone { 240. } else { 300. };
+                let edge = self.sleeve() * look.scale;
                 place
                     .flex_col()
                     .gap(px(20.))
@@ -801,6 +1087,10 @@ impl QuickView {
                             })
                             .rounded(px(18.))
                             .object_fit(ObjectFit::Cover)
+                            .flex_none()
+                            .relative()
+                            .left(px(look.x))
+                            .top(px(look.y))
                             .into_any_element(),
                         None => div()
                             .size(px(edge))
@@ -832,10 +1122,18 @@ impl QuickView {
     }
 
     fn glass(&self, radius: f32) -> Div {
-        match self.page.content {
-            Content::Leaves(_) => glass::over_paper(radius),
-            _ => glass(radius),
-        }
+        // From one to the other as a swipe goes between them.
+        let paper = |page: &Page| page.on_paper() as u8 as f32;
+        let (here, there) = (paper(&self.page), self.next().map_or(0., paper));
+        let gone = self.pager.offset().abs().min(1.);
+        glass::over(radius, here + (there - here) * gone)
+    }
+    /// The file a swipe is bringing.
+    fn next(&self) -> Option<&Page> {
+        let offset = self.pager.offset();
+        self.beside[usize::from(offset > 0.)]
+            .as_ref()
+            .filter(|_| offset != 0.)
     }
     fn measure(&mut self, w: &Window) {
         let inset = w.client_inset().map_or(0., f32::from);
@@ -849,9 +1147,21 @@ impl QuickView {
     /// Lays out the PDFs there are, and asks for the pages in view.
     fn step_leaves(&mut self, cx: &mut Context<Self>) {
         let room = self.room;
-        for page in std::iter::once(&mut self.page).chain(self.beside.iter_mut().flatten()) {
+        let look = self.zoom.now();
+        if let Content::Leaves(leaves) = &mut self.page.content {
+            leaves.fit(room, look.scale);
+            leaves.aside = look.x;
+            // Stretched while it zooms, and drawn afresh once that's done.
+            if !self.zoom.is_moving() {
+                for gone in leaves.look(down(&self.page.scroll) - HEADER) {
+                    cx.drop_image(gone, None);
+                }
+            }
+        }
+        for page in self.beside.iter_mut().flatten() {
             if let Content::Leaves(leaves) = &mut page.content {
-                leaves.fit(room);
+                leaves.fit(room, 1.);
+                leaves.aside = 0.;
                 for gone in leaves.look(down(&page.scroll) - HEADER) {
                     cx.drop_image(gone, None);
                 }
@@ -865,9 +1175,20 @@ impl QuickView {
         let near = places.between(from - room.height, from + 2. * room.height);
         let count = leaves.count();
         // One that fits is in the middle.
-        let over = ((room.height - places.height()) / 2.).max(HEADER);
+        let over = over(leaves, room);
+        let origin = self.leaves_from.clone();
+        let shows =
+            matches!(&self.page.content, Content::Leaves(on) if std::ptr::eq(&**on, leaves));
+        let origin = canvas(
+            move |bounds, _, _| {
+                if shows {
+                    origin.set(bounds.origin + skaera::point(px(0.), px(over)));
+                }
+            },
+            |_, _, _, _| {},
+        );
         let pages = near.map(|page| {
-            let picture = leaves.drawn.get(&page).map(|(_, picture)| picture.clone());
+            let strips = leaves.drawn.get(&page).map(|(_, strips)| strips.clone());
             let (width, height) = (places.width(page), places.tall(page));
             div()
                 .id(("quick-leaf", page))
@@ -876,14 +1197,22 @@ impl QuickView {
                 .aria_label(format!("Page {} of {count}", page + 1))
                 .absolute()
                 .top(px(over + places.top(page)))
-                .left(px(
-                    ((room.width - width) / 2. * room.scale).round() / room.scale
-                ))
+                .left(px(leaves.left(page)))
                 .w(px(width))
                 .h(px(height))
                 // Paper, until it's drawn.
                 .bg(white())
-                .children(picture.map(|picture| whole(picture, 0)))
+                .when(leaves.says(page), |leaf| leaf.cursor_text())
+                .children(strips.map(sheet))
+                .children(leaves.marks(page).into_iter().map(|mark| {
+                    div()
+                        .absolute()
+                        .left(px(mark.left))
+                        .top(px(mark.top))
+                        .w(px(mark.right - mark.left))
+                        .h(px(mark.bottom - mark.top))
+                        .bg(style.accent.opacity(0.35))
+                }))
         });
         div()
             .size_full()
@@ -894,6 +1223,7 @@ impl QuickView {
                         .relative()
                         .w_full()
                         .h(px(places.height() + 2. * over))
+                        .child(origin.absolute().size_full())
                         .children(pages),
                 ),
             )
@@ -947,6 +1277,7 @@ impl QuickView {
         let button = Button::new(id)
             .flat()
             .circular()
+            .pill()
             .size(skaera::widgets::ButtonSize::Large)
             .icon(symbol)
             .label(label)
@@ -954,21 +1285,36 @@ impl QuickView {
             .build(&style)
             .size(px(INSIDE))
             .debug_selector(move || id.into());
-        self.glass(22.)
+        let glass = self
+            .glass(22.)
             .size(px(44.))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .when(lit, |glass| glass.bg(white()))
-            .child(self.ring.control(button, id.into(), 22., cx))
-            .into_any_element()
+            .when(lit, |glass| glass.bg(white()));
+        self.holds(glass, button, id, cx).into_any_element()
+    }
+    /// `glass` with a button filling it. The focus ring goes round the glass,
+    /// which is what's seen, not round the button inside its rim.
+    fn holds(&self, glass: Div, button: skaera::Stateful<Div>, id: &'static str, cx: &App) -> Div {
+        let handle = self.ring.handle(id.into(), cx);
+        glass.relative().child(button.track_focus(&handle)).child(
+            div()
+                .absolute()
+                .inset(-px(1.))
+                .child(self.ring.marker(id.into(), 22., Some(handle))),
+        )
     }
 
     /// The file's own name, cut in the middle where it's too long for the
     /// header. Out of its folder, as in Recent, an entry's name is its path.
+    #[cfg(test)]
     pub(crate) fn title(&self, w: &Window) -> String {
-        let mut entry = self.page.item.entry.clone();
+        self.title_of(&self.page, w)
+    }
+    fn title_of(&self, page: &Page, w: &Window) -> String {
+        let mut entry = page.item.entry.clone();
         if let Some(name) = std::path::Path::new(&entry.name).file_name() {
             entry.name = name.to_owned();
         }
@@ -993,14 +1339,18 @@ impl QuickView {
             )
             .into()
     }
-    fn header(&self, w: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let style = dark(cx);
-        let name = self.title(w);
-        let named = Button::new("quick-name")
+    /// A file's name on glass: its menu's button, for the one that shows.
+    fn title_pill(&self, page: &Page, shows: bool, w: &Window, cx: &mut Context<Self>) -> Div {
+        let id = if shows {
+            "quick-name"
+        } else {
+            "quick-name-beside"
+        };
+        let named = Button::new(id)
             .flat()
             .pill()
             .size(skaera::widgets::ButtonSize::Large)
-            .label(name)
+            .label(self.title_of(page, w))
             .chevron(true)
             .on_click(cx.listener(|view, _, w, cx| {
                 let browser = view.browser.clone();
@@ -1008,10 +1358,63 @@ impl QuickView {
                     let _ = browser.update(cx, |browser, cx| browser.quick_menu(cx));
                 });
             }))
-            .build(&style)
+            .build(&dark(cx))
             .h(px(INSIDE))
-            .debug_selector(|| "quick-name".into());
+            .debug_selector(move || id.into());
         let browser = self.browser.clone();
+        let paper = if page.on_paper() { 1. } else { 0. };
+        let glass = glass::over(22., paper)
+            .h(px(44.))
+            .min_w_0()
+            .flex()
+            .items_center();
+        if !shows {
+            return glass.child(named);
+        }
+        let place = canvas(
+            move |bounds, _, cx| {
+                let _ = browser.update(cx, |browser, _| {
+                    let mut places = browser.menu_buttons.borrow_mut();
+                    places.insert("quick-name", bounds);
+                });
+            },
+            |_, _, _, _| {},
+        );
+        self.holds(glass.child(place.absolute().inset_0()), named, id, cx)
+    }
+    fn header(&self, w: &Window, cx: &mut Context<Self>) -> AnyElement {
+        // Each file's name goes with it, smaller the further it is.
+        let offset = self.pager.offset();
+        let beside = [-1., 1.].into_iter().zip(&self.beside);
+        let titles: Vec<_> = beside
+            .filter_map(|(at, page)| Some((at, page.as_ref()?)))
+            .filter(|_| self.pager.is_moving())
+            .chain([(0., &self.page)])
+            .filter_map(|(at, page)| {
+                let far: f32 = at - offset;
+                let shown = motion::ease_in_out((1.1 - 1.3 * far.abs()).clamp(0., 1.));
+                let title = self.title_pill(page, at == 0., w, cx);
+                let smaller = 0.4 * far.abs().min(1.);
+                (shown > 0.).then(|| {
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(px(far * self.room.width * 0.55))
+                        .w_full()
+                        .h_full()
+                        .px(px(16. + 44. + 12.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            motion::layer(title)
+                                .sink(smaller / motion::SINK)
+                                .opacity(shown)
+                                .inert(at != 0.),
+                        )
+                })
+            })
+            .collect();
         div()
             .absolute()
             .top_0()
@@ -1021,34 +1424,8 @@ impl QuickView {
             .px(px(16.))
             .flex()
             .items_center()
-            .gap(px(12.))
-            .child(div().w(px(44.)).flex_none())
-            .child(
-                div().flex_1().min_w_0().flex().justify_center().child(
-                    self.glass(22.)
-                        .h(px(44.))
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .relative()
-                        .child(
-                            canvas(
-                                move |bounds, _, cx| {
-                                    let _ = browser.update(cx, |browser, _| {
-                                        browser
-                                            .menu_buttons
-                                            .borrow_mut()
-                                            .insert("quick-name", bounds);
-                                    });
-                                },
-                                |_, _, _, _| {},
-                            )
-                            .absolute()
-                            .inset_0(),
-                        )
-                        .child(self.ring.control(named, "quick-name".into(), 22., cx)),
-                ),
-            )
+            .justify_end()
+            .children(titles)
             .child(self.round(
                 "quick-close",
                 "window-close",
@@ -1083,12 +1460,14 @@ impl QuickView {
             return None;
         }
         let style = dark(cx);
-        let name = match &self.app {
+        // It waits to know which app, rather than change its mind.
+        let app = self.page.app.as_ref()?;
+        let name = match app {
             Some(app) => app.name.clone(),
             None => "Open".into(),
         };
         let item = entry.clone();
-        let picture = self.app.as_ref().and_then(|app| app.icon.clone());
+        let picture = app.as_ref().and_then(|app| app.icon.clone());
         let button = Button::new("quick-open")
             .flat()
             .pill()
@@ -1101,7 +1480,7 @@ impl QuickView {
                 view.send(Cmd::QuickOpen(item.clone()), w, cx);
             }))
             .build(&style)
-            .aria_label(match &self.app {
+            .aria_label(match app {
                 Some(_) => format!("Open in {name}"),
                 None => name,
             })
@@ -1109,14 +1488,9 @@ impl QuickView {
             // Room for the app's picture, over its start.
             .when(picture.is_some(), |button| button.pl(px(APP)))
             .debug_selector(|| "quick-open".into());
+        let glass = self.glass(22.).h(px(44.)).flex_none().flex().items_center();
         Some(
-            self.glass(22.)
-                .h(px(44.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .relative()
-                .child(self.ring.control(button, "quick-open".into(), 22., cx))
+            self.holds(glass, button, "quick-open", cx)
                 .children(picture.map(|path| {
                     let picture = img(path).size(px(28.));
                     div().absolute().left(px(8.)).top(px(7.)).child(picture)
@@ -1125,7 +1499,76 @@ impl QuickView {
         )
     }
 
+    /// The foot of the file most in sight. That's the one before while the
+    /// arrow keys bring the next, which is the current one from the start.
     fn foot(&mut self, width: f32, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let offset = self.pager.offset();
+        let before = usize::from(offset > 0.);
+        let before = (offset.abs() > 0.5 && self.beside[before].is_some()).then_some(before);
+        let swap = |view: &mut Self| {
+            if let Some(page) = before.and_then(|at| view.beside[at].as_mut()) {
+                std::mem::swap(&mut view.page, page);
+            }
+        };
+        swap(self);
+        let foot = self.foot_shown(width, w, cx);
+        swap(self);
+        foot
+    }
+    /// How much of each control at the foot shows: the bar, what's beside it,
+    /// the app and Edit. One the file has only now fades in.
+    fn step_foot(&mut self, w: &mut Window, cx: &App) -> [f32; 4] {
+        let playing = |page: &Page| matches!(page.content, Content::Playing(_));
+        let counted = |page: &Page| match &page.content {
+            Content::Leaves(leaves) => leaves.count() > 1,
+            _ => false,
+        };
+        let name = |page: &Page| {
+            let app = page.app.as_ref()?.as_ref();
+            Some(app.map(|app| app.name.clone()))
+        };
+        let app = name(&self.page);
+        let beside = |page: &Page| playing(page) || counted(page);
+        let edits = |page: &Page| page.edits == Some(true);
+        let page = &self.page;
+        let has = [playing(page), beside(page), app.is_some(), edits(page)];
+        // Swapped for the one before, what's next is the other way.
+        let gone = self.pager.offset().abs();
+        let gone = gone.min((1. - gone).abs());
+        let stays = |same: bool| {
+            if same {
+                1.
+            } else {
+                (1. - 2. * gone).clamp(0., 1.)
+            }
+        };
+        let next = self.next();
+        let stays = [
+            stays(next.is_none_or(playing)),
+            stays(next.is_none_or(|next| {
+                playing(next) == playing(page) && counted(next) == counted(page)
+            })),
+            stays(next.is_none_or(|next| name(next) == app)),
+            stays(next.is_none_or(edits)),
+        ];
+        let mut shown = [0.; 4];
+        for at in 0..4 {
+            let fade = &mut self.came[at];
+            match has[at] {
+                true => fade.head_for(1., motion::animate(cx)),
+                false => *fade = Fade::new(motion::MOVE, 0.),
+            }
+            let (came, moving) = fade.sample();
+            if moving {
+                w.request_animation_frame();
+            }
+            shown[at] = came * stays[at];
+        }
+        shown
+    }
+    fn foot_shown(&mut self, width: f32, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let shown = self.step_foot(w, cx);
+        let faded = |at: usize| move |control: AnyElement| div().opacity(shown[at]).child(control);
         let playing = matches!(self.page.content, Content::Playing(_));
         let bar = playing.then(|| {
             let across = match self.phone {
@@ -1148,15 +1591,17 @@ impl QuickView {
         // On a phone there's no room for it beside the app.
         let count = self.leaf_pill(cx);
         let (bar, settings) = match self.phone {
-            true => (bar.or(count), settings),
-            false => (bar, settings.or(count)),
+            true => (bar.map(faded(0)).or(count.map(faded(1))), settings),
+            false => (bar.map(faded(0)), settings.or(count)),
         };
-        let app = self.app_pill(cx);
+        let settings = settings.map(faded(1));
+        let app = self.app_pill(cx).map(faded(2));
         let pencil = (self.page.edits == Some(true)).then(|| {
             self.round("quick-edit", "pencil", "Edit", false, cx, |view, w, cx| {
                 view.start_edit(w, cx);
             })
         });
+        let pencil = pencil.map(faded(3));
         let blank = || div().w(px(44.)).flex_none();
         let foot = div().absolute().bottom_0().left_0().right_0();
         if self.phone {
@@ -1198,7 +1643,7 @@ impl QuickView {
                     .justify_center()
                     .children(bar),
             )
-            .child(settings.unwrap_or_else(|| blank().into_any_element()))
+            .child(settings.unwrap_or_else(blank))
             .child(div().flex().gap(px(12.)).children(app).children(pencil))
             .into_any_element()
     }
@@ -1441,6 +1886,7 @@ impl QuickView {
         let play = Button::new("quick-play")
             .flat()
             .circular()
+            .pill()
             .size(skaera::widgets::ButtonSize::Large)
             .icon(if plays { "pause" } else { "play" })
             .label(if plays { "Pause" } else { "Play" })
@@ -1790,6 +2236,96 @@ fn speed_at(speed: f64) -> f32 {
 }
 
 impl Page {
+    /// Loads a picture in more detail, once it's shown `across` pixels wide.
+    fn load_finer(&mut self, across: f32, cx: &mut Context<QuickView>) {
+        let Content::Picture(image) = &self.content else {
+            return;
+        };
+        let has = image.size(0).map(i32::from);
+        // Smaller than quick look asks for, that's all there is.
+        let whole = has.width.max(has.height) < 2048 || image.frame_count() > 1;
+        if whole || across <= has.width as f32 || self._finer.is_some() {
+            return;
+        }
+        let item = self.item.clone();
+        self._finer = Some(cx.spawn(async move |this, cx| {
+            let path = item.path.clone();
+            let pixels = cx
+                .background_executor()
+                .spawn(async move { media::decode_full(&path, || false) })
+                .await;
+            let Ok(pixels) = pixels else {
+                return;
+            };
+            // Pixel art was made larger, and needs no more.
+            if pixels.width() as i32 <= has.width {
+                return;
+            }
+            let _ = this.update(cx, |view, cx| {
+                view.set(&item, cx, |page, _| {
+                    let frame = image::Frame::new(pixels);
+                    page.finer = Some(Arc::new(RenderImage::new([frame])));
+                });
+            });
+        }));
+    }
+    fn drop_finer(&mut self, cx: &mut App) {
+        self._finer = None;
+        if let Some(image) = self.finer.take() {
+            cx.drop_image(image, None);
+        }
+    }
+    fn ask_if_edits(&mut self, cx: &mut Context<QuickView>) {
+        let video = match &self.content {
+            Content::Playing(_) if self.is_sound() => return,
+            Content::Playing(_) => true,
+            Content::Picture(image) if image.frame_count() == 1 => false,
+            _ => return,
+        };
+        let item = self.item.clone();
+        if self.edits.is_some() || item.fixed {
+            return;
+        }
+        self.edits = Some(false);
+        cx.spawn(async move |this, cx| {
+            let path = item.path.clone();
+            let edits = cx
+                .background_executor()
+                .spawn(async move {
+                    let kind = match video {
+                        true => std::fs::File::open(&path)
+                            .is_ok_and(|file| jellyfiche_player::trim::can(&file)),
+                        false => path.file_name().is_some_and(edited::turns),
+                    };
+                    kind && edited::may_save(&path)
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.set(&item, cx, |page, _| page.edits = Some(edits));
+            });
+        })
+        .detach();
+    }
+    fn on_paper(&self) -> bool {
+        matches!(self.content, Content::Leaves(_))
+    }
+    /// Finds the app it opens in.
+    fn load_app(&mut self, cx: &mut Context<QuickView>) {
+        if self._app.is_some() || self.item.entry.directory {
+            return;
+        }
+        let item = self.item.clone();
+        self._app = Some(cx.spawn(async move |this, cx| {
+            let path = item.path.clone();
+            let found = cx
+                .background_executor()
+                .spawn(async move { app::default_for(&path) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.set(&item, cx, |page, _| page.app = Some(found));
+            });
+        }));
+    }
     fn waiting(item: Item) -> Self {
         Page {
             item,
@@ -1797,8 +2333,14 @@ impl Page {
             frame: 0,
             cover: None,
             scroll: Default::default(),
+            drive: Drive::default(),
             left: None,
             edits: None,
+            app: None,
+            _app: None,
+            sharp: Fade::new(motion::LOAD, 0.),
+            finer: None,
+            _finer: None,
             _task: None,
         }
     }
@@ -1822,7 +2364,8 @@ impl Page {
                 .await;
             let shown = picture.is_ok();
             let _ = this.update(cx, |view, cx| {
-                view.set(&item, cx, |page, _| {
+                view.set(&item, cx, |page, cx| {
+                    page.sharp.head_for(1., motion::animate(cx));
                     page.content = match picture {
                         Ok(pixels) => {
                             let frame = image::Frame::new(pixels);
@@ -1933,6 +2476,9 @@ impl Page {
                     return;
                 }
             };
+            // Drawn, and not read yet.
+            let mut unread = vec![];
+            let mut read = BTreeSet::new();
             let (asks, asked) = async_channel::bounded(1);
             let _ = this.update(cx, |view, cx| {
                 view.set(&item, cx, |page, _| {
@@ -1959,9 +2505,32 @@ impl Page {
                     if there.is_err() {
                         return;
                     }
+                    if read.insert(page) {
+                        unread.push(page);
+                    }
                     // It's been scrolled on since: others matter more.
                     if !asked.is_empty() {
                         break;
+                    }
+                }
+                while asked.is_empty()
+                    && let Some(page) = unread.pop()
+                {
+                    let reading = cx.background_executor().spawn(async move {
+                        let words = pdf.words(page).unwrap_or_default();
+                        (pdf, words)
+                    });
+                    let words;
+                    (pdf, words) = reading.await;
+                    let there = this.update(cx, |view, cx| {
+                        view.set(&item, cx, |shown, _| {
+                            if let Content::Leaves(leaves) = &mut shown.content {
+                                leaves.read(page, words);
+                            }
+                        });
+                    });
+                    if there.is_err() {
+                        return;
                     }
                 }
             }
@@ -2016,7 +2585,8 @@ impl Page {
         }
         playing
     }
-    fn let_go(self, cx: &mut App) {
+    fn let_go(mut self, cx: &mut App) {
+        self.drop_finer(cx);
         self.content.let_go(cx);
         if let Some(cover) = self.cover {
             cx.drop_image(cover, None);
@@ -2029,8 +2599,8 @@ impl Content {
         if let Content::Picture(image) = self {
             cx.drop_image(image, None);
         } else if let Content::Leaves(leaves) = self {
-            for (_, picture) in leaves.drawn.into_values() {
-                cx.drop_image(picture, None);
+            for strip in leaves.drawn.into_values().flat_map(|(_, strips)| strips) {
+                cx.drop_image(strip, None);
             }
         } else if let Content::Playing(playing) = self {
             for image in playing.small.into_values() {
@@ -2045,12 +2615,45 @@ fn down(scroll: &Scroll) -> f32 {
     -f32::from(scroll.handle.offset().y)
 }
 
-/// A picture, as large as fits.
-fn whole(image: Arc<RenderImage>, frame: usize) -> skaera::Canvas<()> {
+/// What's over a PDF's first page: one that fits is in the middle.
+fn over(leaves: &Leaves, room: Room) -> f32 {
+    ((room.height - leaves.places.height()) / 2.).max(HEADER)
+}
+
+/// A PDF's page, strip by strip: only those in sight are painted.
+fn sheet(strips: leaves::Strips) -> skaera::Canvas<()> {
     canvas(
         |_, _, _| {},
         move |bounds, (), w, _| {
-            let at = ObjectFit::Contain.get_bounds(bounds, image.size(frame));
+            let (top, tall) = (bounds.top().into(), bounds.size.height.into());
+            let edges = leaves::edges(&strips, top, tall, w.scale_factor());
+            let sight = w.content_mask().bounds;
+            for (strip, two) in strips.into_iter().zip(edges.windows(2)) {
+                let at = skaera::Bounds::from_corners(
+                    skaera::point(bounds.left(), px(two[0])),
+                    skaera::point(bounds.right(), px(two[1])),
+                );
+                if at.intersects(&sight) {
+                    let _ = w.paint_image(at, Corners::default(), strip, 0, false);
+                }
+            }
+        },
+    )
+    .size_full()
+}
+
+/// Where what fills `bounds` goes, looked at as `look` says.
+fn looked(bounds: skaera::Bounds<Pixels>, look: Look) -> skaera::Bounds<Pixels> {
+    let middle = bounds.center() + skaera::point(px(look.x), px(look.y));
+    skaera::Bounds::centered_at(middle, bounds.size.map(|side| side * look.scale))
+}
+
+/// A picture, as large as fits.
+fn whole(image: Arc<RenderImage>, frame: usize, look: Look) -> skaera::Canvas<()> {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), w, _| {
+            let at = ObjectFit::Contain.get_bounds(looked(bounds, look), image.size(frame));
             let _ = w.paint_image(at, Corners::default(), image, frame, false);
         },
     )
@@ -2086,6 +2689,7 @@ impl Render for QuickView {
             self.moved = motion::now();
         }
         let (seen, fading) = self.controls.sample();
+        let seen = seen * (1. - self.bare.sample().0);
         if fading {
             w.request_animation_frame();
         }
@@ -2101,6 +2705,9 @@ impl Render for QuickView {
             }
         });
         self.measure(w);
+        self.step_zoom(w, cx);
+        self.step_drive(w);
+        self.step_choosing(w);
         self.step_leaves(cx);
         self.step_edit(w, cx);
         let editing = self.edited(cx);
@@ -2193,9 +2800,19 @@ impl Render for QuickView {
         // A move anywhere, over the controls too, keeps them there.
         let view = cx.entity().downgrade();
         let (pressed, browser) = (view.clone(), self.browser.clone());
+        let wheels = view.clone();
         let moves = canvas(
             |_, _, _| {},
             move |_, (), w, _| {
+                w.on_mouse_event(move |event: &skaera::ScrollWheelEvent, phase, w, cx| {
+                    if phase.capture()
+                        && wheels
+                            .update(cx, |view, cx| view.wheeled(event, w, cx))
+                            .unwrap_or(false)
+                    {
+                        cx.stop_propagation();
+                    }
+                });
                 // A press takes over from the keyboard, here as in the
                 // window's own view, whatever it's on: a menu it opens has
                 // nothing chosen yet.
@@ -2209,9 +2826,30 @@ impl Render for QuickView {
                         });
                     }
                 });
-                w.on_mouse_event(move |_: &MouseMoveEvent, phase, w, cx| {
+                let let_go = view.clone();
+                w.on_mouse_event(move |event: &MouseMoveEvent, phase, w, cx| {
                     if phase.capture() {
-                        let _ = view.update(cx, |view, cx| view.wake(w, cx));
+                        let _ = view.update(cx, |view, cx| {
+                            let from = view.leaves_from.get();
+                            if let Some(leaves) = view.choosing() {
+                                match event.pressed_button {
+                                    Some(MouseButton::Left) => leaves.drag(event.position - from),
+                                    _ => leaves.release(),
+                                }
+                                cx.notify();
+                            }
+                            view.drag_zoomed(event, cx);
+                            view.wake(w, cx);
+                        });
+                    }
+                });
+                w.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                    if phase.capture() && event.button == MouseButton::Left {
+                        let _ = let_go.update(cx, |view, _| {
+                            if let Some(leaves) = view.choosing() {
+                                leaves.release();
+                            }
+                        });
                     }
                 });
             },
@@ -2222,8 +2860,43 @@ impl Render for QuickView {
             .size_full()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|view, event: &MouseDownEvent, _, _| {
+                cx.listener(|view, event: &MouseDownEvent, w, cx| {
                     view.pressed = Some(event.position);
+                    let at = event.position;
+                    let (mut reads, from) = (false, view.leaves_from.get());
+                    if let Content::Leaves(leaves) = &mut view.page.content
+                        && !view.touch
+                    {
+                        let by = By::presses(event.click_count);
+                        reads = leaves.press(at - from, by, event.modifiers.shift);
+                        cx.notify();
+                    }
+                    if reads {
+                        return;
+                    }
+                    if event.click_count == 2
+                        && let Some(size) = view.extent()
+                    {
+                        let about = view.off_middle(Some(at));
+                        let room = (view.room.width, view.room.height);
+                        view.zoom.turn(about, size, room);
+                        view.zoomed(w, cx);
+                    } else if view.zoom.is_in() {
+                        view.dragged = Some(at);
+                    }
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|view, event: &MouseDownEvent, _, cx| {
+                    let Some(text) = view.chosen_text() else {
+                        return;
+                    };
+                    cx.stop_propagation();
+                    let copy = vec![("Copy".to_owned(), Cmd::CopyChosen(text))];
+                    let _ = view.browser.update(cx, |browser, cx| {
+                        browser.choice_menu(copy, event.position, cx);
+                    });
                 }),
             )
             .on_mouse_up(
@@ -2233,6 +2906,13 @@ impl Render for QuickView {
                         return;
                     };
                     let still = (event.position - at).magnitude() < 6.;
+                    view.dragged = None;
+                    if view.zoom.is_in() || event.click_count > 1 {
+                        if still && event.click_count == 1 {
+                            view.tap_zoomed(w, cx);
+                        }
+                        return;
+                    }
                     // A tap on the picture shows the controls, or puts them away.
                     if still && view.settings.to() > 0. {
                         view.toggle_settings(w, cx);
@@ -2255,11 +2935,17 @@ impl Render for QuickView {
             .aria_modal(true)
             .aria_label(view::properties_title(&self.page.item.entry))
             .track_focus(&self.focus)
+            .on_key_up(cx.listener(|view, event: &skaera::KeyUpEvent, _, cx| {
+                if matches!(event.keystroke.key.as_str(), "up" | "down") {
+                    view.scroll_key_up(cx);
+                }
+            }))
             .on_key_down(cx.listener(|view, event: &skaera::KeyDownEvent, w, cx| {
                 let held = event.keystroke.modifiers;
                 if event.keystroke.key == "tab" && !held.control && !held.alt {
                     cx.stop_propagation();
                     view.wake(w, cx);
+                    view.bare.head_for(0., motion::animate(cx));
                     view.tab(held.shift, w, cx);
                 } else {
                     w.keep_arrows_within(&view.focus);

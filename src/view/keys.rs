@@ -3,9 +3,6 @@ use super::*;
 use skaera::FocusDirection;
 use skaera::widgets::SelectionChange;
 
-/// How far an arrow key scrolls what quick look shows.
-const LINE: f32 = 80.;
-
 impl Browser {
     pub(super) fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let k = e.keystroke.key.as_str();
@@ -231,9 +228,13 @@ impl Browser {
                             "down" if most <= px(0.) => Cmd::QuickStep(1),
                             _ => {
                                 cx.stop_propagation();
+                                let held = e.is_held;
+                                quick.update(cx, |quick, cx| match k {
+                                    "up" | "down" => quick.scroll_key(k == "down", held, cx),
+                                    _ => quick.stop_scrolling(),
+                                });
                                 match k {
-                                    "up" => scroll.reveal_by(LINE),
-                                    "down" => scroll.reveal_by(-LINE),
+                                    "up" | "down" => {}
                                     "pageup" => scroll.reveal_by(page),
                                     "pagedown" => scroll.reveal_by(-page),
                                     "home" => scroll.to_top(),
@@ -243,6 +244,27 @@ impl Browser {
                                 return;
                             }
                         }
+                    }
+                    "c" if m.control && !m.shift && !m.alt => {
+                        let quick = self.quick.as_ref();
+                        let Some(text) = quick.and_then(|quick| quick.read(cx).chosen_text())
+                        else {
+                            return;
+                        };
+                        cx.stop_propagation();
+                        Cmd::CopyChosen(text)
+                    }
+                    "=" | "+" | "-" | "0" if m.control && !m.alt => {
+                        cx.stop_propagation();
+                        if let Some(quick) = self.quick.clone() {
+                            let times = match k {
+                                "-" => 1. / 1.5,
+                                "0" => 0.,
+                                _ => 1.5,
+                            };
+                            quick.update(cx, |quick, cx| quick.zoom(times, None, w, cx));
+                        }
+                        return;
                     }
                     "space" => Cmd::Close,
                     "enter" => Cmd::QuickOpen(item.clone()),

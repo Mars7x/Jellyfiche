@@ -568,7 +568,7 @@ impl Browser {
             let leave = if d.internal { "Unmount" } else { "Eject" };
             rows.push((leave.into(), Cmd::Eject(d.id.clone())));
         } else {
-            let open = if d.locked { "Unlock…" } else { "Mount" };
+            let open = if d.locked { "Unlock" } else { "Mount" };
             rows.push((open.into(), Cmd::Drive(d.id.clone())));
         }
         rows

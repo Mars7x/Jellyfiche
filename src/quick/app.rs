@@ -75,14 +75,14 @@ fn named(entry: &str) -> Option<(String, Option<String>)> {
 }
 fn data_dirs() -> Vec<PathBuf> {
     let shared = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
-    let mut dirs: Vec<_> = dirs::data_dir().into_iter().collect();
+    let mut dirs: Vec<_> = jellyfiche_core::dirs::data_dir().into_iter().collect();
     dirs.extend(
         shared
             .split(':')
             .filter(|dir| dir.starts_with('/'))
             .map(PathBuf::from),
     );
-    if let Some(home) = dirs::data_dir() {
+    if let Some(home) = jellyfiche_core::dirs::data_dir() {
         dirs.push(home.join("flatpak/exports/share"));
     }
     for dir in [

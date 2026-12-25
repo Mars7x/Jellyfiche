@@ -228,6 +228,8 @@ enum Cmd {
     OpenDevice(String),
     /// Puts text, such as a network address, on the clipboard.
     CopyText(String),
+    /// The text chosen in the quick view.
+    CopyChosen(String),
     /// Shows a second folder beside the first, or closes it.
     SplitView,
     /// Opens Home in a tab of its own.
@@ -605,7 +607,7 @@ impl SavedSearch {
 /// How long a finished job's message stays at the window's foot.
 const NOTICE_STAY: std::time::Duration = std::time::Duration::from_secs(4);
 /// How long the focus ring stays without key presses, as in GNOME.
-const RING_IDLE: std::time::Duration = std::time::Duration::from_secs(3);
+pub(crate) const RING_IDLE: std::time::Duration = std::time::Duration::from_secs(3);
 /// A list row's identity: name, inode and change version.
 type RowKey = (OsString, u64, Option<catalog::Version>);
 /// A copy or move waiting to run, kept while Jellyfiche asks about name clashes.
@@ -1176,7 +1178,7 @@ impl Browser {
     ) -> Self {
         // The shared widgets (the focus ring) draw in Jellyfiche's scheme and accent.
         design::sync_style(cx);
-        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        let home = jellyfiche_core::dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
         let (drive_tx, drive_rx) = async_channel::bounded(1);
         let drive_monitor = cx.background_executor().spawn(async move {
             // Tests have drives of their own, not this computer's.
@@ -2675,7 +2677,7 @@ impl Browser {
         };
         let search_placeholder = match &s {
             Surface::Search => Some(format!("Search {}", self.page_title())),
-            Surface::ArchivePassword(..) => Some("Enter password…".to_owned()),
+            Surface::ArchivePassword(..) => Some("Enter password".to_owned()),
             _ => None,
         };
         // What screen readers call a dialog's field: the dialog says what
@@ -3075,10 +3077,15 @@ impl Browser {
     }
     fn quick_item(&self, entry: Entry) -> quick::Item {
         let path = self.here().path.join(&entry.name);
+        let small = match self.previews.get(&entry.name) {
+            Some(Preview::Image(small)) => Some(small.original.clone()),
+            _ => None,
+        };
         quick::Item {
             entry,
             path,
             fixed: self.viewing_trash(),
+            small,
         }
     }
     /// Shows `entry` in the quick view, `by` files on from the one there;
@@ -3758,9 +3765,9 @@ fn main() {
         .unwrap_or_else(|| PathBuf::from("/"));
     let path = std::path::absolute(path).expect("working directory");
     jellyfiche_core::formerly::carry_over(
-        dirs::config_dir().as_deref(),
-        dirs::cache_dir().as_deref(),
-        dirs::state_dir().as_deref(),
+        jellyfiche_core::dirs::config_dir().as_deref(),
+        jellyfiche_core::dirs::cache_dir().as_deref(),
+        jellyfiche_core::dirs::state_dir().as_deref(),
     );
     let settings_path = preferences::path().ok();
     let preferences = settings_path.as_deref().map(preferences::load).transpose();
@@ -3787,7 +3794,7 @@ fn main() {
     let (scheme, accent) = startup_appearance();
     // What a copy or extraction left half built when Jellyfiche last stopped
     // partway goes, off the main thread.
-    if let Some(state) = dirs::state_dir() {
+    if let Some(state) = jellyfiche_core::dirs::state_dir() {
         let _ = leftovers::set_record_path(state.join("jellyfiche/staging"));
         std::thread::spawn(leftovers::clear);
     }
@@ -3838,7 +3845,7 @@ fn main() {
                         .into_iter()
                         .skip(1)
                         .collect();
-                    browser.recent_downloads = dirs::download_dir();
+                    browser.recent_downloads = jellyfiche_core::dirs::download_dir();
                     browser.gio = Some("gio".into());
                     browser.refresh_shares(cx);
                     browser.watch_devices(cx);

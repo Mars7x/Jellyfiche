@@ -55,3 +55,22 @@ fn a_replaced_file_is_decoded_afresh() {
     std::fs::rename(replacement, &path).unwrap();
     assert_eq!(&decode().bgra8()[..4], &[255, 0, 0, 255]);
 }
+
+#[test]
+fn a_picture_zoomed_into_has_the_detail_quick_look_leaves_out() {
+    let decoder = Decoder::new(PathBuf::from(env!(
+        "CARGO_BIN_EXE_jellyfiche-preview-worker"
+    )));
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("photo.png");
+    let decode = |rendition| {
+        let frame = decoder.decode(&path, rendition, || false).unwrap();
+        frame.dimensions()
+    };
+    // A phone's 12 megapixels, and more than is ever kept.
+    for (size, full) in [((4032, 3024), (4032, 3024)), ((5000, 1000), (4096, 819))] {
+        image::GrayImage::new(size.0, size.1).save(&path).unwrap();
+        assert_eq!(decode(Rendition::LargePreview).0, 2048);
+        assert_eq!(decode(Rendition::FullPreview), full);
+    }
+}

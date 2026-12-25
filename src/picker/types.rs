@@ -28,7 +28,7 @@ impl Types {
         let shared = std::env::var_os("XDG_DATA_DIRS")
             .filter(|dirs| !dirs.is_empty())
             .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-        let dirs: Vec<PathBuf> = dirs::data_dir()
+        let dirs: Vec<PathBuf> = jellyfiche_core::dirs::data_dir()
             .into_iter()
             .chain(std::env::split_paths(&shared))
             .map(|dir| dir.join("mime"))

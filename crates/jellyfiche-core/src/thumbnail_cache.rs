@@ -30,7 +30,7 @@ impl Source {
         if std::env::var_os("JELLYFICHE_PRIVATE").is_some() {
             return None;
         }
-        let root = cache_root(&dirs::cache_dir()?);
+        let root = cache_root(&crate::dirs::cache_dir()?);
         if path.starts_with(&root) {
             return None;
         }

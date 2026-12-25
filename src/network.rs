@@ -204,7 +204,7 @@ impl Device {
 /// Where the phones and cameras found last are kept, so the next start
 /// shows them at once rather than after asking GVfs (about a second).
 fn remembered_file() -> Option<PathBuf> {
-    Some(dirs::cache_dir()?.join("jellyfiche/devices"))
+    Some(jellyfiche_core::dirs::cache_dir()?.join("jellyfiche/devices"))
 }
 /// The phones and cameras found last that are still mounted (their folder
 /// is still there): shown while GVfs is asked again.

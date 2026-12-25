@@ -103,7 +103,7 @@ impl Browser {
             Cmd::OpenLocation(path.clone(), hit.inode),
         )];
         if !hit.directory {
-            rows.push(("Open with…", Cmd::Launch(e.clone(), true)));
+            rows.push(("Open with", Cmd::Launch(e.clone(), true)));
         }
         rows.push(("Properties", Cmd::Inspect(e.clone())));
         if hit.directory {
@@ -309,7 +309,7 @@ impl Browser {
                 ));
             }
             if !e.directory {
-                rows.push(("Open with…", Cmd::Launch(e.clone(), true)));
+                rows.push(("Open with", Cmd::Launch(e.clone(), true)));
             }
             rows.push(("Properties", Cmd::Inspect(e.clone())));
             let path = self.here().path.join(&e.name);
@@ -332,13 +332,13 @@ impl Browser {
                 rows.push(("Cut", Cmd::Cut(one)));
                 rows.push((
                     if targets.len() > 1 {
-                        "Rename items…"
+                        "Rename items"
                     } else {
                         "Rename"
                     },
                     Cmd::Rename(e.clone()),
                 ));
-                rows.push(("Compress…", Cmd::Compress(targets.clone())));
+                rows.push(("Compress", Cmd::Compress(targets.clone())));
                 rows.push((
                     if targets.len() > 1 {
                         "Move selection to Trash"
@@ -356,7 +356,7 @@ impl Browser {
         } else {
             if !self.viewing_trash() {
                 rows.push(("New folder", Cmd::NewFolder));
-                rows.push(("New file…", Cmd::NewFile));
+                rows.push(("New file", Cmd::NewFile));
                 if self.paste_available {
                     rows.push(("Paste", Cmd::Paste));
                 }
@@ -377,7 +377,7 @@ impl Browser {
                 rows.push(("Open terminal here", Cmd::OpenTerminal(here)));
             }
             if self.trash_view.as_ref() == Some(&self.here().path) {
-                rows.push(("Empty Trash…", Cmd::EmptyTrash));
+                rows.push(("Empty Trash", Cmd::EmptyTrash));
             }
         }
         rows.into_iter()
@@ -406,7 +406,7 @@ impl Browser {
                     Cmd::Select(_) => ("circle-check", "", 1),
                     Cmd::QuickSave { copy: true } => ("copy", "", 0),
                     Cmd::QuickSave { copy: false } => ("swap", "", 1),
-                    Cmd::Copy(_) => ("copy", "Ctrl+C", 1),
+                    Cmd::Copy(_) | Cmd::CopyChosen(_) => ("copy", "Ctrl+C", 1),
                     Cmd::Cut(_) => ("scissors", "Ctrl+X", 1),
                     Cmd::Rename(_) => ("pencil", "Ctrl+R", 1),
                     Cmd::Compress(_) => ("file-archive", "", 1),
@@ -510,7 +510,7 @@ impl Browser {
             .into_iter()
             .chain(if self.viewing_trash() {
                 Some(sorting::Sort::Deleted)
-            } else if dirs::download_dir().as_ref() == Some(&self.here().path)
+            } else if jellyfiche_core::dirs::download_dir().as_ref() == Some(&self.here().path)
                 || self.here().sort == sorting::Sort::Downloaded
             {
                 Some(sorting::Sort::Downloaded)

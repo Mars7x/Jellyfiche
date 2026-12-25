@@ -273,7 +273,7 @@ impl Browser {
             .file_name()
             .map_or_else(|| label(path.as_os_str()), label);
         // The folder it's in, from the home folder as the location bar has it.
-        let home = dirs::home_dir();
+        let home = jellyfiche_core::dirs::home_dir();
         let at = path.parent().map(|at| {
             match home.as_deref().and_then(|home| at.strip_prefix(home).ok()) {
                 Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),

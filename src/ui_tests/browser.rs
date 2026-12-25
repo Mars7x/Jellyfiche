@@ -157,7 +157,7 @@ fn pasting_onto_an_existing_name_asks_first(cx: &mut TestAppContext) {
         assert!(named(Role::AlertDialog, "Item already exists"));
         assert!(named(Role::Group, "Already there, 3 bytes"));
         assert!(named(Role::Group, "Coming in"));
-        assert!(named(Role::Button, "Keep Both") && named(Role::Button, "Replace"));
+        assert!(named(Role::Button, "Keep both") && named(Role::Button, "Replace"));
         assert!(!named(Role::Button, "Skip"));
     }
     let keep = w.debug_bounds("conflict-keep").unwrap().center();

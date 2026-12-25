@@ -438,6 +438,7 @@ impl Browser {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                 self.flash("Address copied".into(), cx);
             }
+            Cmd::CopyChosen(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             Cmd::OpenTerminal(path) => {
                 if let Err(e) = platform::open_terminal(&path) {
                     self.open(Surface::Notice(e.to_string()), w, cx);

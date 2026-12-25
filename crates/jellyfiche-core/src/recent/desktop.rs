@@ -12,7 +12,7 @@ const MAX_BYTES: u64 = 16 << 20;
 
 /// The desktop's shared history file.
 pub fn file() -> Option<PathBuf> {
-    dirs::data_dir().map(|d| d.join("recently-used.xbel"))
+    crate::dirs::data_dir().map(|d| d.join("recently-used.xbel"))
 }
 
 /// The recent local files in `file` that still exist, newest first; with a

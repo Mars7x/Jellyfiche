@@ -3,14 +3,17 @@
 //! The worker is this program again, locked down before it reads any of the
 //! file as the preview worker is. It lives as long as the PDF is open, so what
 //! it has read, and its fonts, serve every page. It's asked for a page by
-//! number and width, and answers with the pixels.
+//! number and width, and answers with the pixels, or for its text.
 //!
 //! If a page brings it down, or takes too long, only that page is lost: the
 //! next one asked for starts it again.
-use crate::media::{Frame, confine};
+use crate::{
+    media::{Frame, confine},
+    pdf_text::{self, Words},
+};
 use hayro::{
     PixmapSettings, RenderCache, RenderSettings,
-    hayro_interpret::InterpreterSettings,
+    hayro_interpret::{InterpreterCache, InterpreterSettings},
     hayro_syntax::{self, LoadPdfError},
     vello_cpu::color::palette::css::WHITE,
 };
@@ -33,6 +36,8 @@ pub(crate) const MODE: &str = "--pdf-worker-v1";
 /// smaller.
 const PIXELS: f32 = 24e6;
 const WIDEST: u32 = 4096;
+/// Asked for in place of a width, it's a page's text that's wanted.
+const TEXT: u32 = 0;
 /// More pages than any real PDF has.
 const PAGES: usize = 200_000;
 /// The largest file, which is mapped rather than read into memory.
@@ -116,6 +121,15 @@ impl Pdf {
     /// A page, `width` pixels wide unless that's too many.
     pub fn draw(&mut self, page: usize, width: u32) -> io::Result<Frame> {
         let size = *self.sizes.get(page).ok_or(io::ErrorKind::InvalidInput)?;
+        self.ask(|worker| worker.draw(page, size, width.max(1)))
+    }
+    /// What a page says, and where. A scan says nothing, unless whoever made
+    /// it had its text recognized.
+    pub fn words(&mut self, page: usize) -> io::Result<Words> {
+        self.sizes.get(page).ok_or(io::ErrorKind::InvalidInput)?;
+        self.ask(|worker| worker.words(page))
+    }
+    fn ask<T>(&mut self, what: impl FnOnce(&mut Worker) -> io::Result<T>) -> io::Result<T> {
         let mut worker = match self.worker.take() {
             Some(worker) => worker,
             None => {
@@ -124,10 +138,10 @@ impl Pdf {
                     .0
             }
         };
-        let frame = worker.draw(page, size, width)?;
+        let answer = what(&mut worker)?;
         // Kept only if that went well.
         self.worker = Some(worker);
-        Ok(frame)
+        Ok(answer)
     }
 }
 
@@ -168,15 +182,31 @@ impl Worker {
         Ok((worker, sizes.collect()))
     }
     fn draw(&mut self, page: usize, size: (f32, f32), width: u32) -> io::Result<Frame> {
-        let mut ask = [0; 8];
-        ask[..4].copy_from_slice(&(page as u32).to_le_bytes());
-        ask[4..].copy_from_slice(&width.to_le_bytes());
-        self.asks.write_all(&ask)?;
+        self.ask(page, width)?;
         let (width, height) = drawn(size, width);
         let mut pixels = vec![0; usize::from(width) * usize::from(height) * 4];
         self.read(&mut pixels, Instant::now() + PATIENCE)?;
         Frame::from_bgra8(width.into(), height.into(), pixels)
             .ok_or_else(|| io::Error::other("Invalid page"))
+    }
+    fn words(&mut self, page: usize) -> io::Result<Words> {
+        self.ask(page, TEXT)?;
+        let by = Instant::now() + PATIENCE;
+        let mut length = [0; 4];
+        self.read(&mut length, by)?;
+        let length = u32::from_le_bytes(length) as usize;
+        if length > Words::MOST {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut bytes = vec![0; length];
+        self.read(&mut bytes, by)?;
+        Words::from_bytes(&bytes).ok_or_else(|| io::ErrorKind::InvalidData.into())
+    }
+    fn ask(&mut self, page: usize, width: u32) -> io::Result<()> {
+        let mut ask = [0; 8];
+        ask[..4].copy_from_slice(&(page as u32).to_le_bytes());
+        ask[4..].copy_from_slice(&width.to_le_bytes());
+        self.asks.write_all(&ask)
     }
     /// Fills `into`, unless that takes too long.
     fn read(&mut self, into: &mut [u8], by: Instant) -> io::Result<()> {
@@ -270,6 +300,8 @@ fn serve(file: Mapped) -> io::Result<()> {
     }
     say(&head)?;
     let cache = RenderCache::new();
+    let fonts = InterpreterCache::new();
+    let reading = InterpreterSettings::default();
     let mut ask = [0; 8];
     while io::stdin().read_exact(&mut ask).is_ok() {
         let number = |at: usize| u32::from_le_bytes(ask[at..at + 4].try_into().unwrap());
@@ -277,6 +309,12 @@ fn serve(file: Mapped) -> io::Result<()> {
         let (Some(page), Some(size)) = (pages.get(index), sizes.get(index)) else {
             return Err(io::ErrorKind::InvalidInput.into());
         };
+        if number(4) == TEXT {
+            let bytes = pdf_text::read(page, &fonts, &reading).to_bytes();
+            say(&(bytes.len() as u32).to_le_bytes())?;
+            say(&bytes)?;
+            continue;
+        }
         let (width, height) = drawn(*size, number(4));
         let real = page.render_dimensions();
         // A little over, so rounding down gives the size said.
@@ -289,7 +327,7 @@ fn serve(file: Mapped) -> io::Result<()> {
         let mut drawn = hayro::render(
             page,
             &cache,
-            &InterpreterSettings::default(),
+            &reading,
             &RenderSettings::default(),
             &settings,
         );

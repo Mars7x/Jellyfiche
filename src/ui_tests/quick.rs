@@ -149,6 +149,146 @@ fn what_lights_fills_its_glass(cx: &mut TestAppContext) {
     }
 }
 
+fn zoom_of(w: &mut VisualTestContext, browser: &Entity<Browser>) -> (f32, bool) {
+    w.run_until_parked();
+    w.update(|_, c| {
+        let quick = browser.read(c).quick.clone().unwrap();
+        quick.read(c).zoomed_in()
+    })
+}
+/// Zoomed in only what it shows is there, until a tap; whole again, all is.
+#[skaera::test]
+fn it_zooms_by_the_keys_the_wheel_and_two_clicks(cx: &mut TestAppContext) {
+    let root = with_picture();
+    fs::write(root.path().join("z.txt"), "z").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1000.), px(650.)));
+    look(w, &browser, "Lake.jpg");
+    shows_picture(w, &browser);
+    assert_eq!(zoom_of(w, &browser), (1., false));
+    w.simulate_keystrokes("ctrl-=");
+    assert_eq!(zoom_of(w, &browser), (1.5, true));
+    until(w, |w| w.debug_bounds("quick-name").is_none());
+    w.simulate_keystrokes("ctrl-0");
+    assert_eq!(zoom_of(w, &browser), (1., false));
+    until(w, |w| w.debug_bounds("quick-name").is_some());
+
+    let middle = point(px(500.), px(325.));
+    let wheel = |y: f32, modifiers: Modifiers| ScrollWheelEvent {
+        position: middle,
+        delta: ScrollDelta::Lines(point(0., y)),
+        modifiers,
+        touch_phase: TouchPhase::Moved,
+    };
+    w.simulate_mouse_move(middle, None, Modifiers::default());
+    w.simulate_event(wheel(3., Modifiers::control()));
+    assert_eq!(zoom_of(w, &browser), (1.25, true));
+    // Without Ctrl it moves what shows, and goes to no other file.
+    w.simulate_event(wheel(-3., Modifiers::default()));
+    assert_eq!(zoom_of(w, &browser), (1.25, true));
+    assert_eq!(names(w, &browser).as_deref(), Some("Lake.jpg"));
+    w.simulate_event(wheel(-3., Modifiers::control()));
+    assert_eq!(zoom_of(w, &browser), (1., false));
+
+    let twice = |w: &mut VisualTestContext| {
+        for click_count in 1..=2 {
+            let (button, modifiers) = (MouseButton::Left, Modifiers::default());
+            w.simulate_event(skaera::MouseDownEvent {
+                position: middle,
+                button,
+                modifiers,
+                click_count,
+                first_mouse: false,
+            });
+            w.simulate_event(skaera::MouseUpEvent {
+                position: middle,
+                button,
+                modifiers,
+                click_count,
+            });
+        }
+    };
+    twice(w);
+    assert_eq!(zoom_of(w, &browser), (2.5, true));
+    // A tap alone brings the controls.
+    w.simulate_click(middle, Modifiers::default());
+    w.cx.executor()
+        .advance_clock(std::time::Duration::from_millis(300));
+    assert_eq!(zoom_of(w, &browser), (2.5, false));
+    // They go by themselves, and one more tap has them back.
+    let later = std::time::Instant::now() + crate::quick::LEAVE;
+    crate::motion::freeze_clock(Some(later));
+    w.cx.executor().advance_clock(crate::quick::LEAVE);
+    assert_eq!(zoom_of(w, &browser), (2.5, true));
+    w.simulate_click(middle, Modifiers::default());
+    w.cx.executor()
+        .advance_clock(std::time::Duration::from_millis(300));
+    assert_eq!(zoom_of(w, &browser), (2.5, false));
+    crate::motion::freeze_clock(None);
+    // The next file is whole.
+    w.simulate_keystrokes("right");
+    assert_eq!(zoom_of(w, &browser), (1., false));
+    assert_eq!(names(w, &browser).as_deref(), Some("z.txt"));
+}
+#[skaera::test]
+fn a_zoomed_pdf_keeps_its_place(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("a.pdf"), "a").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    look(w, &browser, "a.pdf");
+    shows_pdf(w, &browser);
+    // Part way down, at rest: Page Down would still be gliding.
+    w.update(|_, c| {
+        let quick = browser.read(c).quick.clone().unwrap();
+        quick.update(c, |quick, c| {
+            quick.scroll().handle.set_offset(point(px(0.), px(-400.)));
+            c.notify();
+        });
+    });
+    let first = |w: &mut VisualTestContext| {
+        w.run_until_parked();
+        w.debug_bounds("quick-leaf-0").unwrap()
+    };
+    let middle = |w: &mut VisualTestContext| w.update(|w, _| w.viewport_size().height / 2.);
+    let (was, half) = (first(w), middle(w));
+    let share = (half - was.top()) / was.size.height;
+    w.simulate_keystrokes("ctrl-=");
+    until(w, |w| {
+        (first(w).size.width / was.size.width - 1.5).abs() < 0.01
+    });
+    let now = first(w);
+    let moved = (half - now.top()) / now.size.height;
+    assert!((moved - share).abs() < 0.01, "{share} {moved}");
+}
+
+/// A name leaves with its file, as the next one's comes.
+#[skaera::test]
+fn names_go_with_their_files(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    for name in ["a.txt", "b.txt"] {
+        fs::write(root.path().join(name), name).unwrap();
+    }
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1000.), px(650.)));
+    look(w, &browser, "a.txt");
+    until(w, |w| w.debug_bounds("quick-name").is_some());
+    assert!(w.debug_bounds("quick-name-beside").is_none());
+    let middle = point(px(500.), px(325.));
+    let swipe = |x: f32, touch_phase| ScrollWheelEvent {
+        position: middle,
+        delta: ScrollDelta::Pixels(point(px(x), px(0.))),
+        touch_phase,
+        ..Default::default()
+    };
+    w.simulate_mouse_move(middle, None, Modifiers::default());
+    w.simulate_event(swipe(-300., TouchPhase::Moved));
+    w.run_until_parked();
+    let here = w.debug_bounds("quick-name").unwrap().center().x;
+    let next = w.debug_bounds("quick-name-beside").unwrap().center().x;
+    assert!(here < px(500.) && next > px(500.), "{here:?} {next:?}");
+    assert!((next - here - px(550.)).abs() < px(2.), "{here:?} {next:?}");
+}
+
 /// Opened from the keyboard, then clicked: its menu has nothing chosen yet.
 #[skaera::test]
 fn a_press_takes_over_from_the_keyboard(cx: &mut TestAppContext) {

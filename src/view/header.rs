@@ -230,7 +230,7 @@ impl Browser {
                 .child(self.control(
                     "empty-trash-action",
                     "trash-2",
-                    Some("Empty Trash…".into()),
+                    Some("Empty Trash".into()),
                     Cmd::EmptyTrash,
                     cx,
                 ))

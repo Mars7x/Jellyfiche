@@ -79,6 +79,8 @@ pub const HELP: &[Page] = &[
             ("Previous in quick look", "Left"),
             ("Next in quick look", "Right"),
             ("Scroll text in quick look", "Page Up or Page Down"),
+            ("Zoom in quick look", "Ctrl+Plus or Ctrl+Minus"),
+            ("Whole picture in quick look", "Ctrl+0"),
             ("Properties", "Alt+Enter"),
             ("Back", "Alt+Left"),
             ("Forward", "Alt+Right"),

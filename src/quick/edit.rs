@@ -145,6 +145,8 @@ impl QuickView {
         };
         let animate = motion::animate(cx);
         self.edit = Some(Editing::new(playing, animate));
+        self.zoom = Default::default();
+        self.bare.head_for(0., animate);
         self.settings.head_for(0., animate);
         if let Some(playing) = self.playing() {
             playing.trimmed = true;
@@ -485,13 +487,12 @@ impl QuickView {
                     .text_color(white())
                     .child("Edit"),
             )
-            .child(
-                glass(22.)
-                    .h(px(44.))
-                    .flex()
-                    .items_center()
-                    .child(self.ring.control(cancel, "quick-cancel".into(), 22., cx)),
-            )
+            .child(self.holds(
+                glass(22.).h(px(44.)).flex().items_center(),
+                cancel,
+                "quick-cancel",
+                cx,
+            ))
             .child(
                 div()
                     .relative()

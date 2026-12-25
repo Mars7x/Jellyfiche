@@ -18,7 +18,7 @@ pub struct Place {
 pub use jellyfiche_core::preferences::STANDARD;
 /// GTK's bookmarks file, which GNOME Files also uses for its sidebar.
 pub fn bookmarks_file() -> Option<PathBuf> {
-    dirs::config_dir().map(|c| c.join("gtk-3.0").join("bookmarks"))
+    jellyfiche_core::dirs::config_dir().map(|c| c.join("gtk-3.0").join("bookmarks"))
 }
 fn bookmark_path(line: &str) -> Option<PathBuf> {
     let uri = line.split_once(' ').map_or(line, |(uri, _)| uri);
@@ -85,14 +85,14 @@ pub fn discover(home: &Path, bookmarks: Option<&Path>) -> Vec<Place> {
         }
     };
     let configured = [
-        dirs::desktop_dir(),
-        dirs::document_dir(),
-        dirs::download_dir(),
-        dirs::picture_dir(),
-        dirs::audio_dir(),
-        dirs::video_dir(),
-        dirs::public_dir(),
-        dirs::template_dir(),
+        jellyfiche_core::dirs::desktop_dir(),
+        jellyfiche_core::dirs::document_dir(),
+        jellyfiche_core::dirs::download_dir(),
+        jellyfiche_core::dirs::picture_dir(),
+        jellyfiche_core::dirs::audio_dir(),
+        jellyfiche_core::dirs::video_dir(),
+        jellyfiche_core::dirs::public_dir(),
+        jellyfiche_core::dirs::template_dir(),
         None,
     ];
     for (i, ((default, icon), configured)) in STANDARD.into_iter().zip(configured).enumerate() {
@@ -103,7 +103,7 @@ pub fn discover(home: &Path, bookmarks: Option<&Path>) -> Vec<Place> {
             .unwrap_or_else(|| default.into());
         add(path, name, false, icon, Some(i));
     }
-    if let Some(config) = dirs::config_dir() {
+    if let Some(config) = jellyfiche_core::dirs::config_dir() {
         let files = bookmarks
             .map(Path::to_path_buf)
             .into_iter()

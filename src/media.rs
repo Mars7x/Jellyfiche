@@ -18,6 +18,11 @@ pub fn decode_large(path: &Path, cancelled: impl Fn() -> bool) -> io::Result<Rgb
     decode_at(path, Rendition::LargePreview, cancelled)
 }
 
+/// All the detail there is, to zoom into.
+pub fn decode_full(path: &Path, cancelled: impl Fn() -> bool) -> io::Result<RgbaImage> {
+    decode_at(path, Rendition::FullPreview, cancelled)
+}
+
 /// A moving picture's frames, with their times; an error for a still one.
 pub fn decode_moving(path: &Path) -> io::Result<Vec<image::Frame>> {
     let frames = Decoder::new("/proc/self/exe".into()).decode_moving(path)?;

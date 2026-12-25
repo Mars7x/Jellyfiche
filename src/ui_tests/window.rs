@@ -203,7 +203,7 @@ fn clicking_a_folder_in_the_location_goes_there(cx: &mut TestAppContext) {
 
 #[skaera::test]
 fn the_location_starts_from_home_as_a_house(cx: &mut TestAppContext) {
-    let home = dirs::home_dir().unwrap();
+    let home = jellyfiche_core::dirs::home_dir().unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(home.clone(), w, c));
     w.run_until_parked();
     w.update(|_, c| {

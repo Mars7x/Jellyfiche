@@ -7,6 +7,17 @@ fn worker() -> PathBuf {
 }
 /// A PDF with a page for each size, each filled with one colour.
 fn pdf(pages: &[(u32, u32, &str)]) -> Vec<u8> {
+    let drawings: Vec<_> = pages
+        .iter()
+        .map(|(width, height, colour)| {
+            let drawing = format!("{colour} rg 0 0 {width} {height} re f");
+            (*width, *height, drawing)
+        })
+        .collect();
+    drawn(&drawings)
+}
+/// A PDF with a page for each size, drawn as each says, in Helvetica.
+fn drawn(pages: &[(u32, u32, String)]) -> Vec<u8> {
     let kids: String = (0..pages.len())
         .map(|n| format!("{} 0 R ", 3 + 2 * n))
         .collect();
@@ -14,10 +25,11 @@ fn pdf(pages: &[(u32, u32, &str)]) -> Vec<u8> {
         "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
         format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", pages.len()),
     ];
-    for (n, (width, height, colour)) in pages.iter().enumerate() {
-        let drawing = format!("{colour} rg 0 0 {width} {height} re f");
+    for (n, (width, height, drawing)) in pages.iter().enumerate() {
         objects.push(format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Contents {} 0 R >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] \
+             /Resources << /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica \
+             /Encoding /WinAnsiEncoding >> >> >> /Contents {} 0 R >>",
             4 + 2 * n
         ));
         objects.push(format!(
@@ -106,8 +118,31 @@ fn a_damaged_pdf_never_hangs_or_brings_the_app_down() {
             if let Ok(mut pdf) = open(folder.path(), bytes) {
                 for page in 0..pdf.sizes().len() {
                     let _ = pdf.draw(page, 50);
+                    let _ = pdf.words(page);
                 }
             }
         }
     }
+}
+#[test]
+fn a_pages_text_is_read_where_its_seen() {
+    let folder = tempfile::tempdir().unwrap();
+    let drawing = "BT /F 20 Tf 50 250 Td (Hello there) Tj 0 -30 Td (Again) Tj ET".to_owned();
+    // As a scan's text is once it has been recognized: there, but not seen.
+    let hidden = "BT 3 Tr /F 20 Tf 50 250 Td (Hidden) Tj ET".to_owned();
+    let bytes = drawn(&[(200, 300, drawing), (200, 300, hidden)]);
+    let mut pdf = open(folder.path(), &bytes).unwrap();
+    let words = pdf.words(0).unwrap();
+    assert_eq!(words.text(0..words.len()), "Hello there\nAgain");
+    let area = words.areas(0..11)[0];
+    assert!((area.left - 50.).abs() < 1., "{area:?}");
+    // Its baseline is 250 up from the foot of the page.
+    assert!(area.top < 50. && area.top > 30. && area.bottom > 50. && area.bottom < 60.);
+    assert!((area.right - area.left - 98.).abs() < 6., "{area:?}");
+    assert_eq!(words.text(words.word(60., 45.)), "Hello");
+    // Drawing goes on as before.
+    assert!(pdf.draw(0, 100).is_ok());
+    let words = pdf.words(1).unwrap();
+    assert_eq!(words.text(0..words.len()), "Hidden");
+    assert!(pdf.words(2).is_err());
 }

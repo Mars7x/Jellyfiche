@@ -80,8 +80,8 @@ impl Render for Picker {
             .capture_key_down(cx.listener(|s, event: &KeyDownEvent, window, cx| {
                 if crate::focus::navigation_key(&event.keystroke.key) && !s.keyboard {
                     s.keyboard = true;
-                    cx.notify();
                 }
+                s.wake_ring(cx);
                 s.grid_key(event, window, cx);
             }))
             .on_key_down(cx.listener(|s, event, window, cx| s.key(event, window, cx)))
@@ -101,12 +101,27 @@ impl Render for Picker {
             .when_some(notice, |root, notice| {
                 root.child(self.ring.raise()).child(notice)
             })
-            .child(self.ring.overlay(self.keyboard, cx.animations_enabled()));
+            .child(
+                self.ring
+                    .overlay(self.keyboard && !self.ring_idle, cx.animations_enabled()),
+            );
         window::frame(window::surface(root, floating, &style), floating, &style)
     }
 }
 
 impl Picker {
+    /// A key's pressed: the focus ring shows, and hides a while later.
+    fn wake_ring(&mut self, cx: &mut Context<Self>) {
+        self.ring_idle = false;
+        self.ring_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(crate::RING_IDLE).await;
+            let _ = this.update(cx, |s, cx| {
+                s.ring_idle = true;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
     /// Keys the grid would take for itself: Enter finishes, and choosing
     /// several, Space ticks the item the keyboard is on.
     fn grid_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {

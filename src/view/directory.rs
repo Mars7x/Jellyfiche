@@ -15,25 +15,25 @@ impl Browser {
                 ("Can't Show This Folder", "circle-alert", why)
             } else if self.status.is_empty() && !self.here().query.is_empty() {
                 (
-                    "No Matches",
+                    "No matches",
                     "search",
                     "Nothing here has what you typed in its name.",
                 )
             } else if self.status.is_empty() && !self.entries.is_empty() {
                 (
-                    "Only Hidden Items",
+                    "Only hidden items",
                     "eye-off",
                     "Show hidden files with Ctrl+H.",
                 )
             } else if self.viewing_trash() {
                 (
-                    "Trash Is Empty",
+                    "Trash is empty",
                     "trash-2",
                     "Items you move to the Trash appear here.",
                 )
             } else if self.status == "This folder is empty" {
                 (
-                    "Folder Is Empty",
+                    "Folder is empty",
                     "folder",
                     "Drop files here, or paste with Ctrl+V.",
                 )
@@ -212,7 +212,7 @@ impl Browser {
             // Once the search has finished with nothing, a page that says so.
             if self.search_status != "Searching…" {
                 content = content.child(
-                    StatusPage::new("no-results", "No Results Found")
+                    StatusPage::new("no-results", "No results found")
                         .icon("search")
                         .description("Try a different search.")
                         .narrow(self.phone),
@@ -413,7 +413,7 @@ impl Browser {
                 s.keep_previews(shown);
             });
         };
-        let label = if results { "Search Results" } else { "Files" };
+        let label = if results { "Search results" } else { "Files" };
         // Room under the last item for selection mode's bar, or for the
         // focus ring.
         let room = self.selection_bar_room().max(REVEAL_ROOM);

@@ -170,7 +170,7 @@ fn archive_click_extracts_and_open_with_remains_available(cx: &mut TestAppContex
             let targets = std::sync::Arc::from([(entry.name.clone(), entry.inode)]);
             let choices = s.context_choices(Some(&entry), &targets);
             assert!(
-                choices.iter().any(|(label, command)| label == "Open with…"
+                choices.iter().any(|(label, command)| label == "Open with"
                     && matches!(command, Cmd::Launch(_, true)))
             );
             assert!(!choices.iter().any(|(label, _)| label == "Open"));
@@ -399,7 +399,10 @@ fn archives_draw_as_closed_folders_with_their_pill(cx: &mut TestAppContext) {
     let zoom = crate::design::BASE_ZOOM;
     assert_eq!(
         art.size,
-        skaera::size(skaera::px((144. * zoom).round()), skaera::px((117. * zoom).round()))
+        skaera::size(
+            skaera::px((144. * zoom).round()),
+            skaera::px((117. * zoom).round())
+        )
     );
 }
 #[skaera::test]
@@ -468,9 +471,7 @@ fn unavailable_trash_keeps_file_and_reports_failure(cx: &mut TestAppContext) {
     let file = fixture.path().join("keep.txt");
     fs::write(&file, b"keep").unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(fixture.path().into(), w, c));
-    until(w, |w| {
-        w.update(|_, c| !browser.read(c).entries.is_empty())
-    });
+    until(w, |w| w.update(|_, c| !browser.read(c).entries.is_empty()));
     w.update(|_, c| browser.update(c, |s, _| s.trash_home = None));
     w.simulate_keystrokes("right delete");
     // It says so in the corner, and stays there, the error a click away.
@@ -518,9 +519,7 @@ fn a_finished_job_reports_with_its_item_and_undo(cx: &mut TestAppContext) {
     let home = fixture.path().join("data/Trash");
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(folder.clone(), w, c));
     w.update(|_, c| browser.update(c, |s, _| s.trash_home = Some(home.clone())));
-    until(w, |w| {
-        w.update(|_, c| !browser.read(c).entries.is_empty())
-    });
+    until(w, |w| w.update(|_, c| !browser.read(c).entries.is_empty()));
     w.simulate_keystrokes("right delete");
     until(w, |w| {
         w.update(|_, c| !browser.read(c).busy && browser.read(c).operation_message(c).is_some())
@@ -566,9 +565,7 @@ fn delete_scope_and_restore_from_trash(cx: &mut TestAppContext) {
     let home = fixture.path().join("data/Trash");
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(folder.clone(), w, c));
     w.update(|_, c| browser.update(c, |s, _| s.trash_home = Some(home.clone())));
-    until(w, |w| {
-        w.update(|_, c| !browser.read(c).entries.is_empty())
-    });
+    until(w, |w| w.update(|_, c| !browser.read(c).entries.is_empty()));
     w.simulate_keystrokes("ctrl-f delete escape");
     assert!(path.is_file());
     w.simulate_keystrokes("right delete");
@@ -836,7 +833,10 @@ fn what_was_skipped_is_listed_and_tried_again(cx: &mut TestAppContext) {
         while progress.lock().unwrap().waiting().is_none() {
             std::thread::yield_now();
         }
-        progress.lock().unwrap().answer(Answer::Skip { alike: true });
+        progress
+            .lock()
+            .unwrap()
+            .answer(Answer::Skip { alike: true });
     });
     until(w, |w| w.update(|_, c| !browser.read(c).busy));
     person.join().unwrap();
