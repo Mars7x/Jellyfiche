@@ -114,6 +114,9 @@ pub(super) type Strips = Vec<Arc<RenderImage>>;
 /// How tall a strip is, in pixels.
 const STRIP: usize = 512;
 
+/// A page that says fewer letters than this may be a scan.
+const FEW: usize = 40;
+
 /// A place in a PDF's text: a page, and a place in its words.
 pub(super) type Place = (usize, usize);
 /// What a press chooses by: letters, or from the second and third, whole words
@@ -143,6 +146,9 @@ pub(crate) struct Leaves {
     lost: BTreeSet<usize>,
     /// What the pages say that have been in view.
     words: BTreeMap<usize, Words>,
+    /// Those that say next to nothing, as a scan does, and haven't been read
+    /// from their pictures yet.
+    scans: BTreeSet<usize>,
     /// The text chosen, from the one place up to the other.
     chosen: Option<Range<Place>>,
     /// Where the press that chooses began, while it's held.
@@ -161,6 +167,7 @@ impl Leaves {
             drawn: BTreeMap::new(),
             lost: BTreeSet::new(),
             words: BTreeMap::new(),
+            scans: BTreeSet::new(),
             chosen: None,
             held: None,
             aside: 0.,
@@ -177,7 +184,38 @@ impl Leaves {
     pub(super) fn opened(&mut self, asks: async_channel::Sender<Wanted>) {
         (self.asks, self.asked) = (Some(asks), vec![]);
     }
+    /// The pages drawn before the file was opened, or opened again, whose text
+    /// isn't known.
+    pub(super) fn unread(&self) -> Vec<usize> {
+        let unread = |page: &usize| !self.words.contains_key(page) || self.scans.contains(page);
+        self.drawn.keys().copied().filter(unread).collect()
+    }
+    /// What a page says, once it's known. Opened again, it's known already.
     pub(super) fn read(&mut self, page: usize, words: Words) {
+        if self.words.contains_key(&page) {
+            return;
+        }
+        if words.len() < FEW {
+            self.scans.insert(page);
+        }
+        self.words.insert(page, words);
+    }
+    /// Whether a page is a scan to be read, and not long gone by.
+    pub(super) fn is_unread_scan(&self, page: usize) -> bool {
+        self.scans.contains(&page) && self.drawn.contains_key(&page)
+    }
+    /// What was read in a scan, or nothing if that failed.
+    pub(super) fn read_scan(&mut self, page: usize, words: Words) {
+        self.scans.remove(&page);
+        // A page number, say, that was right as it was.
+        if words.len() <= 2 * self.words.get(&page).map_or(0, Words::len) {
+            return;
+        }
+        // What was chosen there is no longer in the same places.
+        let there = |chosen: &Range<Place>| (chosen.start.0..=chosen.end.0).contains(&page);
+        if self.chosen.as_ref().is_some_and(there) {
+            (self.chosen, self.held) = (None, None);
+        }
         self.words.insert(page, words);
     }
     pub(super) fn says(&self, page: usize) -> bool {
@@ -423,6 +461,48 @@ mod tests {
         height: 650.,
         scale: 2.,
     };
+
+    #[test]
+    fn a_scan_is_read_once_and_only_while_its_about() {
+        let words = |count: usize| {
+            Words::new((0..count).map(|at| {
+                let area = Area {
+                    left: 10. * at as f32,
+                    top: 0.,
+                    right: 10. * at as f32 + 10.,
+                    bottom: 20.,
+                };
+                (area, "a".to_owned())
+            }))
+        };
+        let mut leaves = Leaves::new(&[(612., 792.); 3]);
+        leaves.fit(ROOM, 1.);
+        for page in 0..3 {
+            leaves.turn_up(page, 100, Some(vec![]));
+        }
+        assert_eq!(leaves.unread(), [0, 1, 2]);
+        // One with text of its own, one with its number, and one with none.
+        for (page, count) in [(0, 50), (1, 3), (2, 0)] {
+            leaves.read(page, words(count));
+        }
+        assert!(!leaves.is_unread_scan(0) && leaves.is_unread_scan(1));
+        leaves.press(Point::default(), By::Line, false);
+        assert_eq!(leaves.unread(), [1, 2], "opened again, only the scans");
+        // What was chosen on the first stays.
+        let chosen = leaves.chosen_text();
+        assert!(chosen.is_some());
+        leaves.read_scan(1, words(60));
+        assert!(leaves.says(1) && !leaves.is_unread_scan(1));
+        assert_eq!(leaves.chosen_text(), chosen);
+        // And its own few words, asked for again, don't take its place.
+        leaves.read(1, words(3));
+        assert_eq!(leaves.words[&1].len(), 60);
+        // Gone by, or failed.
+        leaves.drawn.remove(&2);
+        assert!(!leaves.is_unread_scan(2));
+        leaves.read_scan(2, Words::default());
+        assert!(!leaves.says(2) && leaves.unread().is_empty());
+    }
 
     #[test]
     fn text_is_chosen_across_pages_and_grows_with_them() {

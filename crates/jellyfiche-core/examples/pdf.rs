@@ -46,6 +46,17 @@ fn main() {
                 }
             }
         }
+        // The text in each page's picture, for scans.
+        if std::env::var_os("SCAN").is_some() {
+            for page in 0..count.min(40) {
+                let start = Instant::now();
+                match pdf.scanned(page) {
+                    Ok(words) => println!("{}", words.text(0..words.len())),
+                    Err(error) => println!("  page {}: {error}", page + 1),
+                }
+                eprintln!("  page {} read in {:?}", page + 1, start.elapsed());
+            }
+        }
         let first = times.first().copied().unwrap_or_default();
         times.sort();
         println!(

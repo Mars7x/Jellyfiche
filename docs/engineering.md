@@ -201,11 +201,18 @@ whole again. HDR video is converted to normal range.
   them, and the window is only drawn again every quarter of a screen.
 - The same worker says where each letter is (`pdf_text.rs`), a page at a time once the
   pages in view are drawn. That's what is selected and copied.
+- A page that says fewer than 40 letters may be a scan. `scan.rs` finds the lines in a
+  picture of it and reads each, with PaddleOCR's PP-OCRv6 tiny models, which `rten`
+  runs. They are 6 MB, in `crates/jellyfiche-core/models/`, and built into the program.
+  A worker of its own does it, on one thread, once the pages have been still for 0.4
+  seconds, and closes when nothing is left to read.
+- `scan.rs` reads columns one after the other, and lines that lean a little. It doesn't
+  read upright lines or pages on their side.
 - Zoomed, pages are stretched until it settles, then drawn afresh at their new size.
 - A PDF beside the one that shows has its first page drawn, ready for a swipe. Out of
   sight, it keeps only the pages it was left at.
 - `cargo run -p jellyfiche-core --release --example pdf 1800 FILE` times a PDF and says
-  what its worker takes in memory.
+  what its worker takes in memory. With `SCAN=1`, it reads each page as a scan too.
 
 ## Playing video and sound
 
@@ -381,7 +388,7 @@ of the logos in `assets/LICENSE`.
 Not supported yet:
 
 - In Quick look: following links in a PDF, selecting all its text or selecting by
-  touch, text in scans that have none, and PDFs with a password.
+  touch, and PDFs with a password. In scans: Cyrillic, Korean and Japanese.
 - In Quick look: H.264 with full colour (4:4:4), AV1 where the video chip has none,
   Windows Media Video, and video chips on Intel and AMD computers, where the processor
   decodes.

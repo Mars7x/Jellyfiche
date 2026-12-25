@@ -38,6 +38,10 @@ skaera-decode = { git = "https://github.com/Mars7x/Skaera", tag = "v2026.12.24" 
 sevenz-rust2 = { version = "=0.25.0", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
 tar = { version = "=0.4.44", default-features = false }
 tempfile = "=3.23.0"
+# Runs the models that read the text in scans (src/scan.rs).
+rten = { version = "=0.28.0", default-features = false, features = ["onnx_format"] }
+rten-tensor = "=0.28.0"
+rayon = "1"
 time = { version = "=0.3.55", default-features = false }
 unrar-rs = { version = "=0.16.1", default-features = false, features = ["crypto-rust"] }
 url = "=2.5.7"

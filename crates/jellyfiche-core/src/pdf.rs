@@ -3,13 +3,15 @@
 //! The worker is this program again, locked down before it reads any of the
 //! file as the preview worker is. It lives as long as the PDF is open, so what
 //! it has read, and its fonts, serve every page. It's asked for a page by
-//! number and width, and answers with the pixels, or for its text.
+//! number and width, and answers with the pixels, or for its text: what the
+//! file says, or what can be read in a picture of the page (`scan`).
 //!
 //! If a page brings it down, or takes too long, only that page is lost: the
 //! next one asked for starts it again.
 use crate::{
     media::{Frame, confine},
     pdf_text::{self, Words},
+    scan,
 };
 use hayro::{
     PixmapSettings, RenderCache, RenderSettings,
@@ -38,11 +40,17 @@ const PIXELS: f32 = 24e6;
 const WIDEST: u32 = 4096;
 /// Asked for in place of a width, it's a page's text that's wanted.
 const TEXT: u32 = 0;
+/// Or it's the text in a picture of the page.
+const SCAN: u32 = u32::MAX;
+/// How long the longer side of that picture is.
+const SCANNED: f32 = 2400.;
 /// More pages than any real PDF has.
 const PAGES: usize = 200_000;
 /// The largest file, which is mapped rather than read into memory.
 const LARGEST: u64 = 4 << 30;
 const PATIENCE: Duration = Duration::from_secs(12);
+/// Reading a scan takes a second or two on a fast computer.
+const READING: Duration = Duration::from_secs(60);
 
 /// Why a PDF can't be shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,13 +129,19 @@ impl Pdf {
     /// A page, `width` pixels wide unless that's too many.
     pub fn draw(&mut self, page: usize, width: u32) -> io::Result<Frame> {
         let size = *self.sizes.get(page).ok_or(io::ErrorKind::InvalidInput)?;
-        self.ask(|worker| worker.draw(page, size, width.max(1)))
+        self.ask(|worker| worker.draw(page, size, width.clamp(1, WIDEST)))
     }
     /// What a page says, and where. A scan says nothing, unless whoever made
     /// it had its text recognized.
     pub fn words(&mut self, page: usize) -> io::Result<Words> {
         self.sizes.get(page).ok_or(io::ErrorKind::InvalidInput)?;
-        self.ask(|worker| worker.words(page))
+        self.ask(|worker| worker.words(page, TEXT, PATIENCE))
+    }
+    /// What can be read in a picture of a page, for one that says nothing. It
+    /// takes a second or more, and nothing else is answered meanwhile.
+    pub fn scanned(&mut self, page: usize) -> io::Result<Words> {
+        self.sizes.get(page).ok_or(io::ErrorKind::InvalidInput)?;
+        self.ask(|worker| worker.words(page, SCAN, READING))
     }
     fn ask<T>(&mut self, what: impl FnOnce(&mut Worker) -> io::Result<T>) -> io::Result<T> {
         let mut worker = match self.worker.take() {
@@ -189,9 +203,9 @@ impl Worker {
         Frame::from_bgra8(width.into(), height.into(), pixels)
             .ok_or_else(|| io::Error::other("Invalid page"))
     }
-    fn words(&mut self, page: usize) -> io::Result<Words> {
-        self.ask(page, TEXT)?;
-        let by = Instant::now() + PATIENCE;
+    fn words(&mut self, page: usize, kind: u32, patience: Duration) -> io::Result<Words> {
+        self.ask(page, kind)?;
+        let by = Instant::now() + patience;
         let mut length = [0; 4];
         self.read(&mut length, by)?;
         let length = u32::from_le_bytes(length) as usize;
@@ -271,7 +285,8 @@ pub(crate) fn worker() -> i32 {
         return 71;
     };
     let memory = (1 << 30) + file.0.len() as u64;
-    if confine(memory, 600).is_err() {
+    // Long enough to read hundreds of scanned pages.
+    if confine(memory, 3600).is_err() {
         return 70;
     }
     match serve(file) {
@@ -302,6 +317,7 @@ fn serve(file: Mapped) -> io::Result<()> {
     let cache = RenderCache::new();
     let fonts = InterpreterCache::new();
     let reading = InterpreterSettings::default();
+    let mut reader = scan::Reader::default();
     let mut ask = [0; 8];
     while io::stdin().read_exact(&mut ask).is_ok() {
         let number = |at: usize| u32::from_le_bytes(ask[at..at + 4].try_into().unwrap());
@@ -309,13 +325,20 @@ fn serve(file: Mapped) -> io::Result<()> {
         let (Some(page), Some(size)) = (pages.get(index), sizes.get(index)) else {
             return Err(io::ErrorKind::InvalidInput.into());
         };
-        if number(4) == TEXT {
-            let bytes = pdf_text::read(page, &fonts, &reading).to_bytes();
+        let mut tell = |words: Words| {
+            let bytes = words.to_bytes();
             say(&(bytes.len() as u32).to_le_bytes())?;
-            say(&bytes)?;
-            continue;
-        }
-        let (width, height) = drawn(*size, number(4));
+            say(&bytes)
+        };
+        let wide = match number(4) {
+            TEXT => {
+                tell(pdf_text::read(page, &fonts, &reading))?;
+                continue;
+            }
+            SCAN => (size.0 * SCANNED / size.0.max(size.1)).ceil() as u32,
+            wide => wide,
+        };
+        let (width, height) = drawn(*size, wide);
         let real = page.render_dimensions();
         // A little over, so rounding down gives the size said.
         let scale = |to: u16, from: f32| (f32::from(to) + 0.01) / from;
@@ -337,6 +360,16 @@ fn serve(file: Mapped) -> io::Result<()> {
         let pixels = drawn.data_as_u8_slice_mut();
         for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
+        }
+        if number(4) == SCAN {
+            let picture = scan::Picture {
+                width: width.into(),
+                height: height.into(),
+                pixels,
+            };
+            let words = reader.read(&picture, size.0 / f32::from(width));
+            tell(words.map_err(io::Error::other)?)?;
+            continue;
         }
         say(pixels)?;
     }

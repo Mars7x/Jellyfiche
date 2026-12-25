@@ -134,7 +134,10 @@ music and text. On a phone, tap it. Left and Right, or a swipe, go to the next f
   tap to have the buttons back.
   Ctrl+0 shows it whole.
 - Drag over a PDF's text to select it, or click twice for a word and three times for a
-  line. Ctrl+C copies it. A scan with no text of its own has none to select.
+  line. Ctrl+C copies it. A scan can be selected from too, a second or two after its
+  page shows. It's read on your computer, and nothing is sent anywhere. Letters of the
+  Latin alphabet and Chinese are read, but not upright lines or handwriting that isn't
+  clear.
 - Space plays or pauses. Comma and full stop go back or on by one frame.
 - Drag along the bar at the foot to find a place, with the pointer, a finger, or two
   fingers on a touchpad. Hold still and it opens up to single frames. Push on its end

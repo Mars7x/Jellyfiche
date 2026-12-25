@@ -30,6 +30,7 @@ pub mod preferences;
 pub mod progress;
 pub mod properties;
 pub mod recent;
+mod scan;
 pub mod search;
 pub mod selection;
 pub mod sorting;

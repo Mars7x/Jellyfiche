@@ -20,7 +20,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 - Quick look fills the window, with its buttons on glass over the picture. Swipe or
   use the arrows for the next file. On a phone, a tap on a file opens it there.
 - It shows PDFs, page after page, drawn as you scroll to them. Their text can be
-  selected and copied, and holding Up or Down scrolls smoothly.
+  selected and copied, even in a scan, and holding Up or Down scrolls smoothly.
 - Zoom into anything with a pinch, Ctrl and the wheel, two clicks, or Ctrl+Plus. Only the
   picture stays on screen until you tap.
 - Pictures are there at once, and sharpen. A file's name goes with it as you swipe.

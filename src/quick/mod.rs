@@ -46,6 +46,8 @@ use zoom::{Look, Zoom};
 /// The controls go this long after the last move.
 pub(crate) const LEAVE: Duration = Duration::from_millis(2600);
 const HEADER: f32 = 72.;
+/// How long a PDF's pages are left be before scans among them are read.
+const SETTLED: Duration = Duration::from_millis(400);
 /// How large it is as it begins to open.
 const ARRIVES: f32 = 0.96;
 /// Two taps come within this of each other.
@@ -2521,6 +2523,9 @@ impl Page {
                     return;
                 }
             };
+            // Scans are read by a worker of their own, so pages never wait.
+            let (scans, scanned) = async_channel::unbounded();
+            let _reading = this.update(cx, |_, cx| read_scans(item.clone(), scanned, cx));
             // Drawn, and not read yet.
             let mut unread = vec![];
             let mut read = BTreeSet::new();
@@ -2533,31 +2538,12 @@ impl Page {
                     }
                     if let Content::Leaves(leaves) = &mut page.content {
                         leaves.opened(asks);
+                        unread = leaves.unread();
+                        read.extend(&unread);
                     }
                 });
             });
-            while let Ok(wanted) = asked.recv().await {
-                for (page, wide) in wanted {
-                    let drawing = cx.background_executor().spawn(async move {
-                        let picture = leaves::draw(&mut pdf, page, wide);
-                        (pdf, picture)
-                    });
-                    let picture;
-                    (pdf, picture) = drawing.await;
-                    let there = this.update(cx, |view, cx| {
-                        view.turn_up(&item, page, wide, picture, cx);
-                    });
-                    if there.is_err() {
-                        return;
-                    }
-                    if read.insert(page) {
-                        unread.push(page);
-                    }
-                    // It's been scrolled on since: others matter more.
-                    if !asked.is_empty() {
-                        break;
-                    }
-                }
+            loop {
                 while asked.is_empty()
                     && let Some(page) = unread.pop()
                 {
@@ -2576,6 +2562,34 @@ impl Page {
                     });
                     if there.is_err() {
                         return;
+                    }
+                    let _ = scans.try_send(page);
+                }
+                let Ok(wanted) = asked.recv().await else {
+                    return;
+                };
+                for (page, wide) in wanted {
+                    let drawing = cx.background_executor().spawn(async move {
+                        let picture = leaves::draw(&mut pdf, page, wide);
+                        (pdf, picture)
+                    });
+                    let picture;
+                    (pdf, picture) = drawing.await;
+                    let there = this.update(cx, |view, cx| {
+                        view.turn_up(&item, page, wide, picture, cx);
+                    });
+                    if there.is_err() {
+                        return;
+                    }
+                    if read.insert(page) {
+                        unread.push(page);
+                    } else {
+                        // Gone by before it was read, it may be back.
+                        let _ = scans.try_send(page);
+                    }
+                    // It's been scrolled on since: others matter more.
+                    if !asked.is_empty() {
+                        break;
                     }
                 }
             }
@@ -2653,6 +2667,67 @@ impl Content {
             }
         }
     }
+}
+
+/// Reads the scans among a PDF's pages as they're drawn, the last one first.
+fn read_scans(
+    item: Item,
+    pages: async_channel::Receiver<usize>,
+    cx: &mut Context<QuickView>,
+) -> Task<()> {
+    cx.spawn(async move |this, cx| {
+        let mut waiting = vec![];
+        let mut open = None;
+        loop {
+            if waiting.is_empty() {
+                // Its memory isn't kept while there's nothing to read.
+                if pages.is_empty() {
+                    open = None;
+                }
+                let Ok(page) = pages.recv().await else {
+                    return;
+                };
+                waiting.push(page);
+                // Once the pages have come to rest.
+                cx.background_executor().timer(SETTLED).await;
+            }
+            while let Ok(page) = pages.try_recv() {
+                waiting.push(page);
+            }
+            let Some(page) = waiting.pop() else {
+                continue;
+            };
+            let unread = this.update(cx, |view, _| {
+                view.pages().any(|shown| match &shown.content {
+                    Content::Leaves(leaves) if shown.item == item => leaves.is_unread_scan(page),
+                    _ => false,
+                })
+            });
+            match unread {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(_) => return,
+            }
+            let path = item.path.clone();
+            let mut pdf: Option<Pdf> = open.take();
+            let reading = cx.background_executor().spawn(async move {
+                if pdf.is_none() {
+                    pdf = Pdf::open("/proc/self/exe".into(), &path).ok();
+                }
+                let words = pdf.as_mut().and_then(|pdf| pdf.scanned(page).ok());
+                (pdf, words.unwrap_or_default())
+            });
+            let words;
+            (open, words) = reading.await;
+            let _ = this.update(cx, |view, cx| {
+                view.set(&item, cx, |shown, _| {
+                    if let Content::Leaves(leaves) = &mut shown.content {
+                        leaves.read_scan(page, words);
+                    }
+                });
+            });
+        }
+    })
 }
 
 /// How far down something is scrolled. What's drawn by it says when that

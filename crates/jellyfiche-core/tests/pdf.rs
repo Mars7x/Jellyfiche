@@ -146,3 +146,58 @@ fn a_pages_text_is_read_where_its_seen() {
     assert_eq!(words.text(0..words.len()), "Hidden");
     assert!(pdf.words(2).is_err());
 }
+/// A PDF whose one page is a picture of another's.
+fn scan(page: &jellyfiche_core::media::Frame, (width, height): (u32, u32)) -> Vec<u8> {
+    let (wide, tall) = page.dimensions();
+    let mut file = format!(
+        "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+         2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
+         3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] \
+         /Resources << /XObject << /I 5 0 R >> >> /Contents 4 0 R >>\nendobj\n"
+    )
+    .into_bytes();
+    let drawing = format!("q {width} 0 0 {height} 0 0 cm /I Do Q");
+    let length = drawing.len();
+    file.extend(
+        format!(
+            "4 0 obj\n<< /Length {length} >>\nstream\n{drawing}\nendstream\nendobj\n\
+             5 0 obj\n<< /Type /XObject /Subtype /Image /Width {wide} /Height {tall} \
+             /ColorSpace /DeviceGray /BitsPerComponent 8 /Length {} >>\nstream\n",
+            wide * tall
+        )
+        .bytes(),
+    );
+    file.extend(page.bgra8().iter().step_by(4));
+    file.extend(b"\nendstream\nendobj\ntrailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n");
+    file
+}
+#[test]
+fn a_scans_text_is_read_where_its_seen() {
+    let folder = tempfile::tempdir().unwrap();
+    // The second line leans, as one does on a page put down askew.
+    let drawing = "BT /F 20 Tf 50 250 Td (Hello there, 42) Tj ET \
+                   BT /F 14 Tf 1 0.03 -0.03 1 50 180 Tm (Read from a picture) Tj ET";
+    let bytes = drawn(&[(300, 300, drawing.to_owned()), (300, 300, String::new())]);
+    let mut pdf = open(folder.path(), &bytes).unwrap();
+    let (page, blank) = (pdf.draw(0, 1200).unwrap(), pdf.draw(1, 1200).unwrap());
+
+    let mut pdf = open(folder.path(), &scan(&page, (300, 300))).unwrap();
+    assert!(pdf.words(0).unwrap().is_empty());
+    let words = pdf.scanned(0).unwrap();
+    assert_eq!(
+        words.text(0..words.len()),
+        "Hello there, 42\nRead from a picture"
+    );
+    assert_eq!(words.text(words.word(60., 45.)), "Hello");
+    assert_eq!(words.text(words.word(115., 45.)), "there");
+    let area = words.areas(0..5)[0];
+    assert!((area.left - 50.).abs() < 4., "{area:?}");
+    assert!((area.right - 97.).abs() < 5., "{area:?}");
+    assert!(area.top < 38. && area.bottom > 49., "{area:?}");
+    // It goes on drawing.
+    assert!(pdf.draw(0, 100).is_ok());
+    assert!(pdf.scanned(1).is_err());
+
+    let mut pdf = open(folder.path(), &scan(&blank, (300, 300))).unwrap();
+    assert!(pdf.scanned(0).unwrap().is_empty());
+}
