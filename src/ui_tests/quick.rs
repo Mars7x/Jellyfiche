@@ -261,6 +261,90 @@ fn a_zoomed_pdf_keeps_its_place(cx: &mut TestAppContext) {
     assert!((moved - share).abs() < 0.01, "{share} {moved}");
 }
 
+/// Scrolled, a folder and a PDF go by without the window being drawn for each
+/// step.
+#[skaera::test]
+fn scrolling_leaves_the_window_be(cx: &mut TestAppContext) {
+    cx.disable_accessibility();
+    let root = tempfile::tempdir().unwrap();
+    for at in 0..400 {
+        fs::write(root.path().join(format!("f{at:03}.txt")), "").unwrap();
+    }
+    fs::write(root.path().join("a.pdf"), "a").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1000.), px(650.)));
+    until(w, |w| w.debug_bounds("entry-a.pdf").is_some());
+    let mut clock = TestClock::freeze();
+    let mut scrolls = |w: &mut VisualTestContext| {
+        let mut wheel = |steps: usize| {
+            for _ in 0..steps {
+                w.simulate_event(ScrollWheelEvent {
+                    position: point(px(600.), px(400.)),
+                    delta: ScrollDelta::Pixels(point(px(0.), px(-7.))),
+                    modifiers: Modifiers::default(),
+                    touch_phase: TouchPhase::Moved,
+                });
+                clock.advance(16);
+                w.update(|w, c| w.run_next_frame(c));
+                w.run_until_parked();
+            }
+            w.update(|_, c| browser.read(c).drawn)
+        };
+        // Clear of the header, whose edge has come in.
+        let before = wheel(60);
+        wheel(40) - before
+    };
+    let drawn = scrolls(w);
+    assert!(drawn <= 6, "a folder was drawn {drawn} times for 40 steps");
+    look(w, &browser, "a.pdf");
+    shows_pdf(w, &browser);
+    let drawn = scrolls(w);
+    assert!(drawn <= 6, "a PDF was drawn {drawn} times for 40 steps");
+}
+
+/// Two fingers zoom about the point between them, a PDF's pages too.
+#[skaera::test]
+fn two_fingers_zoom(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("a.pdf"), "a").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1000.), px(650.)));
+    look(w, &browser, "a.pdf");
+    shows_pdf(w, &browser);
+    let first = |w: &mut VisualTestContext| {
+        w.run_until_parked();
+        w.debug_bounds("quick-leaf-0").unwrap()
+    };
+    let at = point(px(500.), px(400.));
+    let pinch = |w: &mut VisualTestContext, scale: f32, phase: TouchPhase| {
+        w.simulate_event(skaera::PinchEvent {
+            position: at,
+            scale,
+            delta: Default::default(),
+            phase,
+            modifiers: Modifiers::default(),
+        });
+    };
+    let was = first(w);
+    let share = |page: skaera::Bounds<skaera::Pixels>| (at.y - page.top()) / page.size.height;
+    pinch(w, 1., TouchPhase::Started);
+    for _ in 0..50 {
+        pinch(w, 1.01, TouchPhase::Moved);
+        w.run_until_parked();
+    }
+    let now = first(w);
+    let (scale, times) = (now.size.width / was.size.width, 1.01_f32.powi(50));
+    assert!((scale - times).abs() < 0.01, "{scale} {times}");
+    assert!((share(now) - share(was)).abs() < 0.01);
+    pinch(w, 1., TouchPhase::Ended);
+    assert!(zoom_of(w, &browser).1);
+    // Closed as far as they go, it's whole, with its controls back.
+    pinch(w, 1., TouchPhase::Started);
+    pinch(w, 0.1, TouchPhase::Moved);
+    pinch(w, 1., TouchPhase::Ended);
+    assert_eq!(zoom_of(w, &browser), (1., false));
+}
+
 /// A name leaves with its file, as the next one's comes.
 #[skaera::test]
 fn names_go_with_their_files(cx: &mut TestAppContext) {

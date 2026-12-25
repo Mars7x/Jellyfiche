@@ -2,7 +2,7 @@
 use super::browser::*;
 use crate::{Browser, Cmd, Surface};
 use skaera::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, px, size};
-use std::fs;
+use std::{fs, time::Duration};
 
 /// A window on a folder of the files `names`, without animations.
 fn open<'a>(
@@ -118,7 +118,7 @@ fn delete_first_shows_the_ring_that_had_faded(cx: &mut TestAppContext) {
     w.simulate_keystrokes("right escape");
     assert_eq!(picks(w, &browser), 0);
     clock.advance(4000);
-    w.update(|_, c| browser.update(c, |_, c| c.notify()));
+    w.cx.executor().advance_clock(Duration::from_millis(4000));
     w.run_until_parked();
     assert!(w.update(|_, c| browser.read(c).ring.trajectory().is_none()));
     w.simulate_keystrokes("delete");

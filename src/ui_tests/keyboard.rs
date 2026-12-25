@@ -2,7 +2,10 @@
 use super::browser::*;
 use crate::{Browser, Cmd, Surface};
 use skaera::{TestAppContext, VisualTestContext};
-use std::{fs, time::Instant};
+use std::{
+    fs,
+    time::{Duration, Instant},
+};
 #[skaera::test]
 fn location_editor_stays_in_header_and_escape_cancels(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
@@ -289,9 +292,8 @@ fn keyboard_ring_tracks_the_owning_scope(cx: &mut TestAppContext) {
     w.update(|_, c| browser.update(c, |s, _| s.animations = true));
     let mut clock = TestClock::freeze();
     // The ring lies outside its item, with a gap between.
-    let ring_for = |b: skaera::Bounds<skaera::Pixels>| {
-        b.dilate(skaera::px(skaera::widgets::focus::REACH))
-    };
+    let ring_for =
+        |b: skaera::Bounds<skaera::Pixels>| b.dilate(skaera::px(skaera::widgets::focus::REACH));
     w.simulate_keystrokes("right right");
     w.run_until_parked();
     let beta = w.debug_bounds("entry-beta").unwrap();
@@ -363,21 +365,20 @@ fn focus_ring_fades_after_the_keyboard_goes_idle(cx: &mut TestAppContext) {
     until(w, |w| w.debug_bounds("entry-beta").is_some());
     let mut clock = TestClock::freeze();
     let ring = w.update(|_, c| browser.read(c).ring.clone());
-    let redraw = |w: &mut VisualTestContext| {
-        w.update(|_, c| browser.update(c, |_, c| c.notify()));
+    let mut rest = |w: &mut VisualTestContext, ms: u64| {
+        clock.advance(ms);
+        w.cx.executor().advance_clock(Duration::from_millis(ms));
         w.run_until_parked();
     };
     w.simulate_keystrokes("right");
     w.run_until_parked();
     assert!(ring.trajectory().is_some());
-    clock.advance(2500);
-    redraw(w);
+    rest(w, 2500);
     assert!(
         ring.trajectory().is_some(),
         "still shown within three seconds"
     );
-    clock.advance(1000);
-    redraw(w);
+    rest(w, 1000);
     assert!(ring.trajectory().is_none(), "gone after three idle seconds");
     // The selection highlight stays; only the ring goes.
     w.update(|_, c| assert_eq!(browser.read(c).here().selected.len(), 1));

@@ -754,7 +754,7 @@ impl QuickView {
         };
         let y = f32::from(at.y);
         let past = (y - (tall - EDGE)).max(0.) - (EDGE - y).max(0.);
-        let was = handle.offset().y;
+        let was = handle.offset_now().y;
         let to =
             (was - px(past.clamp(-EDGE, EDGE) * 0.4)).clamp(-handle.max_offset().height, px(0.));
         if past != 0. && to != was {
@@ -846,11 +846,12 @@ impl QuickView {
     }
     /// Goes on by a frame while it zooms.
     fn step_zoom(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let was = self.zoom.now().scale;
         self.zoom.step(motion::now(), motion::animate(cx));
         let (room, now) = (self.room, self.zoom.now().scale);
         if let Content::Leaves(leaves) = &mut self.page.content
+            && let was = leaves.places.zoom
             && now != was
+            && was > 0.
         {
             // The point it's about stays where it is, by scrolling.
             let at = self.zoom.about.1 + room.height / 2.;
@@ -868,7 +869,7 @@ impl QuickView {
             }
         }
         let fades = [&self.opened, &self.bare, &self.page.sharp];
-        if self.zoom.is_moving() || fades.iter().any(|fade| fade.sample().1) {
+        if self.zoom.is_easing() || fades.iter().any(|fade| fade.sample().1) {
             w.request_animation_frame();
         }
     }
@@ -904,6 +905,40 @@ impl QuickView {
         self.zoom
             .pan(by.x, by.y, size, (self.room.width, self.room.height));
         cx.notify();
+        true
+    }
+    /// Two fingers over what shows: it goes with them. Whether it does.
+    fn pinched(
+        &mut self,
+        event: &skaera::PinchEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let room = (self.room.width, self.room.height);
+        if event.phase == skaera::TouchPhase::Ended {
+            // Whatever shows by now.
+            let size = self.extent().unwrap_or_default();
+            if !self.zoom.let_go(size, room) {
+                return false;
+            }
+        } else {
+            let Some(size) = self.extent().filter(|_| !self.menu_open(cx)) else {
+                return false;
+            };
+            let about = self.off_middle(Some(event.position));
+            let by = event.delta.map(f32::from);
+            self.zoom
+                .pinch(event.scale, about, (by.x, by.y), size, room);
+            if matches!(self.page.content, Content::Leaves(_)) {
+                let handle = &self.page.scroll.handle;
+                let to = handle.offset_now().y + px(by.y);
+                let to = to.clamp(-handle.max_offset().height, px(0.));
+                handle.set_offset(skaera::point(px(0.), to));
+            }
+        }
+        // It's no tap, nor a drag.
+        (self.pressed, self.dragged) = (None, None);
+        self.zoomed(w, cx);
         true
     }
     /// Zoomed in, a drag moves what shows.
@@ -1171,6 +1206,12 @@ impl QuickView {
     /// A PDF's pages, those near the view.
     fn leaves(&self, leaves: &Leaves, scroll: &Scroll, style: &Style) -> AnyElement {
         let (places, room) = (&leaves.places, self.room);
+        // Drawn with a screen to spare each way, it needn't be again for each
+        // step it's scrolled.
+        let step = (room.height / 4.).max(1.);
+        scroll
+            .handle
+            .offset_as(move |at| (f32::from(at.y) / step).round() as i32);
         let from = down(scroll);
         let near = places.between(from - room.height, from + 2. * room.height);
         let count = leaves.count();
@@ -1243,8 +1284,12 @@ impl QuickView {
         if count < 2 {
             return None;
         }
-        let middle = down(&self.page.scroll) + self.room.height / 2. - HEADER;
-        let page = leaves.places.at(middle) + 1;
+        let half = self.room.height / 2. - HEADER;
+        let page = leaves.places.at(down(&self.page.scroll) + half);
+        let reach = leaves.places.reach(page);
+        let handle = &self.page.scroll.handle;
+        handle.offset_as(move |at| reach.contains(&(half - f32::from(at.y))));
+        let page = page + 1;
         Some(
             self.glass(22.)
                 .debug_selector(|| "quick-count".into())
@@ -1408,7 +1453,7 @@ impl QuickView {
                         .justify_center()
                         .child(
                             motion::layer(title)
-                                .sink(smaller / motion::SINK)
+                                .scaled(1. - smaller)
                                 .opacity(shown)
                                 .inert(at != 0.),
                         )
@@ -2610,9 +2655,10 @@ impl Content {
     }
 }
 
-/// How far down something is scrolled.
+/// How far down something is scrolled. What's drawn by it says when that
+/// matters (`ScrollHandle::offset_as`).
 fn down(scroll: &Scroll) -> f32 {
-    -f32::from(scroll.handle.offset().y)
+    -f32::from(scroll.handle.offset_now().y)
 }
 
 /// What's over a PDF's first page: one that fits is in the middle.
@@ -2800,7 +2846,7 @@ impl Render for QuickView {
         // A move anywhere, over the controls too, keeps them there.
         let view = cx.entity().downgrade();
         let (pressed, browser) = (view.clone(), self.browser.clone());
-        let wheels = view.clone();
+        let (wheels, pinches) = (view.clone(), view.clone());
         let moves = canvas(
             |_, _, _| {},
             move |_, (), w, _| {
@@ -2810,6 +2856,17 @@ impl Render for QuickView {
                             .update(cx, |view, cx| view.wheeled(event, w, cx))
                             .unwrap_or(false)
                     {
+                        cx.stop_propagation();
+                    }
+                });
+                w.on_mouse_event(move |event: &skaera::PinchEvent, phase, w, cx| {
+                    if phase.capture()
+                        && pinches
+                            .update(cx, |view, cx| view.pinched(event, w, cx))
+                            .unwrap_or(false)
+                    {
+                        // On a touchscreen, it's this that takes both fingers.
+                        w.prevent_default();
                         cx.stop_propagation();
                     }
                 });

@@ -60,10 +60,8 @@ impl Browser {
                     cx.notify();
                 }
                 if s.keyboard {
-                    let hidden = !s.ring_shown();
-                    s.ring_woken = hidden;
-                    s.ring_activity(cx);
-                    if hidden {
+                    s.ring_woken = !s.ring_drawn;
+                    if s.ring_woken {
                         cx.notify();
                     }
                 }

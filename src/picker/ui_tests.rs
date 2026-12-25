@@ -254,16 +254,15 @@ fn the_keyboard_alone_picks_a_file(cx: &mut TestAppContext) {
 #[skaera::test]
 fn the_focus_ring_hides_once_the_keys_rest(cx: &mut TestAppContext) {
     let home = Home::new();
-    let (asking, w) = start(cx, &home, open(false, false));
+    let (_asking, w) = start(cx, &home, open(false, false));
     until(w, |w| shows(w, "file-b.png"));
     let hidden = |w: &mut VisualTestContext| {
         w.run_until_parked();
-        w.update(|_, c| asking.picker.read(c).ring_idle)
+        w.update(|w, _| !w.focus_visible())
     };
     w.simulate_keystrokes("right");
     assert!(!hidden(w));
-    w.cx.executor()
-        .advance_clock(crate::RING_IDLE + Duration::from_millis(1));
+    w.cx.executor().advance_clock(Duration::from_millis(3001));
     assert!(hidden(w));
     w.simulate_keystrokes("right");
     assert!(!hidden(w));

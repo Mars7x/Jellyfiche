@@ -313,12 +313,12 @@ impl Browser {
         .borrow()
         .base_handle
         .clone();
-        let previous = (measured.bounds(), measured.max_offset(), measured.offset());
+        let previous = (measured.bounds(), measured.max_offset());
         content = content.child(
             canvas(
                 |_, _, _| {},
                 move |_, _, w, _| {
-                    if previous != (measured.bounds(), measured.max_offset(), measured.offset()) {
+                    if previous != (measured.bounds(), measured.max_offset()) {
                         w.request_animation_frame();
                     }
                 },

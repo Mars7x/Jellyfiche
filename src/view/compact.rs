@@ -238,7 +238,7 @@ impl Browser {
         match old {
             OldPage::Browse => {
                 // Scrolled to where it was.
-                let top = self.browse_scroll.handle.offset().y;
+                let top = self.browse_scroll.handle.offset_now().y;
                 let list = div()
                     .flex_1()
                     .min_h_0()
@@ -249,7 +249,7 @@ impl Browser {
                 frame(over, list, header_edge(-f32::from(top)), false)
             }
             OldPage::Recent => {
-                let edge = header_edge(-f32::from(self.recent_scroll.handle.offset().y));
+                let edge = scrolled_edge(&self.recent_scroll.handle);
                 let recent = std::mem::replace(&mut self.here_mut().recent, true);
                 let page = self.recent_page(true, corner, cx);
                 self.here_mut().recent = recent;
@@ -548,9 +548,9 @@ impl Browser {
     /// Browse keeps its own fade.
     pub(super) fn page_edge(&mut self, w: &mut Window) -> f32 {
         // A folder a swipe brought is where it was left before it's listed.
-        let depth = match &self.arriving {
-            Some(left) if self.listing && self.entries.is_empty() => left.depth,
-            _ => -f32::from(self.page_scroll().offset().y),
+        let edge = match &self.arriving {
+            Some(left) if self.listing && self.entries.is_empty() => header_edge(left.depth),
+            _ => scrolled_edge(&self.page_scroll()),
         };
         let browse = self.phone && self.browse_root && !self.here().recent;
         let mut browse_edge = self.browse_edge.borrow_mut();
@@ -559,7 +559,7 @@ impl Browser {
         } else {
             &mut self.header_fade
         };
-        fade.retarget(header_edge(depth), self.animations);
+        fade.retarget(edge, self.animations);
         let (strength, moving) = fade.sample();
         if moving {
             w.request_animation_frame();
@@ -571,9 +571,10 @@ impl Browser {
     /// as the header's does, while the page shown runs on beneath.
     pub(super) fn tab_bar_edge(&self, w: &mut Window) -> f32 {
         let handle = self.page_scroll();
-        let below = f32::from(handle.max_offset().height) + f32::from(handle.offset().y);
+        let most = f32::from(handle.max_offset().height);
+        let edge = handle.offset_as(move |at| header_edge(most + f32::from(at.y)));
         let mut fade = self.tab_edge.borrow_mut();
-        fade.retarget(header_edge(below), self.animations);
+        fade.retarget(edge, self.animations);
         let (strength, moving) = fade.sample();
         if moving {
             w.request_animation_frame();

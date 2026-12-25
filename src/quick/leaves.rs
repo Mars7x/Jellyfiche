@@ -33,7 +33,7 @@ pub(super) struct Room {
 #[derive(Default)]
 pub(super) struct Places {
     room: Room,
-    zoom: f32,
+    pub(super) zoom: f32,
     /// Each page's top, and where the last one ends.
     tops: Vec<f32>,
     widths: Vec<f32>,
@@ -91,6 +91,12 @@ impl Places {
         after
             .saturating_sub(1)
             .min(self.widths.len().saturating_sub(1))
+    }
+    /// How far down a page goes on being the nearest.
+    pub(super) fn reach(&self, page: usize) -> Range<f32> {
+        let last = page + 1 >= self.widths.len();
+        let from = if page == 0 { f32::MIN } else { self.tops[page] };
+        from..if last { f32::MAX } else { self.tops[page + 1] }
     }
     /// The pages between two heights.
     pub(super) fn between(&self, from: f32, to: f32) -> Range<usize> {

@@ -42,9 +42,8 @@ impl Browser {
         // Scrolled, the places pass under the header with the edge every
         // header has, easing in and out as the file view's does.
         let edge = {
-            let depth = -f32::from(self.sidebar_scroll.handle.offset().y);
             let mut fade = self.sidebar_edge.borrow_mut();
-            fade.retarget(header_edge(depth), self.animations);
+            fade.retarget(scrolled_edge(&self.sidebar_scroll.handle), self.animations);
             let (strength, moving) = fade.sample();
             if moving {
                 w.request_animation_frame();

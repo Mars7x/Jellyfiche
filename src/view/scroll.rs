@@ -110,7 +110,7 @@ impl Browser {
     /// view, with how far down the view its row starts.
     pub(crate) fn zoom_anchor(&self) -> Option<(OsString, f32)> {
         let scroll = self.here().scroll.0.borrow().base_handle.clone();
-        let offset = f32::from(scroll.offset().y);
+        let offset = f32::from(scroll.offset_now().y);
         let pitch = self.row_pitch();
         let cols = self.cols.max(1);
         let name = self
@@ -183,7 +183,7 @@ impl Browser {
             reveal(&scroll, top, bottom);
         } else if let Some(to) = reveal_offset(&scroll, top, bottom) {
             // With motion off, there at once, not on the next frame.
-            let to = point(scroll.offset().x, px(to));
+            let to = point(scroll.offset_now().x, px(to));
             scroll.set_offset(to);
             scroll.glide_to(to);
         }

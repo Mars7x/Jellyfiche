@@ -21,7 +21,7 @@ Changes that someone using Jellyfiche would notice, newest first.
   use the arrows for the next file. On a phone, a tap on a file opens it there.
 - It shows PDFs, page after page, drawn as you scroll to them. Their text can be
   selected and copied, and holding Up or Down scrolls smoothly.
-- Zoom into anything with Ctrl and the wheel, two clicks, or Ctrl+Plus. Only the
+- Zoom into anything with a pinch, Ctrl and the wheel, two clicks, or Ctrl+Plus. Only the
   picture stays on screen until you tap.
 - Pictures are there at once, and sharpen. A file's name goes with it as you swipe.
 - It plays videos and music, with subtitles and a choice of speed, and shows moving
@@ -40,6 +40,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ### Scrolling
 
+- Scrolling a folder, Recent, the sidebar or a PDF takes less work.
 - The scroll bar is thinner and lighter, and squashes against its end as a page bounces.
 - A right-click menu too tall for the screen scrolls right to its edges, with the scroll
   bar showing.

@@ -98,7 +98,7 @@ impl Browser {
         let mut here = std::mem::replace(&mut self.here, Browsing::new(PathBuf::new()));
         let left = std::mem::take(&mut here.scroll);
         here.restore_offset
-            .get_or_insert_with(|| left.0.borrow().base_handle.offset());
+            .get_or_insert_with(|| left.0.borrow().base_handle.offset_now());
         KeptTab {
             here,
             page,

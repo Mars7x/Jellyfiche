@@ -196,8 +196,9 @@ whole again. HDR video is converted to normal range.
   shows are drawn and kept, the one in the middle first.
 - A page gets 12 seconds. One that fails, or brings the worker down, stays blank, and
   the next starts the worker again.
-- A page is painted in strips 512 pixels high, only those in sight, so a tall page
-  costs no more to scroll than a short one.
+- A page is painted in strips 512 pixels high, only those in sight or a screen away,
+  so a tall page costs no more to scroll than a short one. A wheel or a finger slides
+  them, and the window is only drawn again every quarter of a screen.
 - The same worker says where each letter is (`pdf_text.rs`), a page at a time once the
   pages in view are drawn. That's what is selected and copied.
 - Zoomed, pages are stretched until it settles, then drawn afresh at their new size.
@@ -380,11 +381,12 @@ of the logos in `assets/LICENSE`.
 Not supported yet:
 
 - In Quick look: following links in a PDF, selecting all its text or selecting by
-  touch, text in scans that have none, PDFs with a password, and pinching to zoom.
+  touch, text in scans that have none, and PDFs with a password.
 - In Quick look: H.264 with full colour (4:4:4), AV1 where the video chip has none,
   Windows Media Video, and video chips on Intel and AMD computers, where the processor
   decodes.
-- Dragging items by touch, and pinching to zoom.
+- Dragging items by touch, and pinching the files larger. Pinching in Quick look
+  hasn't been tried on real hardware.
 - Cut files from KDE's apps, which mark them in their own way.
 - Files offered only through the file transfer portal, when dropped on Jellyfiche.
 - Opening as the desktop's file manager when another app asks to show a file

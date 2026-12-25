@@ -582,6 +582,10 @@ const LIST_HEADER_H: f32 = skaera::widgets::collections::column_view::HEADER_HEI
 
 impl Render for Browser {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        {
+            self.drawn += 1;
+        }
         let is_pane = self.is_pane();
         if !is_pane {
             self.window_drag(w, cx);
@@ -1004,7 +1008,9 @@ impl Render for Browser {
                 .bottom(px(tabs + self.selection_bar_room()))
                 .child(self.operation_feedback(cx)),
         );
-        let root = root.child(self.ring.overlay(self.ring_shown(), self.animations));
+        // Skaera hides it once the keys have rested a while.
+        self.ring_drawn = self.keyboard && w.focus_visible();
+        let root = root.child(self.ring.overlay(self.ring_drawn, self.animations));
         if is_pane {
             return root.into_any_element();
         }

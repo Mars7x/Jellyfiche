@@ -124,7 +124,7 @@ impl Browsing {
                 offset: self
                     .restore_offset
                     .take()
-                    .unwrap_or_else(|| self.scroll.0.borrow().base_handle.offset()),
+                    .unwrap_or_else(|| self.scroll.0.borrow().base_handle.offset_now()),
             },
         }
     }
@@ -606,8 +606,6 @@ impl SavedSearch {
 }
 /// How long a finished job's message stays at the window's foot.
 const NOTICE_STAY: std::time::Duration = std::time::Duration::from_secs(4);
-/// How long the focus ring stays without key presses, as in GNOME.
-pub(crate) const RING_IDLE: std::time::Duration = std::time::Duration::from_secs(3);
 /// A list row's identity: name, inode and change version.
 type RowKey = (OsString, u64, Option<catalog::Version>);
 /// A copy or move waiting to run, kept while Jellyfiche asks about name clashes.
@@ -978,9 +976,11 @@ struct Browser {
     quick_search: Option<SavedSearch>,
     focus: FocusHandle,
     keyboard: bool,
-    /// The last key press; the focus ring fades after `RING_IDLE` without one.
-    ring_activity: std::time::Instant,
-    ring_timer: Option<Task<()>>,
+    /// Whether the focus ring was in the window as it was last drawn.
+    ring_drawn: bool,
+    /// How many times the window has been drawn.
+    #[cfg(test)]
+    drawn: usize,
     ring: focus::Ring,
     /// The window closes once its file operations are done: asked to close
     /// while they ran.
@@ -1505,8 +1505,9 @@ impl Browser {
             quick_search: None,
             focus,
             keyboard: false,
-            ring_activity: motion::now(),
-            ring_timer: None,
+            ring_drawn: false,
+            #[cfg(test)]
+            drawn: 0,
             ring: Default::default(),
             close_when_done: false,
             logout_hold: None,
@@ -1624,18 +1625,6 @@ impl Browser {
         browser.here_mut().reversed = order.reversed;
         browser.receive_available(initial_messages, cx);
         browser
-    }
-    /// Notes a key press: the focus ring shows, and fades `RING_IDLE` later.
-    fn ring_activity(&mut self, cx: &mut Context<Self>) {
-        self.ring_activity = motion::now();
-        self.ring_timer = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(RING_IDLE).await;
-            let _ = this.update(cx, |_, cx| cx.notify());
-        }));
-    }
-    /// Whether the focus ring is drawn: keyboard use, recently.
-    fn ring_shown(&self) -> bool {
-        self.keyboard && motion::elapsed(self.ring_activity) < RING_IDLE
     }
     fn enter_keyboard(&mut self) {
         self.keyboard = true;

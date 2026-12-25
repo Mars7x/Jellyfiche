@@ -507,6 +507,11 @@ pub fn header_edge(depth: f32) -> f32 {
     let t = (depth / 24.).clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
+/// The header's edge over a page scrolled as `scroll` is. The window is only
+/// drawn again for it while it changes.
+pub fn scrolled_edge(scroll: &skaera::ScrollHandle) -> f32 {
+    scroll.offset_as(|at| header_edge(-f32::from(at.y)))
+}
 
 /// Decorative media marker: the file tile remains the only activation target.
 pub fn video_marker(size: f32) -> Div {

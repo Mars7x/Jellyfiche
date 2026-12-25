@@ -129,8 +129,9 @@ music and text. On a phone, tap it. Left and Right, or a swipe, go to the next f
 - The name at the top opens a menu for the file. The app at the foot opens it there.
 - Up, Down, Page Up, Page Down, Home and End move through a PDF or a long text. The
   number at the foot is the PDF's page.
-- Ctrl and the wheel, or Ctrl+Plus and Ctrl+Minus, zoom. So do two clicks on a
-  picture. Drag or scroll to move about in it, and tap to have the buttons back.
+- Pinch to zoom, on a touchscreen or a touchpad, or use Ctrl and the wheel, Ctrl+Plus
+  and Ctrl+Minus, or two clicks on a picture. Drag or scroll to move about in it, and
+  tap to have the buttons back.
   Ctrl+0 shows it whole.
 - Drag over a PDF's text to select it, or click twice for a word and three times for a
   line. Ctrl+C copies it. A scan with no text of its own has none to select.
@@ -456,7 +457,7 @@ goes to the tabs, and Enter opens the one you're on.
   and the menu closes.
 - Swipe right to go back and left to go forward.
 
-You can't yet pinch to zoom with your fingers.
+In Quick look, pinch to zoom. You can't yet pinch the files themselves larger.
 
 ## Screen readers
 

@@ -256,7 +256,7 @@ impl Browser {
         } else {
             let over = header.children(self.empty_trash_row(cx));
             let edge = if to_recent {
-                header_edge(-f32::from(self.recent_scroll.handle.offset().y))
+                scrolled_edge(&self.recent_scroll.handle)
             } else {
                 left.as_ref().map_or(0., |left| header_edge(left.depth))
             };
@@ -313,7 +313,7 @@ impl Browser {
         let scroll = self.here().scroll.0.borrow().base_handle.clone();
         let cols = self.cols.max(1);
         let pitch = self.row_pitch();
-        let offset = f32::from(scroll.offset().y);
+        let offset = f32::from(scroll.offset_now().y);
         let first = ((-offset).max(0.) / pitch).floor() as usize;
         let count = ((f32::from(scroll.bounds().size.height) / pitch).ceil() as usize + 2) * cols;
         let entries: Vec<_> = self

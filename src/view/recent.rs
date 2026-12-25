@@ -552,7 +552,7 @@ impl Browser {
         let in_cards = self.recent_card_items();
         // With the first cards, what's above them comes back too.
         if index < in_cards && index + self.recent_lead() < self.recent_cards() {
-            let up = -f32::from(self.recent_scroll.handle.offset().y);
+            let up = -f32::from(self.recent_scroll.handle.offset_now().y);
             self.recent_scroll.reveal_by(up);
             return;
         }
@@ -564,7 +564,7 @@ impl Browser {
                     return;
                 };
                 let y = view.top()
-                    + self.recent_scroll.handle.offset().y
+                    + self.recent_scroll.handle.offset_now().y
                     + px(top + ListLayout::new(&list, self.zoom()).top(at));
                 let height = px(row_height(self.zoom()));
                 Bounds::new(point(view.left(), y), size(view.size.width, height))
@@ -1449,7 +1449,7 @@ impl RenderOnce for RecentViews {
                             {
                                 let scroll = scroll.clone();
                                 move |b, _, _| {
-                                    let page = scroll.bounds().top() + scroll.offset().y;
+                                    let page = scroll.bounds().top() + scroll.offset_now().y;
                                     rows_top.set(Some(f32::from(b.top() - page) + LIST_GAP));
                                 }
                             },

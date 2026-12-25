@@ -218,9 +218,6 @@ pub(crate) struct Picker {
     focus: FocusHandle,
     ring: Ring,
     keyboard: bool,
-    /// No key has been pressed for `RING_IDLE`: the focus ring hides.
-    ring_idle: bool,
-    ring_timer: Option<Task<()>>,
     _tasks: Vec<Task<()>>,
     _watches: Vec<Subscription>,
 }
@@ -343,8 +340,6 @@ impl Picker {
             focus,
             ring: Ring::default(),
             keyboard: false,
-            ring_idle: false,
-            ring_timer: None,
             _tasks: vec![pictures, gone],
             _watches: watches,
             ask,
