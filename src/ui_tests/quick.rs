@@ -865,6 +865,78 @@ fn a_swipe_past_the_last_file_goes_nowhere(cx: &mut TestAppContext) {
     until(w, |w| names(w, &browser).as_deref() == Some("a.txt"));
 }
 
+/// However hard it's flicked, the last file comes to rest where it is: it
+/// doesn't go by and come in again.
+#[skaera::test]
+fn a_hard_flick_stops_at_the_last_file(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        fs::write(root.path().join(name), name).unwrap();
+    }
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1000.), px(650.)));
+    look(w, &browser, "a.txt");
+    opened(w, &browser);
+    w.simulate_mouse_move(point(px(500.), px(325.)), None, Modifiers::default());
+    let mut clock = TestClock::freeze();
+    w.update(|_, c| c.set_animations_enabled(true));
+    w.simulate_event(fingers(0., 0., TouchPhase::Started));
+    for _ in 0..4 {
+        w.simulate_event(fingers(-90., 0., TouchPhase::Moved));
+        go_on(w, &mut clock, 1);
+    }
+    w.simulate_event(fingers(0., 0., TouchPhase::Ended));
+    let mut places = Vec::new();
+    for _ in 0..120 {
+        go_on(w, &mut clock, 1);
+        let quick = w.update(|_, c| browser.read(c).quick.clone().unwrap());
+        let (offset, last) = w.update(|_, c| quick.read(c).swiped_to());
+        if last {
+            places.push(offset);
+        }
+    }
+    // In from the one before, a little by at the most, and back.
+    assert!(places.len() > 60, "{places:?}");
+    let by = places.iter().copied().fold(0., f32::max);
+    assert!(by < 0.35, "{places:?}");
+    let first_by = places.iter().position(|at| *at >= 0.);
+    let after = &places[first_by.unwrap_or(places.len())..];
+    assert!(after.iter().all(|at| *at > -0.05), "{places:?}");
+    assert_eq!(places.last(), Some(&0.));
+}
+
+/// Fingers resting on a touchpad, which tells of no start, hold the last file
+/// where they have it.
+#[skaera::test]
+fn the_last_file_stays_with_the_fingers(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    for name in ["a.txt", "b.txt"] {
+        fs::write(root.path().join(name), name).unwrap();
+    }
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1000.), px(650.)));
+    look(w, &browser, "a.txt");
+    opened(w, &browser);
+    w.simulate_mouse_move(point(px(500.), px(325.)), None, Modifiers::default());
+    let mut clock = TestClock::freeze();
+    w.update(|_, c| c.set_animations_enabled(true));
+    let swiped_to = |w: &mut VisualTestContext| {
+        let quick = w.update(|_, c| browser.read(c).quick.clone().unwrap());
+        w.update(|_, c| quick.read(c).swiped_to())
+    };
+    while !swiped_to(w).1 {
+        w.simulate_event(fingers(-60., 0., TouchPhase::Moved));
+        go_on(w, &mut clock, 1);
+    }
+    let (held, _) = swiped_to(w);
+    assert!(held < -0.1, "{held}");
+    go_on(w, &mut clock, 12);
+    assert_eq!(swiped_to(w), (held, true));
+    w.simulate_event(fingers(0., 0., TouchPhase::Ended));
+    go_on(w, &mut clock, 90);
+    assert_eq!(swiped_to(w), (0., true));
+}
+
 /// Its controls hide themselves after a while: should that come as it closes,
 /// the folder keeps the keyboard.
 #[skaera::test]

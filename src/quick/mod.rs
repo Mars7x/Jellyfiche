@@ -190,6 +190,10 @@ pub(crate) struct QuickView {
     /// The ones before and after, ready to be swiped to.
     beside: [Option<Page>; 2],
     pager: PagerState,
+    /// Fingers are down, and may take the pages anywhere.
+    swiping: bool,
+    /// The pages come to rest on the first or the last file.
+    landing: bool,
     /// How large the window is, for laying pages out.
     room: Room,
     /// Where a PDF's first page is: its top, and the window's left.
@@ -248,6 +252,8 @@ impl QuickView {
             page: Page::waiting(item),
             beside: beside.map(|item| item.map(Page::waiting)),
             pager: PagerState::default(),
+            swiping: false,
+            landing: false,
             room: Room::default(),
             leaves_from: Rc::default(),
             zoom: Zoom::default(),
@@ -292,6 +298,11 @@ impl QuickView {
             Content::Playing(playing) => Some((playing.scrub.at(), playing.scrub.held())),
             _ => None,
         }
+    }
+    /// How far off its place the page is, and whether it's the last.
+    #[cfg(test)]
+    pub(crate) fn swiped_to(&self) -> (f32, bool) {
+        (self.pager.offset(), self.beside[1].is_none())
     }
     #[cfg(test)]
     pub(crate) fn set_text(&mut self, text: String) {
@@ -352,6 +363,10 @@ impl QuickView {
             let item = item?;
             Some(take(&item).unwrap_or_else(|| Page::waiting(item)))
         });
+        // The last that way: it's come half in already.
+        if !slides && !self.swiping && self.beside[usize::from(by > 0)].is_none() {
+            self.come_to_rest();
+        }
         // One left behind plays no more, and holds no picture.
         for page in about {
             page.let_go(cx);
@@ -998,11 +1013,15 @@ impl QuickView {
                 return false;
             }
             skaera::TouchPhase::Ended => {
+                self.swiping = false;
                 self.let_pull_go(w, cx);
                 // The pages, and what scrolls, hear of it too.
                 return false;
             }
-            skaera::TouchPhase::Moved => {}
+            // A touchpad tells of no start.
+            skaera::TouchPhase::Moved => {
+                self.swiping = matches!(event.delta, skaera::ScrollDelta::Pixels(_));
+            }
         }
         let on_bar = self.scrolled.is_some()
             || self
@@ -1044,6 +1063,27 @@ impl QuickView {
             cx.notify();
         }
         taken
+    }
+    /// A flick sends the pages on by several, whether there are as many files
+    /// or not: at the first and the last they come to rest, a little past it if
+    /// they were fast.
+    fn land(&mut self) {
+        if !self.pager.is_moving() {
+            self.swiping = false;
+        }
+        if self.swiping || !self.pager.is_moving() {
+            self.landing = false;
+            return;
+        }
+        let offset = self.pager.offset();
+        let [first, last] = self.beside.each_ref().map(Option::is_none);
+        if !self.landing && (first && offset < 0. || last && offset > 0.) {
+            self.come_to_rest();
+        }
+    }
+    fn come_to_rest(&mut self) {
+        self.landing = true;
+        self.pager.slide(0);
     }
     fn let_pull_go(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.flight.lifted(self.room.height) {
@@ -2084,7 +2124,8 @@ impl QuickView {
                         };
                         let (down, hold, moved) = (paints.clone(), paints.clone(), paints.clone());
                         let (up, left, wheel) = (paints.clone(), paints.clone(), paints);
-                        let (pressed, held, over) = (hitbox.clone(), hitbox.clone(), hitbox.clone());
+                        let (pressed, held, over) =
+                            (hitbox.clone(), hitbox.clone(), hitbox.clone());
                         w.on_mouse_event(move |event: &MouseDownEvent, phase, w, cx| {
                             if phase.bubble()
                                 && event.button == MouseButton::Left
@@ -3220,6 +3261,7 @@ impl Render for QuickView {
                 let _ = view.update(cx, |view, cx| view.send(Cmd::QuickTurn(by), w, cx));
             }
         });
+        self.land();
         self.step_zoom(w, cx);
         self.step_drive(w);
         self.step_choosing(w);
