@@ -1,6 +1,7 @@
 //! A video or sound playing in the quick view: the player, and what the seek
 //! bar shows of it.
 use super::{
+    film,
     scrub::Scrub,
     seek::{self, CELL_SIZE},
     trim,
@@ -9,24 +10,26 @@ use jellyfiche_player::{
     chip::Frame,
     player::{Player, Shown},
     source::Picture,
-    strip::{Strip, Want},
+    strip::{Small, Strip, Want},
 };
 use skaera::{
     Bounds, ContentMask, Corners, Pixels, RenderImage, Shapes, VideoColour, VideoFrame, Window, px,
-    size,
+    size, widgets::motion,
 };
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
     fs::File,
     io,
-    path::Path,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 const SECOND: f64 = 1e9;
+/// How long a small picture takes to come in over the one before it.
+const COMES: Duration = Duration::from_millis(220);
 
 /// Where the seek bar is, going on by itself while the video plays.
 pub(super) struct Bar {
@@ -59,13 +62,33 @@ pub(super) struct Heard {
     pub(super) said: bool,
 }
 
+/// What it takes to play a file, opened off the window's thread.
+pub(super) struct Opened {
+    path: PathBuf,
+    player: Player,
+    strip: Option<Strip>,
+    /// The small pictures of all of it, if they were kept.
+    kept: Vec<(Want, Small)>,
+}
+/// A small picture, and since when it's been there; `None` for one that was
+/// from the start.
+type Came = (Arc<RenderImage>, Option<Instant>);
+
 pub(crate) struct Playing {
+    path: PathBuf,
     pub(super) player: Rc<Player>,
     pub(super) length: f64,
     pub(super) strip: Option<Strip>,
     /// The small pictures on its strip, those no longer on it, and how many
     /// there have been.
-    pub(super) small: BTreeMap<Want, Arc<RenderImage>>,
+    pub(super) small: BTreeMap<Want, Came>,
+    /// Those of all of it, to keep once they're all made.
+    whole: BTreeMap<Want, Arc<Small>>,
+    /// They're kept already.
+    kept: bool,
+    hovered: bool,
+    /// Those that come are to fade in.
+    animate: bool,
     gone: Vec<Arc<RenderImage>>,
     made: usize,
     /// How wide the strip is.
@@ -97,18 +120,33 @@ impl Playing {
     pub(super) fn open(
         path: &Path,
         woken: impl Fn() + Clone + Send + 'static,
-    ) -> io::Result<(Player, Option<Strip>)> {
+    ) -> io::Result<Opened> {
         let file = File::open(path)?;
         let player = Player::open(file.try_clone()?, path, woken.clone())?;
         let strip = player
             .about
             .picture
             .is_some()
-            .then(|| Strip::open(file, woken).ok())
+            .then(|| Strip::open(file, player.round.clone(), woken).ok())
             .flatten();
-        Ok((player, strip))
+        let kept = match strip.is_some() {
+            true => film::kept(path, player.about.length),
+            false => Vec::new(),
+        };
+        Ok(Opened {
+            path: path.to_owned(),
+            player,
+            strip,
+            kept,
+        })
     }
-    pub(super) fn new((player, strip): (Player, Option<Strip>)) -> Self {
+    pub(super) fn new(opened: Opened) -> Self {
+        let Opened {
+            path,
+            player,
+            strip,
+            kept,
+        } = opened;
         let length = player.about.length as f64 / SECOND;
         let frame = player
             .about
@@ -117,11 +155,20 @@ impl Playing {
             // Sound has none: a tenth of a second is as fine as it goes.
             .map_or(0.1, |picture| picture.frame as f64 / SECOND);
         player.play();
+        let small: BTreeMap<Want, Came> = kept
+            .iter()
+            .filter_map(|(want, small)| Some((*want, (trim::picture(small)?, None))))
+            .collect();
         Playing {
+            path,
+            kept: !small.is_empty(),
+            whole: BTreeMap::new(),
+            hovered: false,
+            animate: true,
             player: Rc::new(player),
             length,
             strip,
-            small: BTreeMap::new(),
+            small,
             gone: Vec::new(),
             made: 0,
             width: 300.,
@@ -171,7 +218,10 @@ impl Playing {
     /// what's round it is to be drawn again too.
     pub(super) fn heard(&mut self) -> Heard {
         let shown = self.player.shown();
-        if !self.scrub.held() {
+        // Until it has come to where a finger let go, what shows may be from
+        // further on, and the bar stays.
+        let comes = shown.seeking && self.picture().is_some();
+        if !self.scrub.held() && !comes {
             self.scrub.follow(shown.at as f64 / SECOND);
             let speed = match shown.playing && !shown.seeking {
                 true => self.speed,
@@ -235,41 +285,90 @@ impl Playing {
                 size: CELL_SIZE,
             })
         };
-        let whole = (0., self.length);
         let window = self.scrub.window();
         let mut wants: Vec<Want> = Vec::new();
         // As it opens there'd be others for each frame of it.
-        if window != whole && self.scrub.held() && self.scrub.settled() {
+        if window != (0., self.length) && self.scrub.held() && self.scrub.settled() {
             wants.extend(of(window));
         }
-        wants.extend(of(whole).map(|want| Want {
-            exact: false,
-            ..want
-        }));
-        strip.want(wants.clone());
+        let (length, frame) = self
+            .player
+            .about
+            .picture
+            .as_ref()
+            .map_or((0, 1), |picture| (self.player.about.length, picture.frame));
+        let short = film::is_short(length, frame);
+        wants.extend(film::wants(length, false));
+        if short && !self.kept {
+            wants.extend(film::wants(length, true));
+        }
         for want in &wants {
             if !self.small.contains_key(want)
-                && let Some(image) = strip.wanted(want).and_then(|small| trim::picture(&small))
+                && let Some(small) = strip.wanted(want)
+                && let Some(image) = trim::picture(&small)
             {
-                self.small.insert(*want, image);
+                self.small.insert(*want, (image, Some(motion::now())));
                 self.made += 1;
+                if !self.kept {
+                    self.whole.insert(*want, small);
+                }
+            }
+        }
+        let missing = |want: &&Want| !self.small.contains_key(want);
+        strip.want(wants.iter().filter(missing).copied().collect());
+        if !self.kept {
+            let last = film::wants(length, short);
+            if last.iter().all(|want| self.whole.contains_key(want)) {
+                self.kept = true;
+                let mut all = std::mem::take(&mut self.whole);
+                all.retain(|want, _| last.contains(want));
+                let (path, all) = (self.path.clone(), all.into_values().collect::<Vec<_>>());
+                let keep = move || film::keep(&path, &all);
+                // Unkept, they're made again the next time.
+                let _ = std::thread::Builder::new()
+                    .name("strip keeper".into())
+                    .spawn(keep);
             }
         }
         // Until it has closed, those it was open on are still seen.
         if self.scrub.settled() {
-            let far = |want: &Want, _: &mut Arc<RenderImage>| !wants.contains(want);
-            let far = self.small.extract_if(.., far).map(|(_, image)| image);
+            // The very frames of a short one stay once they're kept.
+            let whole = |want: &Want| film::wants(length, want.exact).contains(want);
+            let far = |want: &Want, _: &mut Came| !wants.contains(want) && !(short && whole(want));
+            let far = self.small.extract_if(.., far).map(|(_, (image, _))| image);
             self.gone.extend(far);
         }
     }
-    /// The small picture nearest a time, of those there are.
-    pub(super) fn nearest(&self, at: f64) -> Option<Arc<RenderImage>> {
+    /// The small pictures nearest a time, of those there are, and how far in
+    /// each has come: what's there already, and the one coming in over it.
+    pub(super) fn nearest(&self, at: f64) -> Vec<(Arc<RenderImage>, f32)> {
         let at = (at * SECOND) as i64;
-        let near = |(want, _): &(&Want, &Arc<RenderImage>)| (want.at - at).abs();
-        self.small
-            .iter()
-            .min_by_key(near)
-            .map(|(_, image)| image.clone())
+        let near = |(want, _): &(&Want, &Came)| ((want.at - at).abs(), !want.exact);
+        let (mut before, mut last) = (None, None);
+        for (want, came) in &self.small {
+            let (one, seen) = ((want, came), self.seen(came));
+            let nearer =
+                |than: Option<(&Want, &Came)>| than.is_none_or(|than| near(&one) < near(&than));
+            if seen >= 1. && nearer(before) {
+                before = Some(one);
+            }
+            if nearer(last) {
+                last = Some(one);
+            }
+        }
+        let coming = last.filter(|(_, came)| self.seen(came) < 1.);
+        let both = before.into_iter().chain(coming);
+        both.map(|(_, came)| (came.0.clone(), self.seen(came)))
+            .collect()
+    }
+    /// How far a small picture has come in, from 0 to 1.
+    fn seen(&self, (_, since): &Came) -> f32 {
+        match since {
+            Some(since) if self.animate => {
+                (motion::elapsed(*since).as_secs_f32() / COMES.as_secs_f32()).min(1.)
+            }
+            _ => 1.,
+        }
     }
     /// The small pictures no longer wanted.
     pub(super) fn stale(&mut self) -> Vec<Arc<RenderImage>> {
@@ -293,22 +392,39 @@ impl Playing {
         }
         self.scrub.press(x, reach, Instant::now());
         // The frames round here are made before it's moved.
-        self.moved(false);
+        self.moved();
+    }
+    /// A pointer is over the bar, or isn't.
+    pub(super) fn hover(&mut self, over: bool) {
+        if std::mem::replace(&mut self.hovered, over) != over {
+            self.player.await_finger(over);
+        }
     }
     pub(super) fn drag(&mut self, x: f64) {
         self.scrub.drag(x, Instant::now());
-        self.moved(false);
+        self.moved();
     }
     pub(super) fn release(&mut self) {
+        // A place on the strip says no more than what a point of it shows.
+        let within = self.scrub.window().1 / f64::from(self.width.max(1.));
         self.scrub.release(Instant::now());
-        self.moved(true);
+        self.bar.set(self.scrub.at(), 0.);
+        let to = ((self.scrub.at() + self.frame() / 4.) * SECOND) as i64;
+        let plays = std::mem::take(&mut self.resumes);
+        self.player.settle(to, (within * SECOND) as i64, plays);
+        if plays {
+            self.player.play();
+        }
+        self.gather();
     }
     /// Goes on with what the strip does by itself; whether there's more.
     pub(super) fn run_on(&mut self, animate: bool) -> bool {
         let (was, settled) = (self.scrub.at(), self.scrub.settled());
         let on = self.scrub.step(Instant::now(), animate);
+        self.animate = animate;
+        let on = on || self.small.values().any(|came| self.seen(came) < 1.);
         if self.scrub.held() && self.scrub.at() != was {
-            self.moved(false);
+            self.moved();
         } else if self.scrub.settled() != settled {
             self.gather();
         }
@@ -338,19 +454,12 @@ impl Playing {
         self.player
             .go(((self.scrub.at() + self.frame() / 4.) * SECOND) as i64);
     }
-    /// The bar has moved: the video goes there, exactly once it's `there`.
-    fn moved(&mut self, there: bool) {
+    /// The bar has moved under a finger: the video goes along.
+    fn moved(&mut self) {
         self.bar.set(self.scrub.at(), 0.);
         // Into the frame, as its start may be rounded to the one before.
         let to = ((self.scrub.at() + self.frame() / 4.) * SECOND) as i64;
-        if there {
-            self.player.go(to);
-            if std::mem::take(&mut self.resumes) {
-                self.player.play();
-            }
-        } else {
-            self.player.pass(to);
-        }
+        self.player.pass(to);
         self.gather();
     }
     pub(super) fn set_speed(&mut self, speed: f64) {

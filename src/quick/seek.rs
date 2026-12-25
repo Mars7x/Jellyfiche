@@ -83,12 +83,14 @@ pub(super) fn paint(bounds: Bounds<Pixels>, playing: &Playing, w: &mut Window, c
         w.paint_quad(fill(area, white().opacity(0.08)));
         if has_picture {
             for cell in cells(window, playing.length, width) {
-                if let Some(image) = playing.nearest(cell.at) {
-                    let at = Bounds::new(
-                        point(left + px(cell.left), top),
-                        size(px(cell.width), px(tall)),
-                    );
-                    let _ = w.paint_image(at, Corners::default(), image, 0, false);
+                let at = Bounds::new(
+                    point(left + px(cell.left), top),
+                    size(px(cell.width), px(tall)),
+                );
+                for (image, seen) in playing.nearest(cell.at) {
+                    w.with_element_opacity(Some(seen), |w| {
+                        let _ = w.paint_image(at, Corners::default(), image, 0, false);
+                    });
                 }
             }
         }

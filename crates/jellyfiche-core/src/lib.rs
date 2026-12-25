@@ -15,6 +15,7 @@ pub mod drag_motion;
 pub mod edited;
 pub mod extract;
 pub mod file_types;
+pub mod film_strips;
 pub mod folder_preview;
 pub mod formerly;
 pub mod item_press;

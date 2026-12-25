@@ -110,6 +110,7 @@ impl Soft {
             times: Times::default(),
             first: None,
             references: 0,
+            some: false,
         };
         let stopped = stop.clone();
         std::thread::Builder::new()
@@ -315,6 +316,8 @@ struct Work {
     first: Option<Time>,
     /// How many frames others are made from it's had, up to two.
     references: u8,
+    /// A frame has come out.
+    some: bool,
 }
 impl Work {
     fn decode(&mut self, given: Given) -> io::Result<()> {
@@ -353,7 +356,15 @@ impl Work {
             } => {
                 for unit in rust_h264::nal::parse_annex_b(&units(sets, *prefix, &packet)?) {
                     // A broken part is a blemish, not the end.
-                    for (frame, at) in decoder.decode_nal_with_meta(&unit, at).unwrap_or_default() {
+                    let frames = match decoder.decode_nal_with_meta(&unit, at) {
+                        Ok(frames) => frames,
+                        // But one written in a way it can't read never shows.
+                        Err(rust_h264::error::DecodeError::Unsupported(_)) if !self.some => {
+                            return Err(io::ErrorKind::Unsupported.into());
+                        }
+                        Err(_) => continue,
+                    };
+                    for (frame, at) in frames {
                         self.h264(&frame, at)?;
                     }
                 }
@@ -572,6 +583,7 @@ impl Work {
         less: (usize, usize),
         planes: [Plane; 3],
     ) -> io::Result<()> {
+        self.some = true;
         // Where the packets' times aren't when they show, the order says.
         let Some(at) = self.times.take(at.filter(|_| !self.picture.unordered)) else {
             return Ok(());

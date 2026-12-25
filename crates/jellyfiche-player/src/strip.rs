@@ -7,8 +7,9 @@
 //! itself. The very frame is made for those that ask ([`Want::exact`]).
 use crate::{
     Time,
-    chip::Frame,
-    decode::Decoder,
+    chip::{Frame, Shape},
+    decode::{Decoder, Turn},
+    reel::Round,
     source::{Colour, Source},
 };
 use std::{
@@ -21,7 +22,7 @@ use std::{
 
 const SECOND: Time = 1_000_000_000;
 /// A keyframe takes this long at the most, or its second goes without.
-const LONGEST: Duration = Duration::from_millis(600);
+pub(crate) const LONGEST: Duration = Duration::from_millis(600);
 
 /// A small upright picture, its middle cut to the shape asked for: blue,
 /// green, red and a full alpha.
@@ -69,8 +70,9 @@ impl State {
 }
 
 impl Strip {
+    /// `round` is the player's, whose frames do as well as any made here.
     /// `woken` is called on the strip's thread when there's another picture.
-    pub fn open(file: File, woken: impl Fn() + Send + 'static) -> io::Result<Self> {
+    pub fn open(file: File, round: Round, woken: impl Fn() + Send + 'static) -> io::Result<Self> {
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             asked: Condvar::new(),
@@ -80,7 +82,7 @@ impl Strip {
             .name("video strip".into())
             .spawn(move || {
                 // Without one, the bar shows its middle alone.
-                let _ = make(file, &shared, &woken);
+                let _ = make(file, &shared, &round, &woken);
             })?;
         Ok(strip)
     }
@@ -109,7 +111,7 @@ impl Drop for Strip {
 /// A keyframe's time, the size it was asked for at, and its picture.
 type Made = (Time, (u32, u32), Option<Arc<Small>>);
 
-fn make(file: File, shared: &Shared, woken: &dyn Fn()) -> io::Result<()> {
+fn make(file: File, shared: &Shared, round: &Round, woken: &dyn Fn()) -> io::Result<()> {
     let mut source = Source::open(Arc::new(file))?;
     let mut chip = None;
     // Times between two keyframes show the same one.
@@ -144,27 +146,96 @@ fn make(file: File, shared: &Shared, woken: &dyn Fn()) -> io::Result<()> {
             |frame: &Frame, size| shrink(frame, picture.colour, picture.turn, size).map(Arc::new);
         if want.exact {
             before = None;
+            let left = || {
+                let state = shared.state();
+                state.over || !state.wants.contains(&want)
+            };
+            let had = |want: &Want| {
+                let small = round.small(want.at, want.size, picture.colour, picture.turn);
+                small.map(Arc::new)
+            };
+            // While a finger's own frames are made, it's likely among them.
+            let mut found = had(&want);
+            while found.is_none() && Turn::Bar.waits() && !left() {
+                std::thread::sleep(Duration::from_millis(8));
+                found = had(&want);
+            }
+            if found.is_some() {
+                shared.state().had.insert(want, found);
+                woken();
+                continue;
+            }
             let made = walk
-                .to(want.at, &mut source, chip)?
+                .to(want.at, &mut source, chip, &left)?
                 .and_then(|frame| small(frame, want.size));
+            if left() {
+                continue;
+            }
             shared.state().had.insert(want, made);
             woken();
             continue;
         }
+        let _working = Turn::Bar.take();
         let (at, wide) = (want.at, want.size);
         walk = Walk::default();
         let key = source.seek(at)?;
         let made = match &before {
             Some((at, was, made)) if (*at, *was) == (key, wide) => made.clone(),
             _ => {
-                chip.flush()?;
-                first(&mut source, chip)?.and_then(|frame| small(&frame, wide))
+                let frame = match source.next()? {
+                    Some(packet) => chip.alone(packet, LONGEST)?,
+                    None => None,
+                };
+                frame.and_then(|frame| small(&frame, wide))
             }
         };
         before = Some((key, wide, made.clone()));
         shared.state().had.insert(want, made);
         woken();
     }
+}
+
+/// Makes small pictures of a video that isn't open, with rests between them:
+/// there may be others at work. `wants` says which, from its length and how
+/// long a frame shows. `None` if `left` says it's no longer wanted, or it
+/// can't.
+pub fn ahead(
+    file: File,
+    wants: impl FnOnce(Time, Time) -> Vec<Want>,
+    left: impl Fn() -> bool,
+) -> Option<Vec<Arc<Small>>> {
+    const REST: Duration = Duration::from_millis(25);
+    let mut source = Source::open(Arc::new(file)).ok()?;
+    let picture = source.picture.clone();
+    let mut chip = Decoder::open(&picture).ok()?;
+    let mut made: Vec<Arc<Small>> = Vec::new();
+    let (mut before, mut walk) = (None, Walk::default());
+    let _working = Turn::Ahead.take();
+    for want in wants(source.length, picture.frame) {
+        while Turn::Ahead.waits() && !left() {
+            std::thread::sleep(REST);
+        }
+        if left() {
+            return None;
+        }
+        if want.exact {
+            let frame = walk.to(want.at, &mut source, &mut chip, &left).ok()??;
+            let small = shrink(frame, picture.colour, picture.turn, want.size)?;
+            made.push(Arc::new(small));
+            continue;
+        }
+        let key = source.seek(want.at).ok()?;
+        if let Some(last) = made.last().filter(|_| before == Some(key)) {
+            made.push(last.clone());
+            continue;
+        }
+        let frame = chip.alone(source.next().ok()??, LONGEST).ok()??;
+        let small = shrink(&frame, picture.colour, picture.turn, want.size)?;
+        made.push(Arc::new(small));
+        before = Some(key);
+        std::thread::sleep(REST);
+    }
+    Some(made)
 }
 
 /// Goes through a video to one exact frame after another. Those on the way
@@ -184,23 +255,36 @@ impl Walk {
         to: Time,
         source: &mut Source,
         chip: &mut Decoder,
+        left: &impl Fn() -> bool,
     ) -> io::Result<Option<&Frame>> {
         /// A frame can take this long to come, far from a keyframe.
-        const LONGEST: Duration = Duration::from_millis(2500);
+        const LONGEST: Duration = Duration::from_secs(6);
         /// A frame shows no longer than this, or it's told too late.
         const SHOWS: Time = SECOND / 4;
         let here = self.at.as_ref().map(|frame| frame.at);
         let on = here.is_some_and(|at| (at..at + SECOND).contains(&to));
         if !on || !self.going {
             source.seek(to)?;
-            chip.flush()?;
+            chip.restart()?;
             *self = Walk {
                 going: true,
                 ..Walk::default()
             };
         }
-        let (since, mut given) = (Instant::now(), self.at.is_some());
+        let (mut since, mut given) = (Instant::now(), self.at.is_some());
+        let _working = Turn::Bar.take();
         while since.elapsed() < LONGEST {
+            if left() {
+                // The next begins afresh.
+                *self = Walk::default();
+                return Ok(None);
+            }
+            if Turn::Bar.waits() {
+                const WAIT: Duration = Duration::from_millis(5);
+                std::thread::sleep(WAIT);
+                since += WAIT;
+                continue;
+            }
             if self.next.as_ref().is_some_and(|next| next.at > to) {
                 break;
             }
@@ -237,54 +321,36 @@ impl Walk {
     }
 }
 
-/// The first frame to come out.
-pub(crate) fn first(source: &mut Source, chip: &mut Decoder) -> io::Result<Option<Frame>> {
-    let since = Instant::now();
-    let mut given = 0;
-    while since.elapsed() < LONGEST {
-        if chip.hungry()? {
-            // The keyframe alone, then the end: the chip needn't be given
-            // those after it to be told there are none before it to wait for.
-            match source.next()?.filter(|_| given == 0) {
-                Some(packet) => chip.give(packet, true)?,
-                None => chip.finish()?,
-            }
-            given += 1;
-        }
-        if let Some(frame) = chip.frame()? {
-            return Ok(Some(frame));
-        }
-        if chip.finished() {
-            break;
-        }
-        chip.wait(Duration::from_millis(5))?;
-    }
-    Ok(None)
-}
-
 /// A frame shrunk, turned upright, and cut to the shape of `size`.
 fn shrink(frame: &Frame, colour: Colour, turn: u8, size: (u32, u32)) -> Option<Small> {
-    let shape = frame.shape;
-    let (width, height) = (shape.width as usize, shape.height as usize);
-    let stride = shape.stride as usize;
-    let read = |bytes: &[u8]| {
-        shrink_bytes(
-            |at| match shape.deep {
-                true => f32::from(u16::from_le_bytes([bytes[at], bytes[at + 1]]) >> 6) / 1023.,
-                false => f32::from(bytes[at]) / 255.,
-            },
-            (width, height, stride, shape.chroma as usize),
-            1 + usize::from(shape.deep),
-            colour,
-            turn,
-            size,
-        )
-    };
+    let read = |bytes: &[u8]| shrunk(bytes, frame.shape, colour, turn, size);
     let small = frame.read(read).ok()?;
     Some(Small {
         at: frame.at,
         ..small
     })
+}
+
+/// The same, of a frame's bytes laid out as `shape` says.
+pub(crate) fn shrunk(
+    bytes: &[u8],
+    shape: Shape,
+    colour: Colour,
+    turn: u8,
+    size: (u32, u32),
+) -> Small {
+    let (width, height) = (shape.width as usize, shape.height as usize);
+    shrink_bytes(
+        |at| match shape.deep {
+            true => f32::from(u16::from_le_bytes([bytes[at], bytes[at + 1]]) >> 6) / 1023.,
+            false => f32::from(bytes[at]) / 255.,
+        },
+        (width, height, shape.stride as usize, shape.chroma as usize),
+        1 + usize::from(shape.deep),
+        colour,
+        turn,
+        size,
+    )
 }
 
 fn shrink_bytes(

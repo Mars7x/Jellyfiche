@@ -9,17 +9,17 @@
 use crate::{
     Time,
     chip::{Back, Frame, Shape, kernel as k},
-    decode::Decoder,
+    decode::{Decoder, Turn},
     soft::Pool,
-    source::Source,
-    strip,
+    source::{Colour, Source},
+    strip::{self, Small},
 };
 use std::{
     collections::BTreeMap,
     fs::File,
     io,
     ops::Range,
-    sync::{Arc, Condvar, Mutex, MutexGuard},
+    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak},
     time::{Duration, Instant},
 };
 
@@ -32,6 +32,11 @@ const LONG: u32 = 800;
 const LINGERS: Duration = Duration::from_secs(4);
 /// A finger that hasn't moved for this long has stopped.
 const STOPPED: Duration = Duration::from_millis(50);
+/// A frame this far from its keyframe takes a while.
+const FAR: Time = 250_000_000;
+/// A finger this many times as fast as frames can be made is shown keyframes
+/// alone.
+const PASSES: f64 = 4.;
 /// The share of the frames kept for where the finger's going.
 const AHEAD: f64 = 0.65;
 
@@ -48,9 +53,13 @@ struct State {
     back: bool,
     moved: Option<Instant>,
     on: bool,
+    /// A finger's likely to come: the chip's kept at hand.
+    awaited: bool,
     over: bool,
     /// By their times, each with when the next one shows.
     kept: BTreeMap<Time, (Time, Arc<Mini>)>,
+    /// The last one made under the finger, as it came: the film's own size.
+    whole: Option<Arc<Frame>>,
 }
 impl State {
     /// How fast the finger goes now: one that has stopped says nothing more.
@@ -105,6 +114,30 @@ impl Shared {
             .unwrap_or_else(|broken| broken.into_inner())
     }
 }
+/// The frames a player has round a finger, for its seek bar's own pictures:
+/// none, until there's been one.
+#[derive(Clone, Default)]
+pub struct Round(Arc<Mutex<Weak<Shared>>>);
+impl Round {
+    /// A small picture of the frame that shows at `at`, if that's one.
+    pub(crate) fn small(
+        &self,
+        at: Time,
+        size: (u32, u32),
+        colour: Colour,
+        turn: u8,
+    ) -> Option<Small> {
+        let shared = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let shared = shared.upgrade()?;
+        let (from, mini) = {
+            let state = shared.state();
+            let (from, mini) = state.shows(at)?;
+            (from, mini.clone())
+        };
+        let small = strip::shrunk(&mini.bytes, mini.shape, colour, turn, size);
+        Some(Small { at: from, ..small })
+    }
+}
 pub(crate) struct Reel {
     shared: Arc<Shared>,
     pool: Arc<Pool>,
@@ -116,7 +149,7 @@ impl Drop for Reel {
     }
 }
 impl Reel {
-    pub fn open(file: Arc<File>) -> io::Result<Self> {
+    pub fn open(file: Arc<File>, round: &Round) -> io::Result<Self> {
         let pool = Arc::<Pool>::default();
         // Whether this computer can show them at all.
         pool.back(Some(pool.take(4096)?));
@@ -124,6 +157,7 @@ impl Reel {
             state: Mutex::default(),
             asked: Condvar::new(),
         });
+        *round.0.lock().unwrap_or_else(PoisonError::into_inner) = Arc::downgrade(&shared);
         let of = shared.clone();
         std::thread::Builder::new()
             .name("video reel".into())
@@ -155,6 +189,16 @@ impl Reel {
         (state.at, state.moved, state.on) = (at, Some(now), true);
         self.shared.asked.notify_one();
     }
+    /// A pointer's come over the bar, with the film at `at`, or gone from it:
+    /// what takes time to begin is done before it's pressed.
+    pub fn await_finger(&self, at: Time, comes: bool) {
+        let mut state = self.shared.state();
+        state.awaited = comes;
+        if !state.on {
+            state.at = at;
+        }
+        self.shared.asked.notify_one();
+    }
     /// The finger's gone.
     pub fn rest(&self) {
         let mut state = self.shared.state();
@@ -164,6 +208,10 @@ impl Reel {
     /// How much film the finger goes through in a moment.
     pub fn soon(&self) -> Time {
         (self.shared.state().pace() * 0.12 * SECOND) as Time
+    }
+    /// Whether it has the frame that shows at `at`.
+    pub fn has(&self, at: Time) -> bool {
+        self.shared.state().shows(at).is_some()
     }
     pub fn works(&self) -> bool {
         !self.shared.state().over
@@ -180,14 +228,17 @@ impl Reel {
         before.into_iter().chain(after).min_by_key(off)
     }
     /// The frame of that time, to show.
-    pub fn frame(&self, at: Time) -> io::Result<Frame> {
+    pub fn frame(&self, at: Time) -> io::Result<Arc<Frame>> {
         let mini = {
             let state = self.shared.state();
+            if let Some(whole) = state.whole.as_ref().filter(|whole| whole.at == at) {
+                return Ok(whole.clone());
+            }
             let kept = state.kept.get(&at);
             kept.map(|(_, mini)| mini.clone())
                 .ok_or(io::ErrorKind::NotFound)?
         };
-        self.pool.frame(at, mini.shape, &mini.bytes)
+        self.pool.frame(at, mini.shape, &mini.bytes).map(Arc::new)
     }
 }
 
@@ -213,7 +264,8 @@ struct Work<'a> {
 /// What to do next.
 enum Next {
     /// The keyframe before a time: the finger's too fast for more.
-    Key(Time),
+    /// Or one that's near enough to it.
+    Key(Time, Time),
     /// Every frame there: to where, and which of those on the way are kept.
     Fill {
         at: Time,
@@ -245,11 +297,25 @@ impl<'a> Work<'a> {
 
     fn run(&mut self) -> io::Result<()> {
         loop {
-            let (next, fast) = {
+            let (next, fast, round) = {
                 let mut state = self.shared.state();
                 loop {
                     if state.over {
                         return Ok(());
+                    }
+                    if !state.on && state.awaited && self.chip.is_none() {
+                        let at = state.at;
+                        drop(state);
+                        if !self.key(at, 0)? {
+                            self.chip = Some(Decoder::open(&self.source.picture)?);
+                        }
+                        state = self.shared.state();
+                        continue;
+                    }
+                    if !state.on && state.awaited {
+                        let waited = self.shared.asked.wait(state);
+                        state = waited.unwrap_or_else(|broken| broken.into_inner());
+                        continue;
                     }
                     if !state.on {
                         // The chip is let go of, for others.
@@ -261,29 +327,47 @@ impl<'a> Work<'a> {
                         state = again;
                         if late.timed_out() && !state.on {
                             state.kept.clear();
+                            state.whole = None;
                         }
                         continue;
                     }
                     let fast = state.pace() > 0.8 * self.pace;
-                    if let Some(next) = self.next(&state, fast) {
-                        break (next, fast);
+                    let round = !fast && state.shows(state.at).is_some();
+                    let waits = round && Turn::Round.waits();
+                    if !waits && let Some(next) = self.next(&state, fast) {
+                        break (next, fast, round);
                     }
-                    let wait = Duration::from_millis(200);
+                    let wait = Duration::from_millis(if waits { 4 } else { 200 });
                     let waited = self.shared.asked.wait_timeout(state, wait);
                     state = waited.unwrap_or_else(|broken| broken.into_inner()).0;
                 }
             };
+            let _working = if round { Turn::Round } else { Turn::Now }.take();
             match next {
-                Next::Key(at) => {
-                    if self.key(at)? {
+                Next::Key(at, near) => {
+                    if self.key(at, near)? {
                         continue;
                     }
+                    let state = self.shared.state();
+                    if state.pace() > PASSES * self.pace {
+                        // Frames begun here would come once it's long past.
+                        let wait = Duration::from_millis(4);
+                        drop(self.shared.asked.wait_timeout(state, wait));
+                        continue;
+                    }
+                    drop(state);
                     // That one's there. Between it and the next, what can be.
                     let keep = at - self.window(AHEAD)..at + self.window(AHEAD);
                     let until = at + self.window(AHEAD) / 2;
                     self.fill(at, until, &keep, fast)?;
                 }
-                Next::Fill { at, until, keep } => self.fill(at, until, &keep, fast)?,
+                Next::Fill { at, until, keep } => {
+                    // Far from its keyframe, that's shown on the way.
+                    if !round && !self.goes_on_to(at) && at - self.scout.seek(at)? > FAR {
+                        self.key(at, 0)?;
+                    }
+                    self.fill(at, until, &keep, fast)?;
+                }
             }
         }
     }
@@ -298,7 +382,11 @@ impl<'a> Work<'a> {
         if fast {
             // Where it'll be by the time there's one.
             let ahead = (state.speed * 0.04 * SECOND) as Time;
-            return Some(Next::Key(within(at + ahead)));
+            let near = match state.pace() > PASSES * self.pace {
+                true => ahead.abs(),
+                false => 0,
+            };
+            return Some(Next::Key(within(at + ahead), near));
         }
         let (ahead, behind) = (self.window(AHEAD), self.window(1. - AHEAD - 0.05));
         let (on, back) = match state.back {
@@ -333,52 +421,63 @@ impl<'a> Work<'a> {
     }
 
     /// Makes the keyframe before `at`; false if it's there already.
-    fn key(&mut self, at: Time) -> io::Result<bool> {
-        let key = self.scout.seek(at)?;
+    fn key(&mut self, at: Time, near: Time) -> io::Result<bool> {
+        let key = self.scout.seek_near(at, near)?;
         if self.shared.state().kept.contains_key(&key) {
             return Ok(false);
         }
-        self.source.seek(at)?;
+        self.source.seek_near(at, near)?;
         let picture = self.source.picture.clone();
         let chip = match &mut self.chip {
-            Some(chip) => {
-                chip.flush()?;
-                chip
-            }
+            Some(chip) => chip,
             none => none.insert(Decoder::open(&picture)?),
         };
         self.here = None;
-        if let Some(frame) = strip::first(&mut self.source, chip)? {
+        if let Some(packet) = self.source.next()?
+            && let Some(frame) = chip.alone(packet, strip::LONGEST)?
+        {
             // As the file says it, to be found again by.
-            self.keep(key, &frame)?;
+            self.keep(key, frame)?;
         }
         Ok(true)
     }
-    fn keep(&self, at: Time, frame: &Frame) -> io::Result<()> {
+    fn keep(&self, at: Time, mut frame: Frame) -> io::Result<()> {
         if self.shared.state().kept.contains_key(&at) {
             return Ok(());
         }
-        let mini = Arc::new(shrunk(frame)?);
+        let mini = Arc::new(shrunk(&frame)?);
         let until = at + self.frame();
-        self.shared.state().keep(at, until, mini, self.most);
+        let mut state = self.shared.state();
+        if (at..until).contains(&state.at) {
+            frame.at = at;
+            state.whole = Some(Arc::new(frame));
+        }
+        state.keep(at, until, mini, self.most);
         Ok(())
     }
 
+    /// Whether a time is a little further on than it's got to.
+    fn goes_on_to(&self, at: Time) -> bool {
+        let near = (0.5 * SECOND) as Time;
+        self.here
+            .is_some_and(|here| (here..here + near).contains(&at))
+    }
     /// Makes every frame from about `at` until `until`.
     fn fill(&mut self, at: Time, until: Time, keep: &Range<Time>, fast: bool) -> io::Result<()> {
+        // The finger's own frame is there already.
+        let round = !fast && {
+            let state = self.shared.state();
+            state.shows(state.at).is_some()
+        };
         // A little further on is reached by going on.
-        let near = (0.5 * SECOND) as Time;
-        let on = self
-            .here
-            .is_some_and(|here| (here..here + near).contains(&at));
-        if !on || self.ended || self.chip.is_none() {
+        if !self.goes_on_to(at) || self.ended || self.chip.is_none() {
             let picture = self.source.picture.clone();
             let key = self.source.seek(at)?;
             if key > at {
                 self.first = self.first.max(key);
             }
             match &mut self.chip {
-                Some(chip) => chip.flush()?,
+                Some(chip) => chip.restart()?,
                 none => *none = Some(Decoder::open(&picture)?),
             }
             (self.here, self.from, self.ended) = (None, key, false);
@@ -422,13 +521,14 @@ impl<'a> Work<'a> {
                 }
                 continue;
             };
-            self.keep(frame.at, &frame)?;
-            let before = self.here.replace(frame.at);
+            let at = frame.at;
+            self.keep(at, frame)?;
+            let before = self.here.replace(at);
             out += 1;
             {
                 let mut state = self.shared.state();
                 if let Some(kept) = before.and_then(|before| state.kept.get_mut(&before)) {
-                    kept.0 = frame.at;
+                    kept.0 = at;
                 }
             }
             if out >= 12 {
@@ -436,10 +536,10 @@ impl<'a> Work<'a> {
                 let pace = made / since.elapsed().as_secs_f64();
                 self.pace += (pace - self.pace) * 0.05;
             }
-            if frame.at > until || from.is_none() && frame.at + self.frame() > until {
+            if at > until || from.is_none() && at + self.frame() > until {
                 return Ok(());
             }
-            if self.left(fast, &mut looked)? {
+            if self.left(fast, &mut looked)? || round && Turn::Round.waits() {
                 return Ok(());
             }
         }

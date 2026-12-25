@@ -1,11 +1,52 @@
 //! Decoding, by the video chip where it can and the processor where not.
 use crate::Time;
 use crate::{
-    chip::{Chip, Frame},
+    chip::{Chip, Frame, configuration},
     soft::Soft,
-    source::{Packet, Picture},
+    source::{Codec, Packet, Picture},
 };
-use std::{cmp::Reverse, collections::BinaryHeap, io, time::Duration};
+use std::{
+    cmp::Reverse,
+    collections::BinaryHeap,
+    io,
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
+    time::{Duration, Instant},
+};
+
+/// Who's decoding, of those that work at once for a finger on the seek bar.
+/// The chip is shared evenly, so the frame waited for would come far later
+/// with the others at it: they wait while there's one of a lower number.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Turn {
+    /// The frame that's to show now.
+    Now,
+    /// The same, sharp.
+    Sharp,
+    /// Those round it.
+    Round,
+    /// Small pictures on the bar.
+    Bar,
+    /// Those of a video that isn't open yet.
+    Ahead,
+}
+static AT_WORK: [AtomicU32; 5] = [const { AtomicU32::new(0) }; 5];
+impl Turn {
+    /// Works, until dropped.
+    pub fn take(self) -> Working {
+        AT_WORK[self as usize].fetch_add(1, Relaxed);
+        Working(self)
+    }
+    /// Whether someone's at what matters more.
+    pub fn waits(self) -> bool {
+        AT_WORK[..self as usize].iter().any(|n| n.load(Relaxed) > 0)
+    }
+}
+pub(crate) struct Working(Turn);
+impl Drop for Working {
+    fn drop(&mut self) {
+        AT_WORK[self.0 as usize].fetch_sub(1, Relaxed);
+    }
+}
 
 /// The times of packets whose frames haven't come, for a decoder that can't
 /// say which frame is whose, or a file that says when each is decoded and not
@@ -42,6 +83,45 @@ impl Times {
     }
 }
 
+/// Whether no other frame is made from a packet's: one that isn't wanted
+/// needn't be decoded at all, which is most of them in many films.
+fn spare(picture: &Picture, prefix: usize, packet: &[u8]) -> bool {
+    if prefix == 0 {
+        return false;
+    }
+    let mut rest = packet;
+    let mut pictured = false;
+    while let Some((size, after)) = rest.split_at_checked(prefix) {
+        let size = size.iter().fold(0, |sum, b| sum << 8 | usize::from(*b));
+        let Some((part, after)) = after.split_at_checked(size) else {
+            return false;
+        };
+        rest = after;
+        let kind = match (picture.codec, part) {
+            (Codec::H264, [first, ..]) => match first & 31 {
+                1..=5 => Some(first >> 5 & 3 == 0),
+                _ => None,
+            },
+            // Those of its own layer aren't made from it; the layers over it
+            // may be, so only one of the highest is.
+            (Codec::Hevc, [first, second, ..]) => match first >> 1 & 63 {
+                kind @ 0..=31 => {
+                    let layers = picture.config.get(21).map_or(0, |b| b >> 3 & 7);
+                    Some(kind < 16 && kind % 2 == 0 && layers > 0 && second & 7 >= layers)
+                }
+                _ => None,
+            },
+            _ => return false,
+        };
+        match kind {
+            Some(false) => return false,
+            Some(true) => pictured = true,
+            None => {}
+        }
+    }
+    pictured
+}
+
 pub struct Decoder {
     by: By,
     picture: Picture,
@@ -52,6 +132,20 @@ pub struct Decoder {
     works: bool,
     finishing: bool,
     times: Times,
+    /// What it takes for a keyframe's frame to come.
+    takes: Takes,
+    /// The size of the lengths between a packet's parts.
+    prefix: usize,
+}
+/// A decoder may hold a frame back in case one that shows before it follows.
+#[derive(Clone, Copy, PartialEq)]
+enum Takes {
+    /// The keyframe alone.
+    Nothing,
+    /// Another keyframe after it, which nothing shows across: itself does.
+    Again,
+    /// The end, and a new session for the next.
+    End,
 }
 enum By {
     Chip(Box<Chip>),
@@ -85,6 +179,8 @@ impl Decoder {
             works: false,
             finishing: false,
             times: Times::default(),
+            takes: Takes::Nothing,
+            prefix: configuration(picture).map_or(0, |(prefix, ..)| prefix),
         }
     }
     /// Whether it's the processor's work, which costs more.
@@ -115,6 +211,9 @@ impl Decoder {
     /// Gives it a packet ([`Self::hungry`] first). `seen` is false for one
     /// before the frame wanted: it's decoded, and its frame kept back.
     pub fn give(&mut self, packet: Packet, seen: bool) -> io::Result<()> {
+        if !seen && !self.picture.unordered && spare(&self.picture, self.prefix, &packet.bytes) {
+            return Ok(());
+        }
         match &mut self.by {
             By::Soft(soft) => soft.give(packet, seen),
             By::Chip(chip) => {
@@ -169,11 +268,145 @@ impl Decoder {
     pub fn wait(&mut self, longest: Duration) -> io::Result<()> {
         ask!(self, by => by.wait(longest))
     }
+    /// Whether the next keyframe can be from elsewhere without a new session,
+    /// which costs a chip more than the keyframe does.
+    fn goes_on(&self) -> bool {
+        match &self.by {
+            By::Chip(chip) => self.works && !self.picture.unordered && chip.ready(),
+            By::Soft(_) => false,
+        }
+    }
+    /// The frame of a keyframe alone, if it comes within `longest`.
+    pub(crate) fn alone(&mut self, key: Packet, longest: Duration) -> io::Result<Option<Frame>> {
+        /// A frame that hasn't come by now may be held back. Asked for too
+        /// soon, it costs one more keyframe.
+        const COMES: Duration = Duration::from_millis(12);
+        const HELD: Duration = Duration::from_millis(150);
+        if self.is_soft() {
+            self.takes = Takes::End;
+        }
+        if self.goes_on() && self.takes != Takes::End {
+            if let By::Chip(chip) = &mut self.by {
+                chip.forget();
+            }
+        } else {
+            self.flush()?;
+        }
+        let (since, at) = (Instant::now(), key.at);
+        // In VP9 and AV1 each packet has its frame at once.
+        let holds = matches!(self.picture.codec, Codec::H264 | Codec::Hevc);
+        let mut again = holds.then(|| Packet {
+            bytes: key.bytes.clone(),
+            ..key
+        });
+        let mut key = Some(key);
+        while since.elapsed() < longest {
+            if key.is_some() && self.hungry()? {
+                if let Some(key) = key.take() {
+                    self.give(key, true)?;
+                }
+                if self.takes == Takes::End || self.is_soft() {
+                    self.finish()?;
+                }
+            }
+            if key.is_none()
+                && !self.finishing
+                && again.is_some()
+                && (self.takes == Takes::Again || since.elapsed() > COMES)
+                && self.hungry()?
+                && let Some(again) = again.take()
+            {
+                self.again(again)?;
+            }
+            if let Some(frame) = self.frame()? {
+                if frame.at == at || self.picture.unordered {
+                    if holds && again.is_none() && self.takes == Takes::Nothing {
+                        self.takes = Takes::Again;
+                    }
+                    return Ok(Some(frame));
+                }
+                continue;
+            }
+            if self.finished() {
+                break;
+            }
+            if key.is_none() && !self.finishing && since.elapsed() > HELD {
+                self.takes = Takes::End;
+                self.finish()?;
+            }
+            self.wait(Duration::from_millis(3))?;
+        }
+        Ok(None)
+    }
+    /// Gives a chip a keyframe once more, for the frame before it to come.
+    fn again(&mut self, key: Packet) -> io::Result<()> {
+        match &mut self.by {
+            By::Chip(chip) => chip.give(&key, false),
+            By::Soft(_) => Ok(()),
+        }
+    }
+    /// The next packet is a keyframe from elsewhere, with those after it.
+    pub(crate) fn restart(&mut self) -> io::Result<()> {
+        // In the others, frames that show before the keyframe can follow it,
+        // made from ones that a new session knows it hasn't got.
+        let whole = matches!(self.picture.codec, Codec::Vp9 | Codec::Av1);
+        if !whole || !self.goes_on() {
+            return self.flush();
+        }
+        if let By::Chip(chip) = &mut self.by {
+            chip.forget();
+        }
+        Ok(())
+    }
     /// Forgets every packet given: the next is a keyframe from elsewhere.
     pub fn flush(&mut self) -> io::Result<()> {
         self.given.clear();
         self.times = Times::default();
         self.finishing = false;
         ask!(self, by => by.flush())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::source::Colour;
+
+    #[test]
+    fn a_frame_none_is_made_from_can_be_left_out() {
+        let picture = |codec, layers: u8| Picture {
+            codec,
+            width: 64,
+            height: 64,
+            config: [vec![1; 21], vec![layers << 3 | 3]].concat(),
+            colour: Colour::default(),
+            turn: 0,
+            frame: 1,
+            unordered: false,
+        };
+        let spare = |codec, layers, packet: &[u8]| spare(&picture(codec, layers), 4, packet);
+        let h264 = |packet: &[u8]| spare(Codec::H264, 0, packet);
+        assert!(h264(&[0, 0, 0, 2, 0x01, 9]));
+        // With words of another kind before it.
+        assert!(h264(&[0, 0, 0, 1, 0x06, 0, 0, 0, 1, 0x01]));
+        assert!(!h264(&[0, 0, 0, 2, 0x41, 9]));
+        assert!(!h264(&[0, 0, 0, 1, 0x06]));
+        assert!(!h264(&[0, 0, 0, 9, 0x01]));
+        // The highest of one layer, and of two.
+        let hevc = |layers, packet| spare(Codec::Hevc, layers, packet);
+        assert!(hevc(1, &[0, 0, 0, 2, 0, 1]));
+        assert!(!hevc(1, &[0, 0, 0, 2, 2, 1]));
+        assert!(!hevc(2, &[0, 0, 0, 2, 0, 1]));
+        assert!(hevc(2, &[0, 0, 0, 2, 0, 2]));
+        assert!(!hevc(0, &[0, 0, 0, 2, 0, 1]));
+        assert!(!spare(Codec::Vp9, 1, &[0, 0, 0, 2, 0, 1]));
+    }
+    #[test]
+    fn the_frame_waited_for_comes_before_the_others() {
+        assert!(!Turn::Now.waits());
+        let sharp = Turn::Sharp.take();
+        assert!(Turn::Bar.waits() && Turn::Round.waits());
+        assert!(!Turn::Now.waits());
+        drop(sharp);
     }
 }

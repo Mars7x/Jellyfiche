@@ -1,12 +1,14 @@
 //! A video file, read a packet at a time from any keyframe.
 use crate::{
-    Time, avi, flv, mp4, stream,
+    Time, avi, flv,
+    matroska::{self, Blocks},
+    mp4, stream,
     subtitles::{self, Subtitles, Written},
 };
 use matroska_demuxer::{MatroskaFile, TrackType};
 use std::{
     fs::File,
-    io::{self, BufReader, Read, Seek, SeekFrom},
+    io::{self, Read, Seek, SeekFrom},
     os::unix::fs::FileExt,
     sync::Arc,
 };
@@ -170,13 +172,10 @@ enum Kind {
         next: usize,
     },
     Matroska {
-        file: Box<MatroskaFile<BufReader<Place>>>,
+        blocks: Box<Blocks>,
         track: u64,
         /// Nanoseconds for a tick of the file's clock.
         tick: u64,
-        frame: matroska_demuxer::Frame,
-        /// The keyframe a seek found, read already.
-        found: Option<Packet>,
         /// The tracks of subtitles: each one's number, how it's written and
         /// its place among them.
         says: Vec<(u64, Written, usize)>,
@@ -185,6 +184,9 @@ enum Kind {
 
 /// The largest packet read: a keyframe of an 8K film is about ten megabytes.
 pub(crate) const PACKET: usize = 64 << 20;
+/// The longest line of subtitles read.
+const WORDS: usize = 1 << 20;
+const SECOND: Time = 1_000_000_000;
 
 pub(crate) fn bad(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what)
@@ -220,7 +222,10 @@ impl Source {
     }
 
     fn matroska(file: Arc<File>) -> io::Result<Self> {
-        let file = MatroskaFile::open(BufReader::with_capacity(1 << 18, Place::new(file)))
+        // Cut short, its list of what's where can point past the end.
+        let of = file;
+        let file = MatroskaFile::open(matroska::whole(&of, false)?)
+            .or_else(|_| MatroskaFile::open(matroska::whole(&of, true)?))
             .map_err(io::Error::other)?;
         let tick = file.info().timestamp_scale().get();
         let (track, codec) = file
@@ -299,16 +304,20 @@ impl Source {
         }
         let length = file.info().duration().unwrap_or(0.) * tick as f64;
         let track = track.track_number().get();
+        let mut blocks = Box::new(Blocks::open(of)?);
+        let length = match length as Time {
+            // One that was recorded as it was sent doesn't say.
+            0 => blocks.last(track)? * tick as Time + picture.frame,
+            length => length,
+        };
         Ok(Source {
             picture,
-            length: length as Time,
+            length,
             subtitles,
             kind: Kind::Matroska {
-                file: Box::new(file),
+                blocks,
                 track,
                 tick,
-                frame: matroska_demuxer::Frame::default(),
-                found: None,
                 says,
             },
         })
@@ -317,6 +326,11 @@ impl Source {
     /// Goes to the last keyframe at or before `to`: the next packet is it.
     /// Returns when it shows.
     pub fn seek(&mut self, to: Time) -> io::Result<Time> {
+        self.seek_near(to, 0)
+    }
+    /// The same, but where it takes long to find the last one, any within
+    /// `near` before `to` does.
+    pub(crate) fn seek_near(&mut self, to: Time, near: Time) -> io::Result<Time> {
         // Where only the time each is decoded at is known, a keyframe shows
         // up to a few frames later than it says.
         let to = match self.picture.unordered {
@@ -331,38 +345,20 @@ impl Source {
             let key = frames.seek(to)?.ok_or_else(|| bad("No keyframe"))?;
             return Ok(found.insert(key).at);
         }
-        // The file's index of keyframes may point past a time between two of
-        // them, or a little before one: step back until it's behind.
-        let mut from = to;
-        for back in [0, 1, 4, 16, 64, 256] {
-            from = (to - back * 1_000_000_000).max(0).min(from);
-            if let Some(at) = self.matroska_key(from)?
-                && (at <= to || from == 0)
-            {
-                return Ok(at);
-            }
-        }
-        self.matroska_key(0)?.ok_or_else(|| bad("No keyframe"))
-    }
-    fn matroska_key(&mut self, from: Time) -> io::Result<Option<Time>> {
-        let Kind::Matroska {
-            file, tick, found, ..
+        let codec = self.picture.codec;
+        if let Kind::Matroska {
+            blocks,
+            track,
+            tick,
+            ..
         } = &mut self.kind
-        else {
-            return Ok(None);
-        };
-        *found = None;
-        file.seek(from as u64 / *tick).map_err(io::Error::other)?;
-        while let Some(packet) = self.next()? {
-            if packet.key {
-                let at = packet.at;
-                if let Kind::Matroska { found, .. } = &mut self.kind {
-                    *found = Some(packet);
-                }
-                return Ok(Some(at));
-            }
+        {
+            let tick = *tick as Time;
+            let stands = |bytes: &[u8]| stands_alone(codec, bytes);
+            let key = blocks.seek(*track, to / tick, near / tick, SECOND / tick, stands)?;
+            return Ok(key.ok_or_else(|| bad("No keyframe"))? * tick);
         }
-        Ok(None)
+        Err(bad("No keyframe"))
     }
 
     /// The next packet, in the order they're decoded in.
@@ -388,38 +384,32 @@ impl Source {
                 }))
             }
             Kind::Matroska {
-                file,
+                blocks,
                 track,
                 tick,
-                frame,
-                found,
                 says,
             } => {
-                if let Some(packet) = found.take() {
-                    return Ok(Some(packet));
-                }
-                loop {
-                    if !file.next_frame(frame).map_err(io::Error::other)? {
-                        return Ok(None);
-                    }
-                    let mut says = says.iter().filter(|(number, ..)| *number == frame.track);
-                    if let Some((_, written, to)) = says.next() {
-                        let at = (frame.timestamp * *tick) as Time;
-                        let lasts = frame.duration.map(|lasts| (lasts * *tick) as Time);
-                        let words = subtitles::words(*written, &frame.data);
+                while let Some(block) = blocks.next()? {
+                    let at = block.at * *tick as Time;
+                    let mut says = says.iter().filter(|(number, ..)| *number == block.track);
+                    if let Some((_, written, to)) = says.next()
+                        && block.size <= WORDS
+                    {
+                        let lasts = block.lasts.map(|lasts| (lasts * *tick) as Time);
+                        let words = subtitles::words(*written, &blocks.read(&block)?);
                         self.subtitles.line(*to, at, lasts, words);
                     }
-                    if frame.track == *track && frame.data.len() <= PACKET {
+                    if block.track == *track && block.size <= PACKET {
+                        let bytes = blocks.read(&block)?;
                         return Ok(Some(Packet {
-                            at: (frame.timestamp * *tick) as Time,
+                            at,
                             // A block in a group doesn't say.
-                            key: frame
-                                .is_keyframe
-                                .unwrap_or_else(|| stands_alone(codec, &frame.data)),
-                            bytes: std::mem::take(&mut frame.data),
+                            key: block.key.unwrap_or_else(|| stands_alone(codec, &bytes)),
+                            bytes,
                         }));
                     }
                 }
+                Ok(None)
             }
         }
     }

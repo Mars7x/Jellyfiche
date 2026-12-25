@@ -8,6 +8,7 @@ mod app;
 mod crisp;
 mod drive;
 mod edit;
+mod film;
 mod flight;
 mod glass;
 mod leaves;
@@ -174,6 +175,8 @@ struct Page {
     /// The picture in more detail, while it's zoomed into.
     finer: Option<Arc<RenderImage>>,
     _finer: Option<Task<()>>,
+    /// A video's small pictures, made before it's come to.
+    ahead: Option<film::Ahead>,
     _task: Option<Task<()>>,
 }
 
@@ -488,7 +491,13 @@ impl QuickView {
                 _ if is_pdf(&page.item.entry) && page._task.is_none() => {
                     page.load_first_leaf(self.room, cx);
                 }
-                "video" if page.cover.is_none() && page._task.is_none() => page.load_still(cx),
+                "video" => {
+                    if page.cover.is_none() && page._task.is_none() {
+                        page.load_still(cx);
+                    }
+                    page.ahead
+                        .get_or_insert_with(|| film::Ahead::new(&page.item.path));
+                }
                 _ => {}
             }
         }
@@ -534,6 +543,7 @@ impl QuickView {
     }
     fn open_playing(&mut self, sound: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.page.content = Content::Loading;
+        self.page.ahead = None;
         let item = self.page.item.clone();
         let (woken, wakes) = async_channel::bounded(1);
         self.page._task = Some(cx.spawn_in(w, async move |this, cx| {
@@ -2057,7 +2067,7 @@ impl QuickView {
                         };
                         let (down, hold, moved) = (paints.clone(), paints.clone(), paints.clone());
                         let (up, left, wheel) = (paints.clone(), paints.clone(), paints);
-                        let (pressed, held) = (hitbox.clone(), hitbox.clone());
+                        let (pressed, held, over) = (hitbox.clone(), hitbox.clone(), hitbox.clone());
                         w.on_mouse_event(move |event: &MouseDownEvent, phase, w, cx| {
                             if phase.bubble()
                                 && event.button == MouseButton::Left
@@ -2103,7 +2113,11 @@ impl QuickView {
                             // the window, before the bar is let go.
                             let lifted = event.position.x < px(-5000.);
                             if phase.capture() && !lifted {
+                                let over = over.is_hovered(w) && on_strip(event.position);
                                 let _ = moved.update(cx, |view, cx| {
+                                    if let Some(playing) = view.playing() {
+                                        playing.hover(over);
+                                    }
                                     if view.scrolled.is_none()
                                         && let Some(playing) = view.playing()
                                         && playing.scrub.held()
@@ -2144,7 +2158,11 @@ impl QuickView {
                                 Some(_) => {}
                                 // One that held it lifted without moving.
                                 None if view.fingered => view.let_bar_go(cx),
-                                None => {}
+                                None => {
+                                    if let Some(playing) = view.playing() {
+                                        playing.hover(false);
+                                    }
+                                }
                             });
                         });
                         w.on_mouse_event(move |event: &ScrollWheelEvent, phase, w, cx| {
@@ -2678,6 +2696,7 @@ impl Page {
             sharp: Fade::new(motion::LOAD, 0.),
             finer: None,
             _finer: None,
+            ahead: None,
             _task: None,
         }
     }
@@ -2963,7 +2982,7 @@ impl Content {
                 cx.drop_image(strip, None);
             }
         } else if let Content::Playing(playing) = self {
-            for image in playing.small.into_values() {
+            for (image, _) in playing.small.into_values() {
                 cx.drop_image(image, None);
             }
         }

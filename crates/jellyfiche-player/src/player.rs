@@ -6,9 +6,9 @@
 use crate::{
     Time,
     chip::Frame,
-    decode::Decoder,
+    decode::{Decoder, Turn, Working},
     mp4,
-    reel::Reel,
+    reel::{Reel, Round},
     sound::{Song, Sound, Track},
     source::{Picture, Source},
     subtitles::Subtitles,
@@ -36,6 +36,8 @@ const SOUND: Duration = Duration::from_millis(400);
 const APART: Time = 80_000_000;
 /// A finger that's stayed this long is looking at what's there.
 const STAYED: Duration = Duration::from_millis(50);
+/// By then the reel has had its time to find a frame alone.
+const LATE: Duration = Duration::from_secs(6);
 
 /// What there is to show now.
 #[derive(Clone, Default)]
@@ -68,6 +70,8 @@ pub struct Player {
     pub about: About,
     /// What's said in it, by track.
     pub subtitles: Arc<Subtitles>,
+    /// The frames round a finger on its seek bar.
+    pub round: Round,
     asks: Sender<Ask>,
     /// How many times it's been asked to go somewhere.
     went: AtomicU64,
@@ -79,6 +83,11 @@ enum Ask {
     Pause,
     /// To a time: exactly there, or, for a finger on its way past, near it.
     Go(Time, bool, u64),
+    /// To a time or a little before it, whichever's soonest: how much, and
+    /// whether it's to play on from there.
+    Settle(Time, Time, bool, u64),
+    /// A pointer's over the bar, or no longer.
+    Await(bool),
     Speed(f64),
     Mute(bool),
     Track(Track),
@@ -91,20 +100,26 @@ impl Player {
         let file = Arc::new(file);
         let kept = file.clone();
         let sound = Sound::open(file.clone());
-        let video = Source::open(file).and_then(|source| {
+        let video = Source::open(file.clone()).and_then(|source| {
             let chip = Decoder::open(&source.picture)?;
-            Ok(Video {
+            let mut video = Video {
+                file,
                 source,
+                scout: None,
                 chip,
                 ready: VecDeque::new(),
                 behind: VecDeque::new(),
                 given: None,
                 early: Time::MIN,
+                sought: None,
                 lone: None,
                 room: 3,
                 over: false,
                 first: None,
-            })
+            };
+            // The first frame may show a little after the start.
+            video.seek(0)?;
+            Ok(video)
         });
         let (video, sound) = match (video, sound) {
             (Err(error), Err(_)) => return Err(error),
@@ -134,6 +149,7 @@ impl Player {
             None => Arc::default(),
         };
         let (asks, asked) = channel();
+        let round = Round::default();
         let shown = Arc::<Mutex<Shown>>::default();
         let playing = Playing {
             video,
@@ -142,7 +158,9 @@ impl Player {
             speed: 1.,
             file: kept.clone(),
             reel: None,
+            round: round.clone(),
             passed: Instant::now(),
+            turn: None,
             back: false,
             clock: Clock::Still(0),
             target: Some((0, true)),
@@ -157,6 +175,7 @@ impl Player {
         Ok(Player {
             about,
             subtitles,
+            round,
             asks,
             went: AtomicU64::new(0),
             shown,
@@ -187,6 +206,18 @@ impl Player {
         let number = self.went.fetch_add(1, Relaxed) + 1;
         self.ask(Ask::Go(to, exact, number));
     }
+    /// To where a finger has let go, whose place says no more than that it's
+    /// `within` a time: to the frame that shows there already if one does, or
+    /// one that's soon had. `plays` if it goes on from there.
+    pub fn settle(&self, to: Time, within: Time, plays: bool) {
+        let number = self.went.fetch_add(1, Relaxed) + 1;
+        self.ask(Ask::Settle(to, within, plays, number));
+    }
+    /// A pointer's come over the seek bar, or gone from it: pressed, it has a
+    /// picture sooner.
+    pub fn await_finger(&self, comes: bool) {
+        self.ask(Ask::Await(comes));
+    }
     pub fn speed(&self, speed: f64) {
         self.ask(Ask::Speed(speed));
     }
@@ -208,6 +239,11 @@ fn nearer(at: Time, shown: Time, to: Time, back: bool, soon: Time) -> bool {
     let past = if back { to - shown } else { shown - to };
     (at - to).abs() < (shown - to).abs() && !(1..soon).contains(&past)
 }
+/// Whether the frame of `earliest`, of those about, shows at `at` though it's
+/// later: it's the film's `first`, and there's nothing before.
+fn is_first(first: Option<Time>, earliest: Time, at: Time) -> bool {
+    first.is_some_and(|first| at < first && earliest <= first)
+}
 /// Whoever broke it left whole values behind.
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|broken| broken.into_inner())
@@ -215,7 +251,10 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// The pictures, decoded in order from a keyframe.
 struct Video {
+    file: Arc<File>,
     source: Source,
+    /// Finds keyframes, while the other goes on from where it is.
+    scout: Option<Source>,
     chip: Decoder,
     /// Decoded and not due yet.
     ready: VecDeque<Arc<Frame>>,
@@ -226,6 +265,8 @@ struct Video {
     /// Frames from before this are decoded and not kept. It's set by a seek and
     /// stays, so that those after it are every one there is.
     early: Time,
+    /// Where the last seek was to.
+    sought: Option<Time>,
     /// The keyframe a seek began at, when those after it weren't kept.
     lone: Option<Time>,
     /// How many frames can be kept in all.
@@ -250,7 +291,7 @@ impl Video {
     /// The frame that shows at `at`, if it's one of those about.
     fn have(&self, at: Time) -> Option<Arc<Frame>> {
         let earliest = self.behind.front().or(self.ready.front());
-        if let Some(frame) = earliest.filter(|frame| self.first.is_some() && at < frame.at) {
+        if let Some(frame) = earliest.filter(|frame| is_first(self.first, frame.at, at)) {
             return Some(frame.clone());
         }
         let next = self.behind.iter().chain(&self.ready).skip(1);
@@ -266,10 +307,22 @@ impl Video {
     }
     /// Whether going on from here gets to `to`, and soon.
     fn on_the_way(&self, to: Time) -> bool {
-        let from = self.ready.back().or(self.behind.back()).map(|f| f.at);
-        let near = from.is_some_and(|from| (from..from + 40 * self.frame()).contains(&to));
+        let last = self.ready.back().or(self.behind.back()).map(|f| f.at);
         // Of those before `early` none is kept, but for the keyframe.
+        let from = match last.filter(|last| self.lone != Some(*last)) {
+            Some(last) => Some(last),
+            None => self.sought.map(|_| self.early),
+        };
+        let until = last.max(self.sought).map(|at| at + 40 * self.frame());
+        let near = from.is_some_and(|from| to >= from) && until.is_some_and(|until| to < until);
         near && !self.over && to >= self.early
+    }
+    /// When the keyframe before `to` shows. It doesn't go there.
+    fn key_before(&mut self, to: Time) -> Option<Time> {
+        if self.scout.is_none() {
+            self.scout = Source::open(self.file.clone()).ok();
+        }
+        self.scout.as_mut()?.seek(to).ok()
     }
     /// Starts again from the keyframe before `to`, unless going on from here
     /// gets there sooner.
@@ -281,8 +334,9 @@ impl Video {
         self.behind.clear();
         let key = self.source.seek(to)?;
         self.first = (key > to).then_some(key);
-        self.chip.flush()?;
+        self.chip.restart()?;
         self.early = to - (self.room / 2) as Time * self.frame();
+        self.sought = Some(to);
         (self.given, self.lone, self.over) = (None, None, false);
         Ok(())
     }
@@ -345,8 +399,11 @@ struct Playing {
     file: Arc<File>,
     /// What a finger going past is shown, once one has.
     reel: Option<Reel>,
+    round: Round,
     /// When the finger last moved.
     passed: Instant,
+    /// While it's going somewhere, before others that decode for the bar.
+    turn: Option<Working>,
     /// Which way: to earlier frames.
     back: bool,
     clock: Clock,
@@ -377,6 +434,10 @@ impl Playing {
                         self.number = number;
                         go = Some((to, exact));
                     }
+                    Ask::Settle(to, within, plays, number) => {
+                        self.number = number;
+                        go = Some((self.settled(to, within, plays), true));
+                    }
                     ask => self.does(ask),
                 }
             }
@@ -405,6 +466,15 @@ impl Playing {
                 self.start();
             }
             Ask::Pause => self.stop(),
+            Ask::Await(comes) => {
+                if comes && self.video.is_some() && self.reel.is_none() {
+                    self.reel = Reel::open(self.file.clone(), &self.round).ok();
+                }
+                let at = self.now();
+                self.reel
+                    .iter()
+                    .for_each(|reel| reel.await_finger(at, comes));
+            }
             Ask::Speed(speed) => {
                 let going = self.going();
                 self.stop();
@@ -428,7 +498,7 @@ impl Playing {
                     self.start();
                 }
             }
-            Ask::Go(..) => {}
+            Ask::Go(..) | Ask::Settle(..) => {}
         }
     }
 
@@ -472,6 +542,32 @@ impl Playing {
         self.say(|shown| shown.playing = false);
     }
 
+    /// Where to go for a finger that let go at `to`, give or take `within`.
+    fn settled(&mut self, to: Time, within: Time, plays: bool) -> Time {
+        let Some(video) = &mut self.video else {
+            return to;
+        };
+        if video.have(to).is_some() || within < video.frame() {
+            return to;
+        }
+        // Into the frame, not where it meets the one before.
+        let into = video.frame() / 4;
+        let shown = lock(&self.shown);
+        let at = shown.at;
+        let near = shown.frame.is_some() && (at - to).abs() <= within;
+        drop(shown);
+        // What's looked at stays, unless there'd be a wait to play from it.
+        if near && !plays {
+            return at + into;
+        }
+        match video.key_before(to) {
+            Some(key) if to - key <= within => key + into,
+            // As much sooner as can't be told apart.
+            Some(_) => to - within,
+            None => to,
+        }
+    }
+
     fn go(&mut self, to: Time, exact: bool) -> io::Result<()> {
         let last = self.length - self.video.as_ref().map_or(0, Video::frame);
         let to = to.clamp(0, last.max(0));
@@ -490,12 +586,13 @@ impl Playing {
         }
         self.target = Some((to, exact));
         self.again = false;
+        self.turn = exact.then(|| Turn::Now.take());
         if exact {
             self.reel.iter().for_each(Reel::rest);
         } else if self.video.is_some() {
             self.passed = Instant::now();
             if self.reel.is_none() {
-                self.reel = Reel::open(self.file.clone()).ok();
+                self.reel = Reel::open(self.file.clone(), &self.round).ok();
             }
             self.reel.iter().for_each(|reel| reel.near(to));
         }
@@ -539,7 +636,13 @@ impl Playing {
             }
             if !reeled || exact || video.on_the_way(to) {
                 video.work()?;
-            } else if self.passed.elapsed() > STAYED {
+            } else if self.passed.elapsed() > STAYED
+                // It has the frame sooner than the two of them would.
+                && (reel.is_some_and(|reel| reel.has(to)) || self.passed.elapsed() > LATE)
+            {
+                if self.turn.is_none() {
+                    self.turn = Some(Turn::Sharp.take());
+                }
                 video.seek(to)?;
                 video.work()?;
             }
@@ -565,7 +668,7 @@ impl Playing {
             if let Some(near) = near
                 && on.as_ref().is_none_or(|on| on.at < near.at)
             {
-                on = Some(Arc::new(near));
+                on = Some(near);
             }
             // Never back the way the finger came.
             if let Some(frame) = on
@@ -662,7 +765,7 @@ impl Playing {
 
     /// The place asked for is reached.
     fn reached(&mut self, at: Time) {
-        self.target = None;
+        (self.target, self.turn) = (None, None);
         if self.going() {
             self.clock = Clock::Waiting(at, Instant::now());
             self.sound_from(at);
@@ -681,5 +784,20 @@ impl Playing {
     fn say(&self, change: impl FnOnce(&mut Shown)) {
         change(&mut lock(&self.shown));
         (self.woken)();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_first;
+
+    #[test]
+    fn only_before_the_first_frame_does_the_first_do() {
+        assert!(is_first(Some(66), 66, 0));
+        // Gone on from it, going back a little is a seek like any other.
+        assert!(!is_first(Some(66), 900, 500));
+        assert!(!is_first(Some(66), 900, 0));
+        assert!(!is_first(Some(66), 66, 70));
+        assert!(!is_first(None, 66, 0));
     }
 }

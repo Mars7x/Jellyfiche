@@ -12,7 +12,7 @@ fn main() -> std::io::Result<()> {
     let file = File::open(&path)?;
     let (sent, woken) = channel();
     let since = Instant::now();
-    let strip = Strip::open(file, move || {
+    let strip = Strip::open(file, Default::default(), move || {
         let _ = sent.send(());
     })?;
     let length = Source::open(File::open(&path)?.into())?.length;

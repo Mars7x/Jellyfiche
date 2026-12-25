@@ -174,7 +174,7 @@ whole again. HDR video is converted to normal range.
 | AV1 | `rav1d` |
 | VP8, VP9 | `image-webp`, `rusty_vp9` |
 | MP4 and MOV containers | Jellyfiche's own reader, `mp4.rs` |
-| MKV and WebM containers | `matroska-demuxer` |
+| MKV and WebM containers | `matroska-demuxer` for what's in them, and `matroska.rs` for the packets |
 | SVG, without linked or embedded pictures | `resvg` |
 | Windows program icons | `object` and `image` |
 | Album covers, AppImage icons, camera raw | `embedded.rs`, `raw_preview.rs` |
@@ -185,6 +185,9 @@ whole again. HDR video is converted to normal range.
   failed isn't tried again. A video over 40 MB from a camera gets no preview.
 - Previews are kept in `~/.cache/jellyfiche/thumbnails/v2/large`. Past 512 MB, the
   cache is trimmed to 384 MB. The desktop's shared cache is never touched.
+- The pictures along a video's seek bar are kept beside them, in `strips`, by
+  `film_strips.rs`: about 550 KB a video, 64 MB in all. They're plain pixels, so
+  nothing is decoded to read them.
 
 ## Quick look's movement
 
@@ -254,6 +257,29 @@ frame, and each part below is on a thread of its own.
   While a finger is on the seek bar, `reel.rs` keeps the frames around it, made
   smaller, in 96 MB at the most. When the finger stays or lets go, the film's own
   frame takes over. Too fast to decode every frame, only keyframes are.
+- Keyframes follow each other through one decoder. Opening a chip's decoder again
+  takes two or three times as long as a keyframe does. One that keeps its frames back
+  is noticed, and opened again for each.
+- Several decoders work at once under a finger, and share the chip. They take turns
+  by `decode::Turn`: the frame waited for first, the seek bar's exact pictures last.
+- On the way to an exact frame, H.264 and H.265 frames that no other is made from
+  aren't decoded.
+- In a long MKV or WebM, `matroska.rs` finds the last keyframe by reading only what
+  comes before each packet. With no index it halves the file until it's near. A film
+  recorded as it was sent has no length, so its last packet's time is used.
+- Letting go of the bar goes no finer than a point of it shows, which in a long film
+  is seconds: what's shown already stays, or the keyframe does. Opened up by a finger
+  held still, and by keys, it's the very frame. Until it's come, the bar stays where
+  it was let go: what shows by then may be from further on.
+- A pointer over the bar has the reel's decoder opened, so a press has a picture at
+  once. A finger on the screen gives no such notice.
+- The bar has 32 small pictures of the whole film, however wide it is (`film.rs`).
+  They come spread over all of it first and fade in, and once kept are there from the
+  start. Quick look makes those of the videos on either side ahead, and no others.
+  Opened up, the bar uses the frames `reel.rs` has.
+- How soon the exact frame comes depends on how far it is from its keyframe: a
+  Snapdragon X decodes about 150 frames of 4K VP9 a second, so six seconds of it at
+  60 frames a second take 2.4 seconds. The nearest keyframe shows until then.
 - Trimming keeps the frames as they are. A part that begins between keyframes keeps
   those before it, and an edit list hides them.
 - Unlike previews, this runs in Jellyfiche's own process. Its decoders are Rust, and one
@@ -265,6 +291,8 @@ To check a change, from `crates/jellyfiche-player` run an example on a film:
 | --- | --- |
 | `measure` | How fast it decodes and seeks, and whether each seek is to the exact frame |
 | `drag` | How well the picture keeps up with a finger on the seek bar, slow to very fast, both ways |
+| `sweep` | The same along the whole bar, which in a long film is far faster, and for presses all over it |
+| `seeks` | Where a seek's time goes: finding the keyframe, reading it, decoding it |
 | `frames` | How far its frames are from a reference made by another decoder |
 | `watch` | Frames shown late, skipped or wrong while it plays |
 | `listen` | A file's sound: its length, loudness and clock |

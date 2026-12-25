@@ -317,6 +317,16 @@ impl Chip {
         Ok(())
     }
 
+    /// Whether a keyframe from elsewhere can be given as it is, with next to
+    /// nothing before it to wait for.
+    pub fn ready(&self) -> bool {
+        !self.draining && self.number - self.returned <= 2
+    }
+    /// The frames of those given before aren't wanted.
+    pub fn forget(&mut self) {
+        self.times.clear();
+    }
+
     fn requeue(&self, index: u32) -> io::Result<()> {
         k::queue(&self.device, k::FRAMES, index, 0, 0, 0)
     }
