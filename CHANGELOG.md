@@ -23,6 +23,7 @@ Changes that someone using Jellyfiche would notice, newest first.
   selected and copied, even in a scan, and holding Up or Down scrolls smoothly.
 - Zoom into anything with a pinch, Ctrl and the wheel, two clicks, or Ctrl+Plus. Only the
   picture stays on screen until you tap.
+- It grows out of the file, and goes back into it when you close it. Swipe down to close.
 - Pictures are there at once, and sharpen. A file's name goes with it as you swipe.
 - It plays videos and music, with subtitles and a choice of speed, and shows moving
   pictures. [What it plays](docs/usage.md#quick-look).

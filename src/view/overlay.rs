@@ -3,26 +3,24 @@
 //! Jellyfiche's.
 use super::*;
 use crate::ShownDialog;
-use skaera::widgets::motion::Phase;
+use skaera::widgets::motion::{self, Phase};
 use skaera::widgets::{
     ActionRow, AlertDialog, Button, ButtonRole, CheckRow, ComparedFile, Dialog, PreferencesGroup,
     ResponseAppearance, ShortcutsDialog,
 };
 
 impl Browser {
-    /// The quick view, covering the window.
-    fn quick_view(&mut self, phase: Phase, cx: &mut Context<Self>) -> AnyElement {
-        let Some(quick) = self.quick.clone() else {
-            return div().into_any_element();
-        };
+    /// The quick view, covering the window. It opens and closes by itself.
+    pub(super) fn quick_view(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let quick = self.quick.clone()?;
         let (phone, touch, keyboard) = (self.phone, self.touch, self.keyboard);
         quick.update(cx, |quick, cx| {
             (quick.phone, quick.touch, quick.keyboard) = (phone, touch, keyboard);
-            if phase.leaving {
-                quick.close(cx);
-            }
-        });
-        phase.fading(quick).into_any_element()
+            // On its way back, the folder under it can be used already.
+            let quick = motion::layer(cx.entity()).inert(quick.is_closing());
+            let place = div().absolute().inset_0().child(quick);
+            Some(place.into_any_element())
+        })
     }
 
     pub(super) fn dialog_copy(&self, s: &Surface) -> (&'static str, String) {
@@ -143,7 +141,7 @@ impl Browser {
         let open = self
             .surface
             .as_ref()
-            .filter(|surface| surface.is_dialog())
+            .filter(|surface| surface.is_dialog() && !matches!(surface, Surface::QuickLook(_)))
             .map(|surface| ShownDialog {
                 surface: surface.clone(),
                 field: self.field.clone(),
@@ -207,7 +205,8 @@ impl Browser {
             | Surface::Skip(..)
             | Surface::Skipped(_)
             | Surface::ArchivePassword(..) => self.alert(&s, field, title, msg, phase, w, cx),
-            Surface::QuickLook(_) => self.quick_view(phase, cx),
+            // It isn't a dialog's to draw.
+            Surface::QuickLook(_) => div().into_any_element(),
             Surface::Inspect(_) | Surface::InspectMany(_) => {
                 self.info_dialog(&s, title, msg, phase, w, cx)
             }

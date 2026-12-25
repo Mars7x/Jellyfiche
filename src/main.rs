@@ -3077,6 +3077,22 @@ impl Browser {
             small,
         }
     }
+    /// Where the picture of the file called `name` is, for the quick view to
+    /// come out of and go back into, unless it's mostly out of sight or
+    /// `searched` for.
+    fn quick_origin(&self, name: &std::ffi::OsStr, searched: bool) -> Option<quick::Origin> {
+        let bounds = *self.frame_bounds.borrow().get(name)?;
+        let view = match self.here().recent {
+            true => self.recent_scroll.handle.bounds(),
+            false => self.here().scroll.0.borrow().base_handle.bounds(),
+        };
+        let seen = bounds.intersect(&view).size.height;
+        (!searched && seen > bounds.size.height * 0.5).then(|| quick::Origin {
+            bounds,
+            // As a frame's corners are, at any size.
+            radius: f32::from(bounds.size.width) / 8.,
+        })
+    }
     /// Shows `entry` in the quick view, `by` files on from the one there;
     /// `slides` unless a swipe has brought it already.
     fn show_quick(
@@ -3089,13 +3105,24 @@ impl Browser {
     ) {
         let beside = self.quick_beside(&entry);
         let item = self.quick_item(entry);
-        match self.quick.clone() {
+        let open = self.quick.clone();
+        match open.clone().filter(|quick| !quick.read(cx).is_closing()) {
             Some(quick) => quick.update(cx, |quick, cx| {
                 quick.show(item, beside, by, slides, w, cx);
             }),
             None => {
                 let (browser, ring) = (cx.entity().downgrade(), self.ring.clone());
-                let quick = cx.new(|cx| quick::QuickView::new(browser, ring, item, beside, w, cx));
+                let from = self.quick_origin(&item.entry.name, self.quick_search.is_some());
+                let quick = cx.new(|cx| {
+                    let mut view = quick::QuickView::new(browser, ring, item, beside, from, w, cx);
+                    if let Some(gone) = &open {
+                        view.turn_back(gone.read(cx));
+                    }
+                    view
+                });
+                if let Some(gone) = open {
+                    gone.update(cx, |gone, cx| gone.drop_pictures(cx));
+                }
                 quick.read(cx).focus.clone().focus(w);
                 self.quick = Some(quick);
             }

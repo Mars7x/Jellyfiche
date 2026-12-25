@@ -126,6 +126,8 @@ seconds.
 Press Space on a file to see it over the whole window: pictures, PDFs, videos,
 music and text. On a phone, tap it. Left and Right, or a swipe, go to the next file.
 
+- Swipe down to close it, with a finger or two on a touchpad. In a PDF or a long text,
+  go back to the top first.
 - The name at the top opens a menu for the file. The app at the foot opens it there.
 - Up, Down, Page Up, Page Down, Home and End move through a PDF or a long text. The
   number at the foot is the PDF's page.
@@ -460,7 +462,7 @@ goes to the tabs, and Enter opens the one you're on.
   and the menu closes.
 - Swipe right to go back and left to go forward.
 
-In Quick look, pinch to zoom. You can't yet pinch the files themselves larger.
+In Quick look, pinch to zoom, and swipe down to close. You can't yet pinch the files themselves larger.
 
 ## Screen readers
 

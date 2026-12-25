@@ -384,8 +384,11 @@ impl Browser {
                     saved.index = Some(at);
                 } else if self.here().recent {
                     self.recent_focus = Some(at);
+                    // In sight, for it to go back into.
+                    self.reveal_recent(at);
                 } else {
                     self.here_mut().focus = Some(e.name.clone());
+                    self.reveal_row(at / self.cols.max(1), false);
                 }
                 self.surface = Some(Surface::QuickLook(e.clone()));
                 self.show_quick(e, step, slides, w, cx);

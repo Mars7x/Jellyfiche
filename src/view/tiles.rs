@@ -202,6 +202,12 @@ impl Browser {
         }
     }
 
+    /// Whether a file's picture is out of its place, in the quick view.
+    pub(super) fn in_quick_view(&self, name: &std::ffi::OsStr, cx: &App) -> bool {
+        let quick = self.quick.as_ref();
+        quick.is_some_and(|quick| quick.read(cx).has_picture_of(name))
+    }
+
     pub(super) fn frame(
         &mut self,
         e: &Entry,
@@ -251,7 +257,10 @@ impl Browser {
             .items_center()
             .justify_center()
             .relative()
-            .child(self.paint_frame(e, list, scale, fade))
+            .child(
+                self.paint_frame(e, list, scale, fade)
+                    .when(self.in_quick_view(&e.name, cx), |frame| frame.opacity(0.)),
+            )
             .child(
                 canvas(
                     move |rect, _, _| {

@@ -591,6 +591,7 @@ impl Render for Browser {
             self.window_drag(w, cx);
             self.watch_jobs(w, cx);
         }
+        let searched = self.quick_search.is_some();
         // Once a dialog over a search has closed, the search comes back,
         // unless something it opened has moved to another folder.
         if self.surface.is_none()
@@ -657,13 +658,16 @@ impl Render for Browser {
         };
         let compact = if is_pane { width < 420. } else { width < 600. };
         self.pane_width = width - side_w - 2. * MARGIN;
-        let quick_shown = matches!(self.surface, Some(Surface::QuickLook(_)))
-            || self
-                .dialog
-                .shown()
-                .is_some_and(|(shown, _)| matches!(shown.surface, Surface::QuickLook(_)));
-        if !quick_shown && let Some(quick) = self.quick.take() {
-            quick.update(cx, |quick, cx| quick.drop_pictures(cx));
+        let quick_shown = matches!(self.surface, Some(Surface::QuickLook(_)));
+        if !quick_shown && let Some(quick) = self.quick.clone() {
+            // Closed, it goes back into its file.
+            if !quick.read(cx).is_closing() {
+                let into = self.quick_origin(&quick.read(cx).entry().name, searched);
+                quick.update(cx, |quick, cx| quick.close(into, cx));
+            } else if quick.read(cx).is_gone() {
+                self.quick = None;
+                quick.update(cx, |quick, cx| quick.drop_pictures(cx));
+            }
         }
         let list = self.here().list;
         if self.display_scale != w.scale_factor() {
@@ -984,6 +988,9 @@ impl Render for Browser {
             false => (menu, None),
         };
         root = root.children(under);
+        if let Some(quick) = self.quick_view(cx) {
+            root = root.child(self.ring.raise()).child(quick);
+        }
         if let Some(dialog) = self.dialogs(w, cx) {
             root = root.child(self.ring.raise()).child(dialog);
         }
@@ -1010,7 +1017,10 @@ impl Render for Browser {
         );
         // Skaera hides it once the keys have rested a while.
         self.ring_drawn = self.keyboard && w.focus_visible();
-        let root = root.child(self.ring.overlay(self.ring_drawn, self.animations));
+        // What the quick view comes out of loses it at once: it'd be on top.
+        let opening = |quick: &Entity<crate::quick::QuickView>| quick.read(cx).is_opening();
+        let eases = self.animations && !self.quick.as_ref().is_some_and(opening);
+        let root = root.child(self.ring.overlay(self.ring_drawn, eases));
         if is_pane {
             return root.into_any_element();
         }

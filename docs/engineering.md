@@ -9,6 +9,7 @@ looks is in [Design](design.md).
 - [Threads and listing](#threads-and-listing)
 - [File safety](#file-safety)
 - [Previews and their sandbox](#previews-and-their-sandbox)
+- [Quick look's movement](#quick-looks-movement)
 - [PDFs](#pdfs)
 - [Playing video and sound](#playing-video-and-sound)
 - [Archives](#archives)
@@ -184,6 +185,17 @@ whole again. HDR video is converted to normal range.
   failed isn't tried again. A video over 40 MB from a camera gets no preview.
 - Previews are kept in `~/.cache/jellyfiche/thumbnails/v2/large`. Past 512 MB, the
   cache is trimmed to 384 MB. The desktop's shared cache is never touched.
+
+## Quick look's movement
+
+- `src/quick/flight.rs` has how far Quick look is out of its file, and how far fingers
+  have pulled it. `Browser::quick_origin` finds the file's picture in the folder. A
+  search result, or a file that's mostly out of sight, has none, and Quick look fades.
+- The file's own picture is hidden while Quick look has it, so it's never there twice.
+- Closed, Quick look stays until it's back in its file. The folder has the keyboard and
+  the pointer from the start, and opening the same file again turns it round.
+- Fingers on the seek bar are the bar's. Elsewhere, the first 6 points say whether they
+  pull it down, turn to the next file, or scroll.
 
 ## PDFs
 

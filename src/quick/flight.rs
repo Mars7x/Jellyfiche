@@ -1,0 +1,401 @@
+//! The quick view on its way out of a file and back into it, and the fingers
+//! that pull it down to close it.
+use crate::motion::now;
+use skaera::{Bounds, Pixels, Point, point, px};
+use std::time::{Duration, Instant};
+
+/// How quickly it opens and closes, per second.
+const OPENS: f32 = 13.;
+const CLOSES: f32 = 15.;
+/// How quickly it goes back to its place, let go of.
+const RETURNS: f32 = 15.;
+/// The share of the way over which it takes the place of the file's own
+/// picture, and hands it back.
+const HANDS: f32 = 0.012;
+/// How large it is as it begins to open, with no file in sight to open from.
+const ARRIVES: f32 = 0.96;
+/// How far fingers go before it's plain which way, in points.
+const DECIDED: f32 = 6.;
+/// The stretch of a pull its speed is taken over.
+const SPEED_OVER: Duration = Duration::from_millis(100);
+/// Fingers on a touchpad this long still have let go, should nothing say so.
+const PAUSE: Duration = Duration::from_millis(1000);
+/// How far down it closes, as a share of the window, or how fast, in points a
+/// second.
+const FAR: f32 = 0.2;
+const FAST: f32 = 600.;
+/// How much smaller it is, pulled all the way down.
+const SMALLER: f32 = 0.45;
+/// How much of a pull past the first or the last file it goes along with.
+const RESISTS: f32 = 0.35;
+
+/// The file's own picture in the folder: where it is in the window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Origin {
+    pub(crate) bounds: Bounds<Pixels>,
+    pub(crate) radius: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Swipe {
+    #[default]
+    None,
+    /// How far, before it's plain which way.
+    Undecided(Point<f32>),
+    Down,
+    /// Sideways, past the first or the last file.
+    Past,
+    /// For the pages, or what they show.
+    Theirs,
+}
+/// Which ways fingers may pull it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Free {
+    pub(super) down: bool,
+    /// There's no file before it, and none after.
+    pub(super) first: bool,
+    pub(super) last: bool,
+}
+
+pub(super) struct Flight {
+    /// 0 in the folder, 1 filling the window.
+    shown: f32,
+    closing: bool,
+    pub(super) from: Option<Origin>,
+    /// How far from its place it's been pulled.
+    pull: Point<f32>,
+    swipe: Swipe,
+    /// A finger on the screen, whose lifting is always told.
+    fingered: bool,
+    heard: Option<Instant>,
+    samples: Vec<(Instant, f32)>,
+    last: Option<Instant>,
+}
+impl Flight {
+    pub(super) fn new(from: Option<Origin>) -> Self {
+        Flight {
+            shown: 0.,
+            closing: false,
+            from,
+            pull: Point::default(),
+            swipe: Swipe::None,
+            fingered: false,
+            heard: None,
+            samples: vec![],
+            last: None,
+        }
+    }
+    /// Opening again a file that was on its way back.
+    pub(super) fn turn_back(&mut self, gone: &Flight) {
+        (self.shown, self.pull, self.from) = (gone.shown, gone.pull, gone.from);
+    }
+    pub(super) fn close(&mut self, into: Option<Origin>) {
+        (self.closing, self.from, self.swipe) = (true, into, Swipe::None);
+    }
+    pub(super) fn is_closing(&self) -> bool {
+        self.closing
+    }
+    /// On its way out of the file.
+    pub(super) fn is_opening(&self) -> bool {
+        !self.closing && self.shown < 1.
+    }
+    pub(super) fn is_gone(&self) -> bool {
+        self.closing && self.shown == 0.
+    }
+    /// Another file has come: the pull was the last one's.
+    pub(super) fn arrive(&mut self) {
+        (self.pull, self.swipe) = (Point::default(), Swipe::Theirs);
+    }
+
+    /// Where it is on its way, and out of what.
+    pub(super) fn from(&self) -> Option<(Origin, f32)> {
+        self.from
+            .filter(|_| self.shown < 1.)
+            .map(|from| (from, self.shown))
+    }
+    pub(super) fn shown(&self) -> f32 {
+        self.shown
+    }
+    /// How much of what it shows covers the file's own picture.
+    pub(super) fn covers(&self) -> f32 {
+        match self.from {
+            Some(_) => (self.shown / HANDS).min(1.),
+            None => self.shown,
+        }
+    }
+    fn down(&self, tall: f32) -> f32 {
+        (self.pull.y / (tall * 0.6).max(1.)).clamp(0., 1.)
+    }
+    /// How large it is and how far off its place, by the fingers alone.
+    pub(super) fn pulled(&self, tall: f32) -> (f32, Point<Pixels>) {
+        let scale = 1. - SMALLER * self.down(tall);
+        (scale, point(px(self.pull.x), px(self.pull.y)))
+    }
+    /// The same, with it a little smaller where it only fades in.
+    pub(super) fn placed(&self, tall: f32) -> (f32, Point<Pixels>) {
+        let (scale, by) = self.pulled(tall);
+        match self.from {
+            Some(_) => (scale, by),
+            None => (scale * (ARRIVES + (1. - ARRIVES) * self.shown), by),
+        }
+    }
+    /// How black it is behind.
+    pub(super) fn dark(&self, tall: f32) -> f32 {
+        (self.shown * 1.3).min(1.) * (1. - 0.85 * self.down(tall))
+    }
+    /// How much of the controls shows: they come last and go first.
+    pub(super) fn controls(&self, tall: f32) -> f32 {
+        (self.shown * 2. - 1.).clamp(0., 1.) * (1. - 6. * self.down(tall)).max(0.)
+    }
+    pub(super) fn is_held(&self) -> bool {
+        matches!(self.swipe, Swipe::Down | Swipe::Past)
+    }
+
+    /// These fingers are for something else, until they lift.
+    pub(super) fn leave_be(&mut self) {
+        (self.swipe, self.heard) = (Swipe::Theirs, Some(now()));
+    }
+    /// A finger has come down on the screen.
+    pub(super) fn touched(&mut self) {
+        (self.swipe, self.fingered) = (Swipe::None, true);
+    }
+    /// Fingers have moved, over something `free` to go. Whether it goes with
+    /// them.
+    pub(super) fn swiped(&mut self, by: Point<f32>, free: Free) -> bool {
+        if self.closing {
+            return true;
+        }
+        let at = now();
+        let paused = |heard: Instant| at.saturating_duration_since(heard) > PAUSE;
+        if !self.fingered && self.heard.is_none_or(paused) {
+            self.swipe = Swipe::None;
+        }
+        self.heard = Some(at);
+        let by = match self.swipe {
+            Swipe::Theirs => return false,
+            Swipe::Down | Swipe::Past => by,
+            Swipe::None | Swipe::Undecided(_) => {
+                let mut total = by;
+                if let Swipe::Undecided(before) = self.swipe {
+                    total = point(total.x + before.x, total.y + before.y);
+                }
+                if total.x.abs().max(total.y.abs()) < DECIDED {
+                    self.swipe = Swipe::Undecided(total);
+                    return false;
+                }
+                let past = free.first && total.x > 0. || free.last && total.x < 0.;
+                let sideways = total.x.abs() >= total.y.abs();
+                self.samples.clear();
+                self.swipe = match sideways {
+                    true if past => Swipe::Past,
+                    false if free.down && total.y > 0. => Swipe::Down,
+                    _ => Swipe::Theirs,
+                };
+                if self.swipe == Swipe::Theirs {
+                    return false;
+                }
+                total
+            }
+        };
+        match self.swipe {
+            Swipe::Down => {
+                self.pull = point(self.pull.x + by.x, self.pull.y + by.y);
+                self.samples.push((at, by.y));
+            }
+            _ => {
+                let x = self.pull.x + by.x * RESISTS;
+                self.pull.x = x.clamp(
+                    if free.last { f32::MIN } else { 0. },
+                    if free.first { f32::MAX } else { 0. },
+                );
+            }
+        }
+        true
+    }
+    /// The fingers have gone. Whether that closes it.
+    pub(super) fn lifted(&mut self, tall: f32) -> bool {
+        (self.heard, self.fingered) = (None, false);
+        if std::mem::take(&mut self.swipe) != Swipe::Down {
+            return false;
+        }
+        let at = now();
+        let recent =
+            |(when, _): &&(Instant, f32)| at.saturating_duration_since(*when) <= SPEED_OVER;
+        let moved: f32 = self.samples.iter().filter(recent).map(|(_, by)| by).sum();
+        let took = self.samples.iter().find(recent).map_or(0., |(when, _)| {
+            at.saturating_duration_since(*when).as_secs_f32()
+        });
+        let speed = moved / took.max(0.016);
+        self.samples.clear();
+        // Flicked back up, it stays, however far down.
+        speed > FAST && self.pull.y > 0. || self.pull.y > tall * FAR && speed > -FAST / 4.
+    }
+
+    /// Goes on by a frame. Whether there's more to come, and whether fingers
+    /// that never said so have let go.
+    pub(super) fn step(&mut self, animate: bool) -> (bool, bool) {
+        let at = now();
+        let last = self.last.replace(at).unwrap_or(at);
+        // A frame that comes late goes no further than a slow one would.
+        let since = at.saturating_duration_since(last).as_secs_f32().min(0.05);
+        let (goal, rate) = if self.closing {
+            (0., CLOSES)
+        } else {
+            (1., OPENS)
+        };
+        let mut moving = self.shown != goal;
+        self.shown = goal + (self.shown - goal) * (-rate * since).exp();
+        if !animate || (self.shown - goal).abs() < 0.002 {
+            self.shown = goal;
+        }
+        let forgotten = self.is_held()
+            && !self.fingered
+            && self
+                .heard
+                .is_none_or(|heard| at.saturating_duration_since(heard) > PAUSE);
+        if self.is_held() {
+            moving |= !self.fingered;
+        } else if !self.closing && self.pull != Point::default() {
+            moving = true;
+            let left = (-RETURNS * since).exp();
+            self.pull = point(self.pull.x * left, self.pull.y * left);
+            if !animate || self.pull.x.abs().max(self.pull.y.abs()) < 0.3 {
+                self.pull = Point::default();
+            }
+        }
+        if !moving {
+            self.last = None;
+        }
+        (moving, forgotten)
+    }
+}
+
+/// Between the file's own picture, `shown` of the way, and `to`.
+pub(super) fn between(from: Bounds<Pixels>, to: Bounds<Pixels>, shown: f32) -> Bounds<Pixels> {
+    let mix = |from: Pixels, to: Pixels| from + (to - from) * shown;
+    Bounds {
+        origin: point(
+            mix(from.origin.x, to.origin.x),
+            mix(from.origin.y, to.origin.y),
+        ),
+        size: skaera::size(
+            mix(from.size.width, to.size.width),
+            mix(from.size.height, to.size.height),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::motion::freeze_clock;
+    use skaera::widgets::motion::advance;
+
+    const TALL: f32 = 600.;
+    const ANY: Free = Free {
+        down: true,
+        first: false,
+        last: false,
+    };
+    fn open() -> Flight {
+        freeze_clock(Some(Instant::now()));
+        let mut flight = Flight::new(None);
+        flight.step(false);
+        assert_eq!(flight.step(true), (false, false));
+        flight
+    }
+    /// Pulls by `each`, `times` times 8 ms apart.
+    fn pull(flight: &mut Flight, each: (f32, f32), times: u32, free: Free) -> bool {
+        let mut taken = false;
+        for _ in 0..times {
+            advance(Duration::from_millis(8));
+            taken = flight.swiped(point(each.0, each.1), free);
+        }
+        taken
+    }
+
+    #[test]
+    fn it_opens_and_closes_all_the_way_and_never_turns_back() {
+        freeze_clock(Some(Instant::now()));
+        let mut flight = Flight::new(None);
+        let mut last = 0.;
+        while flight.step(true).0 {
+            assert!(flight.shown >= last);
+            last = flight.shown;
+            advance(Duration::from_millis(8));
+        }
+        assert_eq!(flight.shown, 1.);
+        flight.close(None);
+        while flight.step(true).0 {
+            assert!(flight.shown <= last);
+            last = flight.shown;
+            advance(Duration::from_millis(8));
+        }
+        assert!(flight.is_gone());
+    }
+    #[test]
+    fn it_goes_with_the_fingers_and_closes_once_far_or_fast_enough() {
+        // Slowly and not far: back to its place.
+        let mut flight = open();
+        flight.touched();
+        assert!(pull(&mut flight, (0.5, 3.), 20, ANY));
+        assert_eq!(flight.pull, point(10., 60.));
+        assert!(flight.dark(TALL) < 1. && flight.controls(TALL) < 0.2);
+        assert!(!flight.lifted(TALL));
+        while flight.step(true).0 {
+            advance(Duration::from_millis(8));
+        }
+        assert_eq!(flight.pulled(TALL), (1., Point::default()));
+        // Far, and held there.
+        let mut flight = open();
+        pull(&mut flight, (0., 5.), 40, ANY);
+        advance(Duration::from_millis(300));
+        assert!(flight.lifted(TALL));
+        // Quickly, if not far.
+        let mut flight = open();
+        pull(&mut flight, (0., 12.), 5, ANY);
+        assert!(flight.lifted(TALL));
+        // Far, and thrown back up.
+        let mut flight = open();
+        pull(&mut flight, (0., 10.), 30, ANY);
+        pull(&mut flight, (0., -10.), 10, ANY);
+        assert!(!flight.lifted(TALL));
+    }
+    #[test]
+    fn only_a_pull_down_or_past_the_end_is_its_own() {
+        for (each, free, taken) in [
+            ((0., -5.), ANY, false),
+            ((8., 3.), ANY, false),
+            ((3., 8.), Free::default(), false),
+            ((8., 3.), Free { first: true, ..ANY }, true),
+            ((-8., 3.), Free { first: true, ..ANY }, false),
+            ((-8., 3.), Free { last: true, ..ANY }, true),
+        ] {
+            let mut flight = open();
+            assert_eq!(pull(&mut flight, each, 10, free), taken, "{each:?}");
+            // Past the end, it's never closed.
+            assert!(!flight.lifted(TALL));
+        }
+        // It hardly goes past the end, and turned round not past its place.
+        let mut flight = open();
+        let last = Free { last: true, ..ANY };
+        pull(&mut flight, (-10., 0.), 10, last);
+        assert!((flight.pull.x + 35.).abs() < 0.1);
+        pull(&mut flight, (10., 0.), 30, last);
+        assert_eq!(flight.pull.x, 0.);
+    }
+    #[test]
+    fn a_pull_whose_end_isnt_told_ends_by_itself() {
+        let mut flight = open();
+        pull(&mut flight, (0., 5.), 10, ANY);
+        assert_eq!(flight.step(true), (true, false));
+        advance(Duration::from_millis(1100));
+        assert_eq!(flight.step(true), (true, true));
+        // A finger on the screen may rest as long as it likes.
+        let mut flight = open();
+        flight.touched();
+        pull(&mut flight, (0., 5.), 10, ANY);
+        advance(Duration::from_millis(1100));
+        assert_eq!(flight.step(true), (false, false));
+    }
+}

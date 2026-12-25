@@ -25,6 +25,15 @@ fn look(cx: &mut VisualTestContext, browser: &Entity<Browser>, name: &str) {
     });
     cx.run_until_parked();
 }
+/// Waits until it's out of its file, all of it in its place.
+fn opened(cx: &mut VisualTestContext, browser: &Entity<Browser>) {
+    until(cx, |cx| {
+        cx.update(|_, c| {
+            let quick = browser.read(c).quick.as_ref().unwrap();
+            !quick.read(c).is_opening()
+        })
+    });
+}
 fn click(cx: &mut VisualTestContext, id: &'static str) {
     until(cx, |cx| cx.debug_bounds(id).is_some());
     let at = cx.debug_bounds(id).unwrap().center();
@@ -237,6 +246,7 @@ fn a_zoomed_pdf_keeps_its_place(cx: &mut TestAppContext) {
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     look(w, &browser, "a.pdf");
     shows_pdf(w, &browser);
+    opened(w, &browser);
     // Part way down, at rest: Page Down would still be gliding.
     w.update(|_, c| {
         let quick = browser.read(c).quick.clone().unwrap();
@@ -311,6 +321,7 @@ fn two_fingers_zoom(cx: &mut TestAppContext) {
     w.simulate_resize(size(px(1000.), px(650.)));
     look(w, &browser, "a.pdf");
     shows_pdf(w, &browser);
+    opened(w, &browser);
     let first = |w: &mut VisualTestContext| {
         w.run_until_parked();
         w.debug_bounds("quick-leaf-0").unwrap()
@@ -451,6 +462,7 @@ fn the_seek_bar_goes_with_whatever_moves_it(cx: &mut TestAppContext) {
     let root = with_sound();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     look(w, &browser, "Silence.wav");
+    opened(w, &browser);
     let seeking = |w: &mut VisualTestContext| {
         w.update(|_, c| {
             let quick = browser.read(c).quick.clone().unwrap();
@@ -705,6 +717,7 @@ fn a_pdf_scrolls_by_the_keys_and_says_which_page_shows(cx: &mut TestAppContext) 
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     look(w, &browser, "a.pdf");
     shows_pdf(w, &browser);
+    opened(w, &browser);
     let depth = |w: &mut VisualTestContext| {
         w.run_until_parked();
         w.update(|_, c| {
@@ -729,4 +742,144 @@ fn a_pdf_scrolls_by_the_keys_and_says_which_page_shows(cx: &mut TestAppContext) 
     w.simulate_keystrokes("right");
     w.run_until_parked();
     assert_eq!(names(w, &browser).as_deref(), Some("b.txt"));
+}
+
+fn fingers(x: f32, y: f32, touch_phase: TouchPhase) -> ScrollWheelEvent {
+    ScrollWheelEvent {
+        position: point(px(500.), px(325.)),
+        delta: ScrollDelta::Pixels(point(px(x), px(y))),
+        touch_phase,
+        ..Default::default()
+    }
+}
+/// Goes on by `frames` of 16 ms each.
+fn go_on(w: &mut VisualTestContext, clock: &mut TestClock, frames: usize) {
+    for _ in 0..frames {
+        clock.advance(16);
+        w.update(|w, c| w.run_next_frame(c));
+        w.run_until_parked();
+    }
+}
+
+/// The file's own picture is out of its place while the preview has it, and
+/// back once it's closed; the folder can be used before that.
+#[skaera::test]
+fn a_preview_comes_out_of_its_file_and_goes_back(cx: &mut TestAppContext) {
+    let root = with_picture();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1000.), px(650.)));
+    look(w, &browser, "Lake.jpg");
+    shows_picture(w, &browser);
+    let out = |w: &mut VisualTestContext| {
+        w.update(|_, c| {
+            let quick = browser.read(c).quick.clone();
+            quick.is_some_and(|quick| quick.read(c).has_picture_of("Lake.jpg".as_ref()))
+        })
+    };
+    let mut clock = TestClock::freeze();
+    go_on(w, &mut clock, 60);
+    assert!(out(w));
+    w.simulate_keystrokes("escape");
+    go_on(w, &mut clock, 2);
+    assert!(out(w), "on its way back");
+    assert!(names(w, &browser).is_none());
+    w.update(|w, c| assert!(browser.read(c).focus.contains_focused(w, c)));
+    // Opened again on the way, it turns round.
+    look(w, &browser, "Lake.jpg");
+    go_on(w, &mut clock, 60);
+    w.update(|_, c| {
+        let quick = browser.read(c).quick.clone().unwrap();
+        assert!(!quick.read(c).is_closing());
+    });
+    w.simulate_keystrokes("escape");
+    go_on(w, &mut clock, 40);
+    w.update(|_, c| assert!(browser.read(c).quick.is_none()));
+    assert!(!out(w));
+}
+
+/// Pulled down it closes, and a long text only from its top.
+#[skaera::test]
+fn a_pull_down_closes_a_preview(cx: &mut TestAppContext) {
+    let root = with_picture();
+    fs::write(root.path().join("a.pdf"), "a").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1000.), px(650.)));
+    let mut clock = TestClock::freeze();
+    let mut pull = |w: &mut VisualTestContext, by: f32, times: usize| {
+        w.simulate_mouse_move(point(px(500.), px(325.)), None, Modifiers::default());
+        w.simulate_event(fingers(0., 0., TouchPhase::Started));
+        for _ in 0..times {
+            w.simulate_event(fingers(0., by, TouchPhase::Moved));
+            go_on(w, &mut clock, 1);
+        }
+        // Held there.
+        go_on(w, &mut clock, 20);
+        w.simulate_event(fingers(0., 0., TouchPhase::Ended));
+        go_on(w, &mut clock, 60);
+        names(w, &browser).is_some()
+    };
+    look(w, &browser, "Lake.jpg");
+    shows_picture(w, &browser);
+    assert!(pull(w, 5., 10), "not far enough");
+    assert!(pull(w, -5., 60), "nor up");
+    assert!(!pull(w, 5., 40));
+    look(w, &browser, "a.pdf");
+    shows_pdf(w, &browser);
+    assert!(pull(w, -5., 60), "it scrolls");
+    assert!(pull(w, 5., 40), "back towards its top");
+    assert!(pull(w, 5., 40), "to its top");
+    assert!(!pull(w, 5., 40));
+}
+
+/// Past the last file there's nothing to come: the pages stay.
+#[skaera::test]
+fn a_swipe_past_the_last_file_goes_nowhere(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    for name in ["a.txt", "b.txt"] {
+        fs::write(root.path().join(name), name).unwrap();
+    }
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1000.), px(650.)));
+    look(w, &browser, "b.txt");
+    opened(w, &browser);
+    w.simulate_mouse_move(point(px(500.), px(325.)), None, Modifiers::default());
+    for phase in [TouchPhase::Moved; 8]
+        .into_iter()
+        .chain([TouchPhase::Ended])
+    {
+        w.simulate_event(fingers(-100., 0., phase));
+        w.run_until_parked();
+        let name = w.debug_bounds("quick-name").unwrap().center().x;
+        assert!((name - px(500.)).abs() < px(1.), "{name:?}");
+    }
+    assert_eq!(names(w, &browser).as_deref(), Some("b.txt"));
+    // The other way there is one.
+    for phase in [TouchPhase::Moved; 8]
+        .into_iter()
+        .chain([TouchPhase::Ended])
+    {
+        w.simulate_event(fingers(100., 0., phase));
+        w.run_until_parked();
+    }
+    until(w, |w| names(w, &browser).as_deref() == Some("a.txt"));
+}
+
+/// Its controls hide themselves after a while: should that come as it closes,
+/// the folder keeps the keyboard.
+#[skaera::test]
+fn a_closing_preview_never_takes_the_keyboard_back(cx: &mut TestAppContext) {
+    let root = with_picture();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1000.), px(650.)));
+    look(w, &browser, "Lake.jpg");
+    shows_picture(w, &browser);
+    let mut clock = TestClock::freeze();
+    go_on(w, &mut clock, 60);
+    w.simulate_mouse_move(point(px(500.), px(325.)), None, Modifiers::default());
+    w.simulate_keystrokes("escape");
+    go_on(w, &mut clock, 1);
+    clock.advance(crate::quick::LEAVE.as_millis() as u64);
+    w.cx.executor().advance_clock(crate::quick::LEAVE);
+    w.run_until_parked();
+    w.update(|w, c| assert!(browser.read(c).focus.contains_focused(w, c)));
 }

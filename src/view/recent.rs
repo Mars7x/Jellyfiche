@@ -423,6 +423,7 @@ impl Browser {
             .map(|press| press.sample().0)
             .unwrap_or(1.);
         let (width, height, _) = frame_size(list, zoom);
+        let out = self.in_quick_view(&e.name, cx);
         let emblem = self.folder_emblem(Path::new(&e.name));
         // Dragged away, its picture stays, faded, until the drop: faded as
         // one piece into what it sits on, so its tag doesn't show the
@@ -459,17 +460,20 @@ impl Browser {
             .flex()
             .items_center()
             .justify_center()
-            .child(Self::paint_cached_frame(
-                e,
-                list,
-                scale * zoom,
-                &self.previews,
-                // As a drag shows it: the pill only at the grid's own size.
-                zoom >= self.zoom(),
-                emblem,
-                palette,
-                Some(zoom),
-            ));
+            .child(
+                Self::paint_cached_frame(
+                    e,
+                    list,
+                    scale * zoom,
+                    &self.previews,
+                    // As a drag shows it: the pill only at the grid's own size.
+                    zoom >= self.zoom(),
+                    emblem,
+                    palette,
+                    Some(zoom),
+                )
+                .when(out, |frame| frame.opacity(0.)),
+            );
         // On whole pixels, as a grid tile's is: placed between them, by an
         // amount that changes as the page scrolls or a card is pressed, the
         // frame moved smoothly while the play mark and icons on it, drawn on
@@ -544,7 +548,7 @@ impl Browser {
     }
 
     /// Scrolls Recent so item `index` is in view.
-    fn reveal_recent(&mut self, index: usize) {
+    pub(crate) fn reveal_recent(&mut self, index: usize) {
         let view = self.recent_scroll.handle.bounds();
         let drawn = self.recent_bounds.borrow().get(&index).copied();
         // A row out of view isn't built: where it is follows from its place

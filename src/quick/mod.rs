@@ -8,6 +8,7 @@ mod app;
 mod crisp;
 mod drive;
 mod edit;
+mod flight;
 mod glass;
 mod leaves;
 mod playing;
@@ -20,6 +21,8 @@ use crate::{Browser, Cmd, design::icon, label, media, view, view::Scroll};
 
 use drive::Drive;
 use edit::Editing;
+pub(crate) use flight::Origin;
+use flight::{Flight, Free};
 use jellyfiche_core::{
     catalog::Entry,
     edited,
@@ -48,8 +51,10 @@ pub(crate) const LEAVE: Duration = Duration::from_millis(2600);
 const HEADER: f32 = 72.;
 /// How long a PDF's pages are left be before scans among them are read.
 const SETTLED: Duration = Duration::from_millis(400);
-/// How large it is as it begins to open.
-const ARRIVES: f32 = 0.96;
+/// How far apart files are as a swipe goes from one to the next.
+const GAP: f32 = 24.;
+/// How far what comes in at the foot rises.
+const RISE: f32 = 14.;
 /// Two taps come within this of each other.
 const TWICE: Duration = Duration::from_millis(280);
 /// This near the top or the foot, text being chosen brings more into view.
@@ -191,7 +196,8 @@ pub(crate) struct QuickView {
     tapped: Option<Task<()>>,
     /// Where a drag that moves what's zoomed has got to.
     dragged: Option<Point<Pixels>>,
-    opened: Fade,
+    /// On its way out of the file, or back into it, or pulled by fingers.
+    flight: Flight,
     /// Each control at the foot, coming in once the file has it.
     came: [Fade; 4],
     pub(crate) phone: bool,
@@ -206,6 +212,8 @@ pub(crate) struct QuickView {
     dialled: Option<(f32, f32)>,
     /// Where fingers scrolling along the bar set out from, and have got to.
     scrolled: Option<(f64, f64)>,
+    /// Where the seek bar is, whose fingers are its own.
+    bar: Option<skaera::Hitbox>,
     /// It's a finger on the screen that has the bar.
     fingered: bool,
     /// Where the page was pressed, to tell a click from a drag.
@@ -224,6 +232,7 @@ impl QuickView {
         ring: skaera::widgets::focus::Ring,
         item: Item,
         beside: [Option<Item>; 2],
+        from: Option<Origin>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -240,7 +249,7 @@ impl QuickView {
             bare: Fade::new(motion::MOVE, 0.),
             tapped: None,
             dragged: None,
-            opened: Fade::new(motion::MOVE, 0.),
+            flight: Flight::new(from),
             came: std::array::from_fn(|_| Fade::new(motion::MOVE, 0.)),
             phone: false,
             touch: false,
@@ -252,6 +261,7 @@ impl QuickView {
             dial: motion::Glide::new(speed_at(1.)),
             dialled: None,
             scrolled: None,
+            bar: None,
             fingered: false,
             pressed: None,
             edit: None,
@@ -259,7 +269,6 @@ impl QuickView {
             finger: None,
             resting: None,
         };
-        view.opened.head_for(1., motion::animate(cx));
         view.load(w, cx);
         view.wake(w, cx);
         view
@@ -348,6 +357,7 @@ impl QuickView {
             }
         }
         (self.zoom, self.tapped, self.dragged) = Default::default();
+        self.flight.arrive();
         self.bare.head_for(0., motion::animate(cx));
         self.settings = Fade::new(motion::MOVE, 0.);
         (self.dialled, self.scrolled, self.fingered) = (None, None, false);
@@ -357,9 +367,39 @@ impl QuickView {
         self.wake(w, cx);
         cx.notify();
     }
-    /// It's closing: what plays stops, and pictures are let go of.
-    pub(crate) fn close(&mut self, cx: &mut Context<Self>) {
-        self.opened.head_for(0., motion::animate(cx));
+    /// It was opened while `gone`, showing the same file, was on its way back.
+    pub(crate) fn turn_back(&mut self, gone: &Self) {
+        if gone.page.item == self.page.item {
+            self.flight.turn_back(&gone.flight);
+        }
+    }
+    pub(crate) fn is_closing(&self) -> bool {
+        self.flight.is_closing()
+    }
+    pub(crate) fn is_opening(&self) -> bool {
+        self.flight.is_opening()
+    }
+    /// Closed, and back where it came from.
+    pub(crate) fn is_gone(&self) -> bool {
+        self.flight.is_gone()
+    }
+    pub(crate) fn entry(&self) -> &Entry {
+        &self.page.item.entry
+    }
+    /// Whether it has the picture of the file called `name`, whose place in
+    /// the folder is empty meanwhile.
+    pub(crate) fn has_picture_of(&self, name: &std::ffi::OsStr) -> bool {
+        let back = !self.is_closing() || self.flight.from.is_some();
+        back && self.flight.covers() == 1.
+            && self.page.is_picture()
+            && self.page.item.entry.name == name
+    }
+    /// It's closing, back `into` the file's own picture if that's in sight:
+    /// what plays stops, and pictures are let go of.
+    pub(crate) fn close(&mut self, into: Option<Origin>, cx: &mut Context<Self>) {
+        self.end_edit(cx);
+        self.flight.close(into);
+        cx.notify();
         if let Content::Playing(playing) = &self.page.content {
             playing.player.pause();
         }
@@ -371,7 +411,7 @@ impl QuickView {
         self.end_edit(cx);
         let item = self.page.item.clone();
         std::mem::replace(&mut self.page, Page::waiting(item)).let_go(cx);
-        self.close(cx);
+        self.close(None, cx);
     }
 
     fn load(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -624,6 +664,10 @@ impl QuickView {
     /// Whether the controls may go: not while they're in use, nor when
     /// they're all there is to look at.
     fn may_leave(&self, cx: &App) -> Leave {
+        // On its way back, it leaves the keyboard with the folder.
+        if self.is_closing() {
+            return Leave::Never;
+        }
         let looks = match &self.page.content {
             Content::Picture(_) | Content::Leaves(_) => true,
             Content::Playing(playing) => playing.plays() && !self.page.is_sound(),
@@ -772,14 +816,63 @@ impl QuickView {
             return Zoom::default().now();
         }
         let now = self.zoom.now();
-        let opened = match page.content {
-            Content::Text(_) => 1.,
-            _ => ARRIVES + (1. - ARRIVES) * self.opened.sample().0,
-        };
-        Look {
-            scale: now.scale * opened,
-            ..now
+        if !page.is_picture() {
+            // It's all carried, not only what's zoomed.
+            return now;
         }
+        let (scale, by) = self.flight.placed(self.room.height);
+        Look {
+            scale: now.scale * scale,
+            x: now.x * scale + f32::from(by.x),
+            y: now.y * scale + f32::from(by.y),
+        }
+    }
+    /// What it came out of, and how far on its way it is, if that's a page's
+    /// picture.
+    fn origin(&self, page: &Page) -> Option<(Origin, f32)> {
+        let flies = page.item == self.page.item && page.is_picture();
+        self.flight.from().filter(|_| flies)
+    }
+    /// The page that shows, carried by the fingers, and out of its file and
+    /// back: a picture does most of that itself.
+    fn carried(&self, body: AnyElement, w: &Window) -> AnyElement {
+        let (shown, tall) = (self.flight.shown(), self.room.height);
+        if self.page.is_picture() {
+            let covers = self.flight.covers();
+            return match covers < 1. {
+                true => div()
+                    .size_full()
+                    .opacity(covers)
+                    .child(body)
+                    .into_any_element(),
+                false => body,
+            };
+        }
+        let (mut scale, mut by) = self.flight.placed(tall);
+        if shown == 1. && by == Point::default() {
+            return body;
+        }
+        let mut clear = shown;
+        if let Some((from, _)) = self.flight.from() {
+            // As wide as the file's picture, in its middle.
+            let inset = w.client_inset().map_or(0., f32::from);
+            let middle = skaera::point(px(inset + self.room.width / 2.), px(inset + tall / 2.));
+            let small = f32::from(from.bounds.size.width) / self.room.width;
+            scale *= small + (1. - small) * shown;
+            by += (from.bounds.center() - middle) * (1. - shown);
+            clear = motion::ease_in_out(shown * 2.);
+        }
+        div()
+            .relative()
+            .size_full()
+            .left(by.x)
+            .top(by.y)
+            .child(
+                motion::layer(div().size_full().child(body))
+                    .scaled(scale)
+                    .opacity(clear),
+            )
+            .into_any_element()
     }
     /// How large a song's cover is.
     fn sleeve(&self) -> f32 {
@@ -870,10 +963,77 @@ impl QuickView {
                 None => self.page.drop_finer(cx),
             }
         }
-        let fades = [&self.opened, &self.bare, &self.page.sharp];
+        let fades = [&self.bare, &self.page.sharp];
         if self.zoom.is_easing() || fades.iter().any(|fade| fade.sample().1) {
             w.request_animation_frame();
         }
+    }
+    /// Fingers pull it down to close it, or a little past the first or the
+    /// last file. Whether these do.
+    fn pulled(
+        &mut self,
+        event: &skaera::ScrollWheelEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match event.touch_phase {
+            skaera::TouchPhase::Started => {
+                self.flight.touched();
+                return false;
+            }
+            skaera::TouchPhase::Ended => {
+                self.let_pull_go(w, cx);
+                // The pages, and what scrolls, hear of it too.
+                return false;
+            }
+            skaera::TouchPhase::Moved => {}
+        }
+        let on_bar = self.scrolled.is_some()
+            || self
+                .bar
+                .as_ref()
+                .is_some_and(|bar| bar.should_handle_scroll(w));
+        let theirs = on_bar
+            || self.zoom.is_in()
+            || self.zoom.is_moving()
+            || self.pager.is_moving()
+            || self.edit.is_some()
+            || self.settings.to() > 0.
+            || event.modifiers.control
+            || self.menu_open(cx);
+        let [first, last] = self.beside.each_ref().map(Option::is_none);
+        let by = match event.delta {
+            skaera::ScrollDelta::Pixels(by) => by.map(f32::from),
+            skaera::ScrollDelta::Lines(by) => {
+                // A wheel turned on past the end goes nowhere.
+                let across = if event.modifiers.shift {
+                    by.x + by.y
+                } else {
+                    by.x
+                };
+                return !theirs && (first && across > 0. || last && across < 0.);
+            }
+        };
+        if theirs && !self.flight.is_held() {
+            self.flight.leave_be();
+            return false;
+        }
+        // What scrolls is pulled down from its top.
+        let down = match self.page.content {
+            Content::Leaves(_) | Content::Text(_) => down(&self.page.scroll) < 1.,
+            _ => true,
+        };
+        let taken = self.flight.swiped(by, Free { down, first, last });
+        if taken {
+            cx.notify();
+        }
+        taken
+    }
+    fn let_pull_go(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.flight.lifted(self.room.height) {
+            self.send(Cmd::Close, w, cx);
+        }
+        cx.notify();
     }
     /// The wheel or fingers, before anything else has them: with Ctrl they
     /// zoom, and zoomed in, they move what shows. Whether they did.
@@ -883,6 +1043,9 @@ impl QuickView {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.pulled(event, w, cx) {
+            return true;
+        }
         let Some(size) = self.extent() else {
             return false;
         };
@@ -1018,14 +1181,35 @@ impl QuickView {
     fn pages(&self) -> impl Iterator<Item = &Page> {
         std::iter::once(&self.page).chain(self.beside.iter().flatten())
     }
+    /// A page, `at` from the one that shows, with a gap between them.
+    fn page_at(&self, at: i32, page: &Page, w: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let mut body = self.body(page, cx);
+        if at == 0 {
+            body = self.carried(body, w);
+        }
+        let gap = (at as f32 - self.pager.offset()) * GAP;
+        match gap == 0. {
+            true => body,
+            false => div()
+                .relative()
+                .size_full()
+                .left(px(gap))
+                .child(body)
+                .into_any_element(),
+        }
+    }
     fn body(&self, page: &Page, cx: &mut Context<Self>) -> AnyElement {
         let style = dark(cx);
         let place = div().size_full().flex().items_center().justify_center();
         let look = self.look(page);
+        let placed = Placed {
+            look,
+            from: self.origin(page),
+        };
         let small = page.item.small.clone();
         match &page.content {
             Content::Waiting | Content::Loading => match page.cover.clone().or(small) {
-                Some(still) => place.child(whole(still, 0, look)).into_any_element(),
+                Some(still) => place.child(whole(still, 0, placed)).into_any_element(),
                 None => place.into_any_element(),
             },
             Content::Picture(image) => {
@@ -1033,10 +1217,10 @@ impl QuickView {
                 let (sharp, _) = page.sharp.sample();
                 let small = small.filter(|_| sharp < 1.);
                 let image = page.finer.as_ref().unwrap_or(image).clone();
-                let picture = whole(image, page.frame, look);
+                let picture = whole(image, page.frame, placed);
                 place
                     .relative()
-                    .children(small.map(|small| whole(small, 0, look).absolute().inset_0()))
+                    .children(small.map(|small| whole(small, 0, placed).absolute().inset_0()))
                     .child(div().size_full().opacity(sharp).child(picture))
                     .into_any_element()
             }
@@ -1069,7 +1253,7 @@ impl QuickView {
                 let still = still.filter(|_| playing.last.frame.is_none());
                 place
                     .relative()
-                    .children(still.map(|still| whole(still, 0, look).absolute().inset_0()))
+                    .children(still.map(|still| whole(still, 0, placed).absolute().inset_0()))
                     .child(
                         canvas(
                             |_, _, _| {},
@@ -1080,12 +1264,11 @@ impl QuickView {
                                     if let Some(Content::Playing(playing)) =
                                         page.map(|page| &page.content)
                                     {
-                                        playing.paint(
-                                            looked(bounds, look),
-                                            Corners::default(),
-                                            false,
-                                            w,
-                                        );
+                                        let shape = playing.upright();
+                                        let cut = shape.and_then(|shape| placed.cut(bounds, shape));
+                                        let (area, corners) = cut
+                                            .unwrap_or((looked(bounds, look), Corners::default()));
+                                        playing.paint(area, corners, cut.is_some(), w);
                                     }
                                 });
                             },
@@ -1501,6 +1684,76 @@ impl QuickView {
         }
     }
 
+    /// The same button while a swipe goes on to a file that opens in another
+    /// app: as wide as its place between the two, the names sliding by.
+    fn app_turning(&self, w: &Window) -> Option<AnyElement> {
+        let next = self.next()?;
+        let offset = self.pager.offset();
+        let (here, there) = (self.page.app.as_ref()?, next.app.as_ref()?);
+        let name = |app: &Option<app::App>| app.as_ref().map(|app| app.name.clone());
+        if name(here) == name(there) {
+            return None;
+        }
+        // The file before, while it's still most in sight, is this one.
+        let gone = offset.abs().min((1. - offset.abs()).abs());
+        let on = if (offset > 0.) == (offset.abs() <= 0.5) {
+            1.
+        } else {
+            -1.
+        };
+        let gone = motion::ease_in_out(gone);
+        let mut style = w.text_style();
+        style.font_weight = FontWeight::MEDIUM;
+        let size = skaera::widgets::text::BODY.px();
+        let measured = |app: &Option<app::App>| {
+            let name: SharedString = name(app).unwrap_or_else(|| "Open".into()).into();
+            let picture = app.as_ref().and_then(|app| app.icon.clone());
+            let runs = [style.to_run(name.len())];
+            let line = w.text_system().shape_line(name.clone(), size, &runs, None);
+            let (_, side) = skaera::widgets::ButtonSize::Large.metrics(false);
+            let start = if picture.is_some() { APP } else { side };
+            (
+                name,
+                picture,
+                start,
+                f32::from(line.width).ceil() + start + side,
+            )
+        };
+        let (here, there) = (measured(here), measured(there));
+        let width = here.3 + (there.3 - here.3) * gone;
+        let far = (here.3 + there.3) / 2. - 12.;
+        let words = [(here, -on * gone), (there, on * (1. - gone))];
+        let words = words.map(|((name, picture, start, wide), by)| {
+            div()
+                .absolute()
+                .top_0()
+                .left(px((width - wide) / 2. + by * far))
+                .w(px(wide))
+                .h(px(INSIDE))
+                .pl(px(start))
+                .flex()
+                .items_center()
+                .opacity(1. - 0.5 * by.abs())
+                .text_size(size)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(white())
+                .whitespace_nowrap()
+                .children(picture.map(|path| {
+                    let picture = img(path).size(px(28.));
+                    div().absolute().left(px(8.)).top(px(7.)).child(picture)
+                }))
+                .child(name)
+        });
+        let glass = self.glass(22.).h(px(44.)).w(px(width + 2.)).flex_none();
+        Some(
+            glass
+                .relative()
+                .overflow_hidden()
+                .children(words)
+                .into_any_element(),
+        )
+    }
+
     fn app_pill(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let entry = &self.page.item.entry;
         if entry.directory {
@@ -1564,7 +1817,20 @@ impl QuickView {
     }
     /// How much of each control at the foot shows: the bar, what's beside it,
     /// the app and Edit. One the file has only now fades in.
-    fn step_foot(&mut self, w: &mut Window, cx: &App) -> [f32; 4] {
+    fn step_foot(&mut self, w: &mut Window, cx: &mut App) -> [f32; 4] {
+        // An app comes once its picture's there; the ones beside get theirs.
+        let mut pictured = |page: &Page| {
+            let icon = page.app.as_ref().and_then(|app| app.as_ref()?.icon.clone());
+            icon.is_none_or(|icon| {
+                let icon = skaera::Resource::Path(icon.into());
+                w.use_asset::<skaera::ImgResourceLoader>(&icon, cx)
+                    .is_some()
+            })
+        };
+        for page in self.beside.iter().flatten() {
+            pictured(page);
+        }
+        let pictured = pictured(&self.page);
         let playing = |page: &Page| matches!(page.content, Content::Playing(_));
         let counted = |page: &Page| match &page.content {
             Content::Leaves(leaves) => leaves.count() > 1,
@@ -1578,7 +1844,12 @@ impl QuickView {
         let beside = |page: &Page| playing(page) || counted(page);
         let edits = |page: &Page| page.edits == Some(true);
         let page = &self.page;
-        let has = [playing(page), beside(page), app.is_some(), edits(page)];
+        let has = [
+            playing(page),
+            beside(page),
+            app.is_some() && pictured,
+            edits(page),
+        ];
         // Swapped for the one before, what's next is the other way.
         let gone = self.pager.offset().abs();
         let gone = gone.min((1. - gone).abs());
@@ -1586,7 +1857,7 @@ impl QuickView {
             if same {
                 1.
             } else {
-                (1. - 2. * gone).clamp(0., 1.)
+                motion::ease_in_out(1. - 2. * gone)
             }
         };
         let next = self.next();
@@ -1595,7 +1866,8 @@ impl QuickView {
             stays(next.is_none_or(|next| {
                 playing(next) == playing(page) && counted(next) == counted(page)
             })),
-            stays(next.is_none_or(|next| name(next) == app)),
+            // One name goes as the other comes, on the same button.
+            stays(next.is_none_or(|next| name(next).is_some() == app.is_some())),
             stays(next.is_none_or(edits)),
         ];
         let mut shown = [0.; 4];
@@ -1615,7 +1887,14 @@ impl QuickView {
     }
     fn foot_shown(&mut self, width: f32, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let shown = self.step_foot(w, cx);
-        let faded = |at: usize| move |control: AnyElement| div().opacity(shown[at]).child(control);
+        let faded = |at: usize| {
+            move |control: AnyElement| {
+                // The bar, and what's beside it, rise as they come.
+                let below = if at < 2 { RISE * (1. - shown[at]) } else { 0. };
+                let control = div().relative().top(px(below)).child(control);
+                control.opacity(shown[at])
+            }
+        };
         let playing = matches!(self.page.content, Content::Playing(_));
         let bar = playing.then(|| {
             let across = match self.phone {
@@ -1642,13 +1921,22 @@ impl QuickView {
             false => (bar.map(faded(0)), settings.or(count)),
         };
         let settings = settings.map(faded(1));
-        let app = self.app_pill(cx).map(faded(2));
+        let app = self.app_turning(w).or_else(|| self.app_pill(cx));
+        let app = app.map(faded(2));
         let pencil = (self.page.edits == Some(true)).then(|| {
             self.round("quick-edit", "pencil", "Edit", false, cx, |view, w, cx| {
                 view.start_edit(w, cx);
             })
         });
-        let pencil = pencil.map(faded(3));
+        // Making room for itself as it comes.
+        let pencil = pencil.map(|pencil| {
+            div()
+                .w(px((44. + 12.) * shown[3]))
+                .flex_none()
+                .flex()
+                .justify_end()
+                .child(div().flex_none().opacity(shown[3]).child(pencil))
+        });
         let blank = || div().w(px(44.)).flex_none();
         let foot = div().absolute().bottom_0().left_0().right_0();
         if self.phone {
@@ -1691,7 +1979,7 @@ impl QuickView {
                     .children(bar),
             )
             .child(settings.unwrap_or_else(blank))
-            .child(div().flex().gap(px(12.)).children(app).children(pencil))
+            .child(div().flex().children(app).children(pencil))
             .into_any_element()
     }
 
@@ -1760,6 +2048,8 @@ impl QuickView {
                                 seek::paint(bounds, playing, w, cx);
                             }
                         });
+                        let over = hitbox.clone();
+                        let _ = paints.update(cx, |view, _| view.bar = Some(over));
                         // The play button is over its left end.
                         let on_strip = move |at: Point<Pixels>| at.x >= bounds.left() + px(54.);
                         let along = move |at: Point<Pixels>| {
@@ -2391,6 +2681,17 @@ impl Page {
             _task: None,
         }
     }
+    /// Whether a picture's what it shows, for now or for good.
+    fn is_picture(&self) -> bool {
+        match &self.content {
+            Content::Picture(_) => true,
+            Content::Playing(playing) => playing.picture().is_some(),
+            Content::Waiting | Content::Loading => {
+                self.cover.is_some() || self.item.small.is_some()
+            }
+            _ => false,
+        }
+    }
     fn is_sound(&self) -> bool {
         matches!(&self.content, Content::Playing(playing) if playing.picture().is_none())
     }
@@ -2769,13 +3070,55 @@ fn looked(bounds: skaera::Bounds<Pixels>, look: Look) -> skaera::Bounds<Pixels> 
     skaera::Bounds::centered_at(middle, bounds.size.map(|side| side * look.scale))
 }
 
+/// Where a picture is: how it's looked at, and what it's still on its way out
+/// of.
+#[derive(Clone, Copy)]
+struct Placed {
+    look: Look,
+    from: Option<(Origin, f32)>,
+}
+impl Placed {
+    /// Where one of this shape is in `bounds` on its way, and how round. It
+    /// covers that, cut to it as the folder cuts it.
+    fn cut(
+        &self,
+        bounds: skaera::Bounds<Pixels>,
+        (width, height): (f32, f32),
+    ) -> Option<(skaera::Bounds<Pixels>, Corners<Pixels>)> {
+        let (from, shown) = self.from?;
+        let area = looked(bounds, self.look);
+        let scale = f32::min(
+            f32::from(area.size.width) / width,
+            f32::from(area.size.height) / height,
+        );
+        let size = skaera::size(px(width * scale), px(height * scale));
+        let whole = skaera::Bounds::centered_at(area.center(), size);
+        let corners = Corners::all(px(from.radius * (1. - shown)));
+        Some((flight::between(from.bounds, whole, shown), corners))
+    }
+}
+
 /// A picture, as large as fits.
-fn whole(image: Arc<RenderImage>, frame: usize, look: Look) -> skaera::Canvas<()> {
+fn whole(image: Arc<RenderImage>, frame: usize, placed: Placed) -> skaera::Canvas<()> {
     canvas(
         |_, _, _| {},
         move |bounds, (), w, _| {
-            let at = ObjectFit::Contain.get_bounds(looked(bounds, look), image.size(frame));
-            let _ = w.paint_image(at, Corners::default(), image, frame, false);
+            let size = image.size(frame);
+            let shape = size.map(|side| i32::from(side) as f32);
+            let Some((area, corner_radii)) = placed.cut(bounds, (shape.width, shape.height)) else {
+                let at = ObjectFit::Contain.get_bounds(looked(bounds, placed.look), size);
+                let _ = w.paint_image(at, Corners::default(), image, frame, false);
+                return;
+            };
+            let mask = skaera::ContentMask {
+                bounds: area,
+                corner_radii,
+                corner_bounds: area,
+            };
+            w.with_content_mask(Some(mask), |w| {
+                let at = ObjectFit::Cover.get_bounds(area, size);
+                let _ = w.paint_image(at, Corners::default(), image, frame, false);
+            });
         },
     )
     .size_full()
@@ -2796,7 +3139,9 @@ fn dark(cx: &App) -> Style {
 impl Render for QuickView {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Closed, it gives the keyboard back to what opened it.
-        w.return_focus_after(&self.focus);
+        if !self.is_closing() {
+            w.return_focus_after(&self.focus);
+        }
         let inset = w.client_inset().map_or(0., f32::from);
         let width = f32::from(w.viewport_size().width) - 2. * inset;
         // The seek bar opens and closes, a step for each of the display's
@@ -2810,7 +3155,17 @@ impl Render for QuickView {
             self.moved = motion::now();
         }
         let (seen, fading) = self.controls.sample();
-        let seen = seen * (1. - self.bare.sample().0);
+        self.measure(w);
+        let (flying, forgotten) = self.flight.step(animate);
+        if forgotten {
+            self.let_pull_go(w, cx);
+        }
+        if flying {
+            w.request_animation_frame();
+        }
+        let tall = self.room.height;
+        let clear = self.flight.controls(tall);
+        let seen = seen * (1. - self.bare.sample().0) * clear;
         if fading {
             w.request_animation_frame();
         }
@@ -2825,7 +3180,6 @@ impl Render for QuickView {
                 let _ = view.update(cx, |view, cx| view.send(Cmd::QuickTurn(by), w, cx));
             }
         });
-        self.measure(w);
         self.step_zoom(w, cx);
         self.step_drive(w);
         self.step_choosing(w);
@@ -2835,7 +3189,7 @@ impl Render for QuickView {
         // While it's edited, no swipe goes to the next.
         let still = editing.is_some();
         if !still {
-            let body = self.body(&self.page, cx);
+            let body = self.page_at(0, &self.page, w, cx);
             pager = pager.page(0, body);
         }
         if !self.pager.is_moving() {
@@ -2852,7 +3206,7 @@ impl Render for QuickView {
         if !still && self.pager.is_moving() {
             for (at, page) in [-1, 1].into_iter().zip(&self.beside) {
                 if let Some(page) = page {
-                    let body = self.body(page, cx);
+                    let body = self.page_at(at, page, w, cx);
                     pager = pager.page(at, body);
                 }
             }
@@ -2870,6 +3224,7 @@ impl Render for QuickView {
                 .left_0()
                 .right_0()
                 .bottom(px(above))
+                .opacity(clear)
                 .px(px(20.))
                 .flex()
                 .justify_center()
@@ -3088,7 +3443,7 @@ impl Render for QuickView {
             .occlude()
             .overflow_hidden()
             .rounded(corner)
-            .bg(skaera::black())
+            .bg(skaera::black().opacity(self.flight.dark(tall)))
             // Nor does the pointer stay over a video.
             .when(seen == 0. && self.playing().is_some(), |view| {
                 view.cursor(skaera::CursorStyle::None)

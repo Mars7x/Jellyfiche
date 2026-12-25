@@ -5,6 +5,8 @@ use std::time::Instant;
 const RATE: f32 = 15.;
 /// The furthest in.
 const MOST: f32 = 8.;
+/// As small as two fingers make it, until they let go.
+const LEAST: f32 = 0.7;
 /// What two clicks zoom to.
 const CLOSER: f32 = 2.5;
 
@@ -90,7 +92,7 @@ impl Zoom {
         // On from where it is, wherever it was going.
         (self.goal, self.pinched) = (self.now, true);
         (self.goal.x, self.goal.y) = (self.goal.x + by.0, self.goal.y + by.1);
-        self.head_for((self.goal.scale * times).clamp(1., MOST), about);
+        self.head_for((self.goal.scale * times).clamp(LEAST, MOST), about);
         self.keep(size, room);
         self.now = self.goal;
     }
