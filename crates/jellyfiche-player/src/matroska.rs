@@ -5,6 +5,7 @@
 //! Going there takes only the few bytes before each packet, never what's in
 //! them. The file's index says where to begin; without one, its clusters are
 //! found by halving the file, so a long one takes hardly longer than a short.
+use crate::source::PACKET;
 use std::{
     collections::{BTreeMap, VecDeque},
     fs::File,
@@ -62,7 +63,8 @@ impl Near {
     /// file ends.
     fn peek(&mut self, at: u64, least: usize) -> io::Result<&[u8]> {
         let end = self.from + self.window.len() as u64;
-        if at < self.from || at + least as u64 > end && end < self.length || at > end {
+        if at < self.from || at.saturating_add(least as u64) > end && end < self.length || at > end
+        {
             let on = (self.from..=end).contains(&at) && !self.window.is_empty();
             let size = match on {
                 true => (self.window.len() * 4).min(Self::MOST),
@@ -139,6 +141,9 @@ impl Seek for Near {
 fn number(bytes: &[u8], name: bool) -> Option<(u64, usize)> {
     let first = *bytes.first()?;
     let long = first.leading_zeros() as usize + 1;
+    if long > 8 {
+        return None;
+    }
     let rest = bytes.get(1..long)?;
     let first = match name {
         true => u64::from(first),
@@ -544,7 +549,9 @@ impl Blocks {
         track: u64,
         stands: &impl Fn(&[u8]) -> bool,
     ) -> io::Result<bool> {
+        // One that says it's larger is broken, and there may not be room for it.
         Ok(block.track == track
+            && block.size <= PACKET
             && match block.key {
                 Some(key) => key,
                 None => stands(&self.read(block)?),
@@ -858,6 +865,26 @@ mod tests {
             let count = std::iter::from_fn(|| blocks.next().unwrap()).count();
             assert!((8900..9000).contains(&count), "{count}");
         }
+    }
+    #[test]
+    fn a_number_is_no_longer_than_eight_bytes() {
+        assert_eq!(number(&[0x01, 0, 0, 0, 0, 0, 0, 9], false), Some((9, 8)));
+        assert_eq!(number(&[0; 12], false), None);
+        assert_eq!(number(&[0; 12], true), None);
+    }
+    #[test]
+    fn a_packet_too_large_to_be_one_is_not_read() {
+        let blocks = Blocks::open(film(10, 5, 5, Way::default())).unwrap();
+        let block = Block {
+            track: 1,
+            at: 0,
+            key: None,
+            lasts: None,
+            place: 0,
+            size: PACKET + 1,
+        };
+        let stands = |_: &[u8]| panic!("It was read");
+        assert!(!blocks.is_key(&block, 1, &stands).unwrap());
     }
     #[test]
     fn packets_in_one_come_apart() {
