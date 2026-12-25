@@ -31,6 +31,7 @@ Changes that someone using Jellyfiche would notice, newest first.
   The picture keeps up in films of any length, also in 4K, and is sharp as you let go.
 - The seek bar's pictures are there from the start in a video you've opened before, or
   come to from the one beside it. Otherwise they fade in.
+- A video you come back to is on the frame you left it at, with no flash of its first.
 - Recordings that don't say how long they are, and MKVs that were cut short, play and
   can be dragged through.
 - Trim a video, or turn a video or picture, and save a copy or replace the original.

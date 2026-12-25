@@ -30,7 +30,7 @@ use jellyfiche_core::{
     pdf::{Closed, Pdf},
 };
 use leaves::{By, Leaves, Room};
-use playing::Playing;
+use playing::{Playing, Still};
 use skaera::widgets::{
     Button, Pager, PagerState, StatusPage, Style,
     motion::{self, Fade},
@@ -165,6 +165,8 @@ struct Page {
     drive: Drive,
     /// Where it was when it was left, in seconds.
     left: Option<f64>,
+    /// The frame there, to show until it's open again and has come to it.
+    still: Option<Rc<Still>>,
     /// Whether it can be trimmed or turned, once that's known.
     edits: Option<bool>,
     /// The app it opens in, if any, once that's known.
@@ -622,6 +624,10 @@ impl QuickView {
         // Stopped, its controls come back, and stay; playing, they go again.
         if stopped || started && self.controls_shown() {
             self.wake(w, cx);
+        }
+        let there = self.playing().is_some_and(|playing| playing.is_there());
+        if there && self.page.still.take().is_some() {
+            cx.notify();
         }
         let round = heard.round && (self.controls_shown() || self.page.is_sound());
         match round || heard.said {
@@ -1218,6 +1224,17 @@ impl QuickView {
         };
         let small = page.item.small.clone();
         match &page.content {
+            Content::Waiting | Content::Loading | Content::Playing(_) if page.still.is_some() => {
+                let still = page.still.clone();
+                let paint = move |bounds, (), w: &mut Window, _: &mut App| {
+                    if let Some(still) = &still {
+                        still.paint(looked(bounds, look), w);
+                    }
+                };
+                place
+                    .child(canvas(|_, _, _| {}, paint).size_full())
+                    .into_any_element()
+            }
             Content::Waiting | Content::Loading => match page.cover.clone().or(small) {
                 Some(still) => place.child(whole(still, 0, placed)).into_any_element(),
                 None => place.into_any_element(),
@@ -2690,6 +2707,7 @@ impl Page {
             scroll: Default::default(),
             drive: Drive::default(),
             left: None,
+            still: None,
             edits: None,
             app: None,
             _app: None,
@@ -2959,6 +2977,9 @@ impl Page {
             let at = playing.scrub.at();
             // At its end, it starts over.
             self.left = (at < playing.length - 2. * playing.frame()).then_some(at);
+            // One that never came to it is still at the last.
+            let still = playing.still().map(Rc::new).or(self.still.take());
+            self.still = still.filter(|_| self.left.is_some());
             self._task = None;
             std::mem::replace(&mut self.content, Content::Waiting).let_go(cx);
         }

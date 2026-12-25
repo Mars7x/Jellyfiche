@@ -195,12 +195,7 @@ impl Playing {
     }
     /// The picture's size, the right way up.
     pub(super) fn upright(&self) -> Option<(f32, f32)> {
-        let picture = self.picture()?;
-        let (width, height) = (picture.width as f32, picture.height as f32);
-        Some(match picture.turn % 2 {
-            0 => (width, height),
-            _ => (height, width),
-        })
+        self.picture().map(upright)
     }
     pub(super) fn frame(&self) -> f64 {
         self.picture()
@@ -477,6 +472,19 @@ impl Playing {
         }
     }
 
+    /// The frame it's at, to show while it's closed. None while it's still on
+    /// its way somewhere: what shows is from somewhere else.
+    pub(super) fn still(&self) -> Option<Still> {
+        let shown = self.player.shown();
+        let frame = shown.frame.filter(|_| !shown.seeking)?;
+        let picture = self.picture()?.clone();
+        Some(Still { frame, picture })
+    }
+    /// It has come to where it was sent, or a finger has it.
+    pub(super) fn is_there(&self) -> bool {
+        self.last.frame.is_some() && (!self.last.seeking || self.scrub.held())
+    }
+
     /// Paints the frame that shows into `area`: all of it, or, `filled`,
     /// covering it. It's painted by itself as others come.
     pub(super) fn paint(
@@ -544,6 +552,30 @@ impl Playing {
     }
 }
 
+fn upright(picture: &Picture) -> (f32, f32) {
+    let (width, height) = (picture.width as f32, picture.height as f32);
+    match picture.turn % 2 {
+        0 => (width, height),
+        _ => (height, width),
+    }
+}
+/// The frame a video was left at, with its player closed.
+pub(super) struct Still {
+    frame: Arc<Frame>,
+    picture: Picture,
+}
+impl Still {
+    /// Paints it whole in `area`, as [`Playing::paint`] does.
+    pub(super) fn paint(&self, area: Bounds<Pixels>, w: &mut Window) {
+        let (width, height) = upright(&self.picture);
+        let scale = (f32::from(area.size.width) / width).min(f32::from(area.size.height) / height);
+        let place = Bounds::centered_at(area.center(), size(px(width * scale), px(height * scale)));
+        let (frame, picture) = (self.frame.clone(), self.picture.clone());
+        w.paint_live(move |shapes: &mut Shapes| {
+            shapes.paint_video(place, Corners::default(), as_drawn(&frame, &picture));
+        });
+    }
+}
 fn as_drawn(frame: &Frame, picture: &Picture) -> VideoFrame {
     let shape = frame.shape;
     let colour = picture.colour;
