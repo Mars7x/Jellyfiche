@@ -241,7 +241,7 @@ pub fn ahead(
 /// Goes through a video to one exact frame after another. Those on the way
 /// are decoded once, when it's asked for them in order.
 #[derive(Default)]
-struct Walk {
+pub(crate) struct Walk {
     /// The frame it's at, and the next, once it's come out.
     at: Option<Frame>,
     next: Option<Frame>,
@@ -250,7 +250,7 @@ struct Walk {
 }
 impl Walk {
     /// The frame that shows at `to`.
-    fn to(
+    pub(crate) fn to(
         &mut self,
         to: Time,
         source: &mut Source,

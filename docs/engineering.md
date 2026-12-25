@@ -257,6 +257,13 @@ frame, and each part below is on a thread of its own.
   While a finger is on the seek bar, `reel.rs` keeps the frames around it, made
   smaller, in 96 MB at the most. When the finger stays or lets go, the film's own
   frame takes over. Too fast to decode every frame, only keyframes are.
+- No decoder keeps up with a flick across a whole film. `spread.rs` makes 128 pictures
+  all over it while it plays, at most 480 pixels wide and about 25 MB together, and
+  the nearest shows until the reel has a better one. They take half of the chip's
+  time at the most, none while a finger waits for a frame or the film that plays has
+  few ready (it would skip some), and are gone once it's closed.
+  In a short film with few keyframes, frames between those are made too. Films on a
+  phone or a share go without, as it reads all over the file.
 - Keyframes follow each other through one decoder. Opening a chip's decoder again
   takes two or three times as long as a keyframe does. One that keeps its frames back
   is noticed, and opened again for each.

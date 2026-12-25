@@ -11,6 +11,7 @@ use crate::{
     reel::{Reel, Round},
     sound::{Song, Sound, Track},
     source::{Picture, Source},
+    spread::Spread,
     subtitles::Subtitles,
 };
 use std::{
@@ -88,6 +89,7 @@ enum Ask {
     Settle(Time, Time, bool, u64),
     /// A pointer's over the bar, or no longer.
     Await(bool),
+    Spread,
     Speed(f64),
     Mute(bool),
     Track(Track),
@@ -158,6 +160,8 @@ impl Player {
             speed: 1.,
             file: kept.clone(),
             reel: None,
+            spread: None,
+            soft: false,
             round: round.clone(),
             passed: Instant::now(),
             turn: None,
@@ -217,6 +221,11 @@ impl Player {
     /// picture sooner.
     pub fn await_finger(&self, comes: bool) {
         self.ask(Ask::Await(comes));
+    }
+    /// Makes small pictures of all of it, for a finger faster than any others
+    /// can be made. It reads a little everywhere in the file.
+    pub fn spread(&self) {
+        self.ask(Ask::Spread);
     }
     pub fn speed(&self, speed: f64) {
         self.ask(Ask::Speed(speed));
@@ -287,6 +296,11 @@ impl Video {
     /// The end of the file, and every frame of it has come out.
     fn over(&self) -> bool {
         self.chip.finished() && self.ready.is_empty()
+    }
+    /// Fewer frames are ready than there could be, by more than the one that
+    /// has just gone.
+    fn short(&self) -> bool {
+        !self.over && self.ready.len() + self.behind.len() + 1 < self.room
     }
     /// The frame that shows at `at`, if it's one of those about.
     fn have(&self, at: Time) -> Option<Arc<Frame>> {
@@ -399,6 +413,10 @@ struct Playing {
     file: Arc<File>,
     /// What a finger going past is shown, once one has.
     reel: Option<Reel>,
+    /// And one too fast for that.
+    spread: Option<Spread>,
+    /// What shows is one of those.
+    soft: bool,
     round: Round,
     /// When the finger last moved.
     passed: Instant,
@@ -474,6 +492,11 @@ impl Playing {
                 self.reel
                     .iter()
                     .for_each(|reel| reel.await_finger(at, comes));
+            }
+            Ask::Spread => {
+                if self.video.is_some() && self.spread.is_none() {
+                    self.spread = Spread::open(self.file.clone()).ok();
+                }
             }
             Ask::Speed(speed) => {
                 let going = self.going();
@@ -625,12 +648,23 @@ impl Playing {
             };
             let shown = lock(&self.shown).at;
             let reel = self.reel.as_ref().filter(|reel| reel.works());
-            let (mut near, reeled) = (None, reel.is_some());
+            let (mut near, mut soft, reeled) = (None, false, reel.is_some());
             // A frame ahead of a finger that'll soon come to it is left up.
             let soon = reel.map_or(0, Reel::soon);
-            if let Some(reel) = reel
-                && let Some(at) = reel.nearest(to)
-                && nearer(at, shown, to, self.back, soon)
+            let reels = reel.and_then(|reel| reel.nearest(to));
+            let spread = self.spread.as_ref().filter(|_| !exact);
+            let spreads = spread.and_then(|spread| spread.nearest(to));
+            let off = |at: Time| (at - to).abs();
+            if let (Some(spread), Some(at)) = (spread, spreads)
+                && reels.is_none_or(|reels| off(at) < off(reels))
+            {
+                if nearer(at, shown, to, self.back, soon) {
+                    near = spread.frame(at).ok();
+                    soft = near.is_some();
+                }
+            } else if let (Some(reel), Some(at)) = (reel, reels)
+                // The same frame, sharper.
+                && (nearer(at, shown, to, self.back, soon) || self.soft && at == shown)
             {
                 near = reel.frame(at).ok();
             }
@@ -669,12 +703,16 @@ impl Playing {
                 && on.as_ref().is_none_or(|on| on.at < near.at)
             {
                 on = Some(near);
+            } else {
+                soft = false;
             }
             // Never back the way the finger came.
             if let Some(frame) = on
-                && nearer(frame.at, shown, to, self.back, soon)
+                && (nearer(frame.at, shown, to, self.back, soon)
+                    || self.soft && !soft && frame.at == shown)
             {
                 self.show(frame);
+                self.soft = soft;
             }
             if self.video.as_ref().is_some_and(Video::over) {
                 // Past the last frame, which is as near as can be.
@@ -700,6 +738,10 @@ impl Playing {
                 Some(Some(heard)) => self.clock = Clock::Going(heard, Instant::now()),
                 _ => self.clock = Clock::Going(at, Instant::now()),
             }
+        }
+        let short = self.going() && self.video.as_ref().is_some_and(Video::short);
+        if let Some(spread) = &self.spread {
+            spread.short(short);
         }
         if !self.going() {
             // Some frames are still on their way, to be ready to play.
@@ -775,7 +817,8 @@ impl Playing {
         let number = self.number;
         self.say(|shown| (shown.reached, shown.at) = (number, at));
     }
-    fn show(&self, frame: Arc<Frame>) {
+    fn show(&mut self, frame: Arc<Frame>) {
+        self.soft = false;
         self.say(|shown| {
             shown.at = frame.at;
             shown.frame = Some(frame);

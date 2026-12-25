@@ -54,6 +54,10 @@ fn one(path: &str) -> io::Result<()> {
     settle(2000);
     println!("  first frame after {:?}", start.elapsed());
     player.mute(true);
+    // As the app does, unless `ALONE` is set to see what that costs.
+    if std::env::var_os("ALONE").is_none() {
+        player.spread();
+    }
     for speed in [1., 2.] {
         player.speed(speed);
         player.play();
@@ -72,6 +76,9 @@ fn one(path: &str) -> io::Result<()> {
             .windows(2)
             .filter(|w| w[1].0 - w[0].0 > frame * 3 / 2)
             .count();
+        for w in seen.windows(2).filter(|w| w[1].0 - w[0].0 > frame * 3 / 2) {
+            println!("  skipped {:?} in", w[1].1 - begun);
+        }
         // How far each was from when it was due, by the ones around it.
         let settled = &seen[seen.len().min(8)..];
         let mut off: Vec<f64> = settled

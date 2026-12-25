@@ -6,6 +6,7 @@ use super::{
     seek::{self, CELL_SIZE},
     trim,
 };
+use jellyfiche_core::watch::gvfs;
 use jellyfiche_player::{
     chip::Frame,
     player::{Player, Shown},
@@ -129,6 +130,10 @@ impl Playing {
             .is_some()
             .then(|| Strip::open(file, player.round.clone(), woken).ok())
             .flatten();
+        // On a phone or a share, that much isn't read unasked.
+        if !gvfs(path) {
+            player.spread();
+        }
         let kept = match strip.is_some() {
             true => film::kept(path, player.about.length),
             false => Vec::new(),

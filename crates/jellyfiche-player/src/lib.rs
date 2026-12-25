@@ -23,6 +23,7 @@ pub mod reel;
 pub mod soft;
 pub mod sound;
 pub mod source;
+mod spread;
 mod stream;
 mod stretch;
 pub mod strip;

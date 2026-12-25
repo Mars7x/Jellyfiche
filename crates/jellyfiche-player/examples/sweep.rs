@@ -36,6 +36,13 @@ fn one(path: &str) -> io::Result<()> {
         since.elapsed().as_secs_f64() * 1e3
     };
     settle(10.);
+    // As the app does, and some seconds of it playing.
+    if std::env::var_os("SOON").is_none() {
+        player.spread();
+        player.play();
+        std::thread::sleep(Duration::from_secs(12));
+        player.pause();
+    }
     if player.shown().failed {
         return Err(io::Error::other("can't be played"));
     }
@@ -48,7 +55,8 @@ fn one(path: &str) -> io::Result<()> {
     );
     // How long it takes, and where on the bar the finger is by then.
     type Way = (&'static str, f64, fn(f64) -> f64);
-    let ways: [Way; 7] = [
+    let ways: [Way; 8] = [
+        ("a flick", 0.4, |t| 0.1 + 0.7 * t),
         ("across in 8 s", 8., |t| 0.02 + 0.96 * t),
         ("across in 3 s", 3., |t| 0.02 + 0.96 * t),
         ("across in 1 s", 1., |t| 0.02 + 0.96 * t),
@@ -96,18 +104,26 @@ fn one(path: &str) -> io::Result<()> {
         player.pass(to);
         let since = Instant::now();
         let there = |at: i64| (at..at + frame).contains(&to);
+        let close = |at: i64| (at - to).abs() as f64 / length * WIDE < 10.;
+        while !close(player.shown().at) && since.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let nigh = since.elapsed().as_secs_f64() * 1e3;
         while !there(player.shown().at) && since.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(1));
         }
         let stopped = since.elapsed().as_secs_f64() * 1e3;
         player.go(to);
         println!(
-            "  {name:<14} {:>5.1} pictures a second, {:>4.0} ms the longest still, {:>5.1} points off, {at_most:>4.0} at most, there after {stopped:>4.0} ms, sharp after {:.0} ms more",
+            "  {name:<14} {:>5.1} pictures a second, {:>4.0} ms the longest still, {:>5.1} points off, {at_most:>4.0} at most, within ten after {nigh:>4.0} ms, there after {stopped:>4.0} ms, sharp after {:.0} ms more",
             f64::from(turned) / lasts,
             longest * 1e3,
             off / count,
             settle(5.)
         );
+    }
+    if only.is_some_and(|only| only != "the rest") {
+        return Ok(());
     }
     // Let go of while going by, to within a point of the bar.
     let (mut took, mut off) = (Vec::new(), 0f64);
@@ -126,6 +142,29 @@ fn one(path: &str) -> io::Result<()> {
     println!(
         "  let go         sharp after {:.0} ms mostly, {:.0} ms at most, {off:.1} points off at most",
         took[6], took[11]
+    );
+    // Clicked as the app is: down, and up soon after, to within a point.
+    let (mut first, mut took) = (Vec::new(), Vec::new());
+    for i in 1..=12 {
+        let to = ((f64::from(i) * 0.618_034).fract() * 0.98 * length) as i64;
+        let since = Instant::now();
+        let near = (0.02 * length) as i64;
+        player.pass(to);
+        while (player.shown().at - to).abs() > near && since.elapsed().as_secs() < 5 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        first.push(since.elapsed().as_secs_f64() * 1e3);
+        let up = Duration::from_millis(80);
+        std::thread::sleep(up.saturating_sub(since.elapsed()));
+        player.settle(to, (length / WIDE) as i64, i % 2 == 0);
+        settle(5.);
+        took.push(since.elapsed().as_secs_f64() * 1e3);
+    }
+    first.sort_by(f64::total_cmp);
+    took.sort_by(f64::total_cmp);
+    println!(
+        "  clicked        near it after {:.0} ms mostly, {:.0} ms at most, sharp after {:.0} ms mostly, {:.0} ms at most",
+        first[6], first[11], took[6], took[11]
     );
     // Pressed somewhere else, over and over.
     let (mut took, mut off) = (Vec::new(), 0f64);

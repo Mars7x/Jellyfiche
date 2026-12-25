@@ -29,7 +29,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 - It plays videos and music, with subtitles and a choice of speed, and shows moving
   pictures. [What it plays](docs/usage.md#quick-look).
 - Drag along the bar to find a place. Hold still and it opens up to single frames.
-  The picture keeps up in films of any length, also in 4K, and is sharp as you let go.
+  The picture keeps up however fast you go, in films of any length, also in 4K.
 - The seek bar's pictures are there from the start in a video you've opened before, or
   come to from the one beside it. Otherwise they fade in.
 - A video you come back to is on the frame you left it at, with no flash of its first.

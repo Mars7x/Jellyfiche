@@ -41,9 +41,9 @@ const PASSES: f64 = 4.;
 const AHEAD: f64 = 0.65;
 
 /// A frame made smaller, eight bits a sample.
-struct Mini {
-    shape: Shape,
-    bytes: Vec<u8>,
+pub(crate) struct Mini {
+    pub(crate) shape: Shape,
+    pub(crate) bytes: Vec<u8>,
 }
 #[derive(Default)]
 struct State {
@@ -277,7 +277,7 @@ enum Next {
 impl<'a> Work<'a> {
     fn open(file: &Arc<File>, shared: &'a Shared) -> io::Result<Self> {
         let source = Source::open(file.clone())?;
-        let (_, shape) = shape_of(source.picture.width, source.picture.height);
+        let (_, shape) = shape_of(source.picture.width, source.picture.height, LONG);
         Ok(Work {
             shared,
             scout: Source::open(file.clone())?,
@@ -445,7 +445,7 @@ impl<'a> Work<'a> {
         if self.shared.state().kept.contains_key(&at) {
             return Ok(());
         }
-        let mini = Arc::new(shrunk(&frame)?);
+        let mini = Arc::new(shrunk(&frame, LONG)?);
         let until = at + self.frame();
         let mut state = self.shared.state();
         if (at..until).contains(&state.at) {
@@ -574,9 +574,10 @@ impl<'a> Work<'a> {
     }
 }
 
-/// By how much a picture's sides are divided, and what comes of it.
-fn shape_of(width: u32, height: u32) -> (u32, Shape) {
-    let by = width.max(height).div_ceil(LONG).max(1);
+/// By how much a picture's sides are divided for the longer to be no more than
+/// `long`, and what comes of it.
+pub(crate) fn shape_of(width: u32, height: u32, long: u32) -> (u32, Shape) {
+    let by = width.max(height).div_ceil(long).max(1);
     let (width, height) = ((width / by).max(2) & !1, (height / by).max(2) & !1);
     let stride = width.next_multiple_of(256);
     let shape = Shape {
@@ -588,8 +589,8 @@ fn shape_of(width: u32, height: u32) -> (u32, Shape) {
     };
     (by, shape)
 }
-fn shrunk(frame: &Frame) -> io::Result<Mini> {
-    let (by, shape) = shape_of(frame.shape.width, frame.shape.height);
+pub(crate) fn shrunk(frame: &Frame, long: u32) -> io::Result<Mini> {
+    let (by, shape) = shape_of(frame.shape.width, frame.shape.height, long);
     let of = frame.shape;
     let mut bytes = vec![0; (shape.chroma / 2 * 3) as usize];
     frame.read(|from| {
@@ -653,7 +654,7 @@ mod tests {
     use super::*;
 
     fn state(kept: &[(Time, Time)], at: Time) -> State {
-        let (_, shape) = shape_of(64, 64);
+        let (_, shape) = shape_of(64, 64, LONG);
         let mini = Arc::new(Mini {
             shape,
             bytes: vec![],
@@ -689,10 +690,10 @@ mod tests {
     }
     #[test]
     fn a_smaller_one_has_even_sides_and_the_films_shape() {
-        let (by, shape) = shape_of(3840, 2160);
+        let (by, shape) = shape_of(3840, 2160, LONG);
         assert_eq!((by, shape.width, shape.height), (5, 768, 432));
-        let (by, shape) = shape_of(1080, 1919);
+        let (by, shape) = shape_of(1080, 1919, LONG);
         assert_eq!((by, shape.width, shape.height), (3, 360, 638));
-        assert_eq!(shape_of(320, 240).0, 1);
+        assert_eq!(shape_of(320, 240, LONG).0, 1);
     }
 }
