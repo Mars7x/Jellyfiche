@@ -170,6 +170,16 @@ impl Browser {
                 prefs.double_click = on;
                 self.save_preferences(prefs, w, cx);
             }
+            Cmd::ToggleTapPreview => {
+                let mut prefs = self.preferences.clone();
+                prefs.taps_open = !prefs.taps_open;
+                self.save_preferences(prefs, w, cx);
+            }
+            Cmd::ToggleClickPreview => {
+                let mut prefs = self.preferences.clone();
+                prefs.clicks_preview = !prefs.clicks_preview;
+                self.save_preferences(prefs, w, cx);
+            }
             Cmd::SetDefaultSort(order) => {
                 let mut prefs = self.preferences.clone();
                 prefs.set_default(order);

@@ -174,6 +174,7 @@ fn it_zooms_by_the_keys_the_wheel_and_two_clicks(cx: &mut TestAppContext) {
     w.simulate_resize(size(px(1000.), px(650.)));
     look(w, &browser, "Lake.jpg");
     shows_picture(w, &browser);
+    opened(w, &browser);
     assert_eq!(zoom_of(w, &browser), (1., false));
     w.simulate_keystrokes("ctrl-=");
     assert_eq!(zoom_of(w, &browser), (1.5, true));
@@ -882,4 +883,83 @@ fn a_closing_preview_never_takes_the_keyboard_back(cx: &mut TestAppContext) {
     w.cx.executor().advance_clock(crate::quick::LEAVE);
     w.run_until_parked();
     w.update(|w, c| assert!(browser.read(c).focus.contains_focused(w, c)));
+}
+
+/// A tap shows a file here and a click opens it in its app, at any size and
+/// whichever click opens; each has its setting. A tap opens a folder too.
+#[skaera::test]
+fn a_tap_shows_a_file_and_a_click_opens_it(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("a.txt"), "a").unwrap();
+    fs::create_dir(root.path().join("folder")).unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    let press = |w: &mut VisualTestContext, id: &'static str, finger: bool| {
+        until(w, |w| w.debug_bounds(id).is_some());
+        let at = w.debug_bounds(id).unwrap().center();
+        if finger {
+            w.simulate_event(ScrollWheelEvent {
+                position: at,
+                delta: ScrollDelta::Pixels(Default::default()),
+                touch_phase: TouchPhase::Started,
+                ..Default::default()
+            });
+        }
+        w.simulate_mouse_move(at, None, Modifiers::default());
+        w.simulate_click(at, Modifiers::default());
+        if finger {
+            let position = point(px(-10000.), px(-10000.));
+            w.simulate_event(MouseExitEvent {
+                position,
+                pressed_button: None,
+                modifiers: Modifiers::default(),
+            });
+        }
+        w.run_until_parked();
+    };
+    let launched = |w: &mut VisualTestContext| {
+        w.update(|_, c| browser.update(c, |s, _| s.test_launches.replace(vec![]).unwrap().len()))
+    };
+    let set = |w: &mut VisualTestContext, cmd: Cmd| {
+        w.update(|w, c| browser.update(c, |s, c| s.dispatch(cmd, w, c)));
+        w.run_until_parked();
+    };
+    let kept = tempfile::tempdir().unwrap();
+    w.update(|_, c| {
+        browser.update(c, |s, _| {
+            s.test_launches = Some(vec![]);
+            s.settings_path = Some(kept.path().join("settings"));
+            // In the folder, not the list a narrow window starts on.
+            s.at_start = false;
+        })
+    });
+    // Which click opens, and whether what it is, is a finger's, shown here.
+    for (wide, double) in [(1000., false), (1000., true), (390., false), (390., true)] {
+        w.simulate_resize(size(px(wide), px(800.)));
+        set(w, Cmd::SetDoubleClick(double));
+        for changed in [false, true] {
+            for finger in [true, false] {
+                press(w, "entry-a.txt", finger);
+                let shows = names(w, &browser).is_some();
+                let opens = launched(w) == 1;
+                let how = format!("{wide} {double} {changed} {finger}");
+                // The mouse only chooses, by one click of two.
+                let acts = finger || !double;
+                assert_eq!(shows, acts && finger != changed, "{how}");
+                assert_eq!(opens, acts && finger == changed, "{how}");
+                if shows {
+                    w.simulate_keystrokes("escape");
+                    until(w, |w| w.debug_bounds("quick-look").is_none());
+                }
+                // Not the second of a double click.
+                w.update(|_, c| browser.update(c, |s, _| s.last_activation = None));
+            }
+            set(w, Cmd::ToggleTapPreview);
+            set(w, Cmd::ToggleClickPreview);
+        }
+    }
+    press(w, "entry-folder", true);
+    let inside = root.path().join("folder");
+    until(w, |w| {
+        w.update(|_, c| browser.read(c).here().path == inside)
+    });
 }

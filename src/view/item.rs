@@ -155,10 +155,14 @@ impl Browser {
         }
     }
 
-    /// What opening item `entry` does.
+    /// What a tap or a click that opens item `entry` does.
     fn open_item_cmd(&self, source: Source, entry: &Entry) -> Option<Cmd> {
-        // On a phone, what can be seen here is.
-        if self.phone && !entry.directory && !entry.link && quick::shows(entry) {
+        // What can be seen here is, by a tap or a click as the settings say.
+        let previews = match self.fingered {
+            true => !self.preferences.taps_open,
+            false => self.preferences.clicks_preview,
+        };
+        if previews && !entry.directory && !entry.link && quick::shows(entry) {
             return Some(Cmd::QuickLook(entry.clone()));
         }
         match source {
@@ -321,6 +325,7 @@ impl Browser {
                     // a single one only choosing.
                     if matches!(source, Source::Recent(_))
                         && s.preferences.double_click
+                        && !s.fingered
                         && ev.click_count() < 2
                     {
                         s.pick_only(source, Some(&clicked));

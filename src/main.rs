@@ -140,6 +140,8 @@ enum Cmd {
     TogglePlace(usize),
     /// Open items with a double click (true) or a single click.
     SetDoubleClick(bool),
+    ToggleTapPreview,
+    ToggleClickPreview,
     Extract(PathBuf, u64),
     Drive(String),
     DropFiles(DragFiles, Entry),
@@ -1080,6 +1082,8 @@ struct Browser {
     #[cfg(all(test, feature = "ui-tests"))]
     test_launches: Option<Vec<(PathBuf, bool)>>,
     pressed: Option<(u64, OsString, u64)>,
+    /// The pointer is a finger on the screen.
+    fingered: bool,
     press_origin: Option<PathBuf>,
     file_press: Option<motion::FilePress>,
     /// The window's device pixels per logical pixel, as of the last frame.
@@ -1554,6 +1558,7 @@ impl Browser {
             #[cfg(all(test, feature = "ui-tests"))]
             test_launches: None,
             pressed: None,
+            fingered: false,
             press_origin: None,
             file_press: None,
             display_scale: 1.,

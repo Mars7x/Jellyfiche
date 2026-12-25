@@ -3401,7 +3401,9 @@ impl Render for QuickView {
                     if reads {
                         return;
                     }
+                    // The second of two taps that opened it isn't for it.
                     if event.click_count == 2
+                        && !view.flight.is_opening()
                         && let Some(size) = view.extent()
                     {
                         let about = view.off_middle(Some(at));

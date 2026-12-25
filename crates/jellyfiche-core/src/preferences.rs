@@ -44,6 +44,10 @@ pub struct Preferences {
     pub places_changed: u16,
     /// Items open on a double click; a single click selects.
     pub double_click: bool,
+    /// A tap on a file opens it in its app, not in Quick look.
+    pub taps_open: bool,
+    /// A click on a file shows it in Quick look, not in its app.
+    pub clicks_preview: bool,
     directories: std::collections::BTreeMap<PathBuf, SortOrder>,
     /// Drives and folders whose files Recent leaves out, and whose files
     /// Jellyfiche doesn't add to the shared history.
@@ -408,6 +412,18 @@ pub fn load(path: &Path) -> io::Result<Preferences> {
             result.recent_hidden.insert(path_from_hex(hex)?);
             continue;
         }
+        // Said only when they aren't as they start.
+        match line {
+            "tap=open" => {
+                result.taps_open = true;
+                continue;
+            }
+            "click=preview" => {
+                result.clicks_preview = true;
+                continue;
+            }
+            _ => {}
+        }
         let (hex, sort) = line
             .strip_prefix("directory=")
             .and_then(|l| l.split_once('\t'))
@@ -449,6 +465,12 @@ pub fn save(path: &Path, preferences: &Preferences) -> io::Result<()> {
         .collect();
     writeln!(bytes, "hidden_places={}", hidden.join(","))?;
     writeln!(bytes, "double_click={}", preferences.double_click)?;
+    if preferences.taps_open {
+        writeln!(bytes, "tap=open")?;
+    }
+    if preferences.clicks_preview {
+        writeln!(bytes, "click=preview")?;
+    }
     for (folder, sort) in &preferences.directories {
         let folder = crate::names::to_hex(folder.as_os_str().as_bytes());
         writeln!(
@@ -549,6 +571,22 @@ mod tests {
         assert_eq!(p.default_order(), None);
         assert_eq!(p.for_location(Path::new("/trash"), true).key, Sort::Deleted);
         assert!(p.directories.is_empty() && !p.custom_default);
+    }
+    #[test]
+    fn what_taps_and_clicks_do_persists() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings");
+        for (taps_open, clicks_preview) in
+            [(false, false), (true, false), (false, true), (true, true)]
+        {
+            let prefs = Preferences {
+                taps_open,
+                clicks_preview,
+                ..Preferences::default()
+            };
+            save(&path, &prefs).unwrap();
+            assert_eq!(load(&path).unwrap(), prefs);
+        }
     }
     #[test]
     fn sidebar_folders_and_double_click_persist() {

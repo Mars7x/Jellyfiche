@@ -13,6 +13,21 @@ impl Browser {
                 canvas(
                     |_, _, _| {},
                     move |_, _, w, _| {
+                        // A finger says when it comes down; what it taps is
+                        // then pressed as by a mouse, before it leaves.
+                        let (down, gone) = (owner.clone(), owner.clone());
+                        w.on_mouse_event(move |e: &skaera::ScrollWheelEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture
+                                && e.touch_phase == skaera::TouchPhase::Started
+                            {
+                                let _ = down.update(cx, |s, _| s.fingered = true);
+                            }
+                        });
+                        w.on_mouse_event(move |_: &skaera::MouseExitEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture {
+                                let _ = gone.update(cx, |s, _| s.fingered = false);
+                            }
+                        });
                         let owner = owner.clone();
                         w.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
                             if phase == DispatchPhase::Capture && e.dragging() {

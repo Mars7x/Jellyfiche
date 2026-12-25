@@ -19,8 +19,8 @@ impl Browser {
             return false;
         }
         let plain = !ev.modifiers().control && !ev.modifiers().shift && !self.select;
-        // With double-click to open, a single click only selects.
-        if plain && self.preferences.double_click && ev.click_count() == 1 {
+        // With double-click to open, a single click only selects. A tap opens.
+        if plain && self.preferences.double_click && !self.fingered && ev.click_count() == 1 {
             let hit = matches!(self.surface, Some(Surface::Search))
                 .then(|| {
                     self.search_hits

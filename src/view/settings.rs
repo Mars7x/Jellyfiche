@@ -442,6 +442,28 @@ impl Browser {
                 .suffix(self.click_choice(w, cx))
                 .build(&dialog_style()),
         );
+        let previews = [
+            (
+                "preview-on-tap",
+                "Tap",
+                !prefs.taps_open,
+                Cmd::ToggleTapPreview,
+            ),
+            (
+                "preview-on-click",
+                "Click",
+                prefs.clicks_preview,
+                Cmd::ToggleClickPreview,
+            ),
+        ];
+        let previews = PreferencesGroup::new()
+            .heading("Show files in Quick look")
+            .rows(
+                previews
+                    .into_iter()
+                    .map(|(id, title, on, cmd)| self.switch_row(id, title, None, on, cmd, cx))
+                    .collect::<Vec<_>>(),
+            );
         let custom = prefs.folder_orders();
         let mut sorting = PreferencesGroup::new().row(self.menu_row(cx));
         if custom > 0 {
@@ -463,7 +485,7 @@ impl Browser {
         let page = self.settings_page();
         let groups = match page {
             SettingsPage::Display => vec![display],
-            SettingsPage::Behavior => vec![behavior],
+            SettingsPage::Behavior => vec![behavior, previews],
             SettingsPage::Sorting => vec![sorting],
             SettingsPage::Sidebar | SettingsPage::Privacy => Vec::new(),
         };

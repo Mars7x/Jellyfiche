@@ -28,7 +28,8 @@ How to use Jellyfiche, from finding a file to connecting a phone.
 Open Jellyfiche from your app grid. It starts in your Home folder. From a terminal,
 `jellyfiche` does the same and `jellyfiche <folder>` opens a folder.
 
-- Click a folder to open it, or a file to open it in its usual app.
+- Click a folder to open it, or a file to open it in its usual app. Tap a file to see it
+  in [Quick look](#quick-look).
 - Right-click anything to see what you can do with it.
 - Start typing to find a file in the folder you're in.
 - Press Ctrl+Z if something went wrong.
@@ -116,7 +117,8 @@ In a narrow window, Jellyfiche works like a file app on a phone:
 - Press Alt+Enter for Properties: size, date, permissions and more.
 
 If you'd rather open items with a double click, change it in Settings,
-Behaviour. A single click then selects.
+Behaviour. A single click then selects. A tap still opens. Settings, Behaviour also has
+whether a tap and a click show a file in Quick look or open it in its app.
 
 Changes made by other apps show up at once. On network folders they take a few
 seconds.
@@ -124,7 +126,7 @@ seconds.
 ## Quick look
 
 Press Space on a file to see it over the whole window: pictures, PDFs, videos,
-music and text. On a phone, tap it. Left and Right, or a swipe, go to the next file.
+music and text. On a touchscreen, tap it. Left and Right, or a swipe, go to the next file.
 
 - Swipe down to close it, with a finger or two on a touchpad. In a PDF or a long text,
   go back to the top first.
@@ -400,7 +402,7 @@ Open Settings from the main menu. Changes take effect at once.
 | Page | What you can change |
 | --- | --- |
 | Display | Thumbnails, file extensions and hidden files |
-| Behaviour | Open items with a single or a double click |
+| Behaviour | Open items with a single or a double click, and which of a tap and a click shows a file in Quick look |
 | Sorting | The default sort order, and Reset for folders with their own order |
 | Sidebar | Which standard folders are shown, and the folders you've pinned |
 | Privacy | File history, and the folders kept out of Recent |
@@ -455,7 +457,7 @@ goes to the tabs, and Enter opens the one you're on.
 
 ## Touch
 
-- Tap to click, and tap twice for a double click.
+- Tap a folder to open it, or a file to see it in Quick look.
 - Drag a finger to scroll.
 - Hold a finger on an item until it lifts, then move to drag it.
 - Keep holding to open its menu beside it. You can still drag the item from there,
