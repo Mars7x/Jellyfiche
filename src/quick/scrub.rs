@@ -42,6 +42,9 @@ pub(crate) struct Scrub {
     held: Option<Held>,
     /// The very time that shows for where it is, once it's known.
     aimed: Option<f64>,
+    /// It's at its last frame, whenever that turns out to be: the length a file
+    /// gives may be a little more.
+    last: bool,
     /// When the bar was let go, and where along it.
     let_go: Option<(Instant, f64)>,
 }
@@ -82,6 +85,7 @@ impl Scrub {
             width: 300.,
             held: None,
             aimed: None,
+            last: false,
             let_go: None,
         }
     }
@@ -111,8 +115,22 @@ impl Scrub {
     pub(crate) fn place(&self) -> f64 {
         match self.held {
             Some(Held::Bar(pull)) => pull.place,
-            _ => self.at / self.length * self.width,
+            _ => self.share(self.at) * self.width,
         }
+    }
+    /// How far along the bar a time is: the last frame is at its very end.
+    pub(crate) fn share(&self, at: f64) -> f64 {
+        match self.last {
+            true => 1.,
+            false => (at / self.end().max(1e-9)).clamp(0., 1.),
+        }
+    }
+    /// It has come to its end, or starts again from there.
+    pub(crate) fn set_last(&mut self, last: bool) {
+        self.last = last;
+    }
+    pub(crate) fn is_last(&self) -> bool {
+        self.last
     }
     /// How far the handle still is from its place, let go at `from`, and
     /// whether it's on its way there.
@@ -122,10 +140,7 @@ impl Scrub {
         };
         let gone = now.saturating_duration_since(since).as_secs_f64() / BACK.as_secs_f64();
         let left = (1. - gone).max(0.).powi(3);
-        (
-            (from - self.at / self.length * self.width) * left,
-            gone < 1.,
-        )
+        ((from - self.share(self.at) * self.width) * left, gone < 1.)
     }
     /// How far up it's pulled, in points, and how fine that makes it.
     pub(crate) fn pulled(&self) -> Option<(f64, f64)> {
@@ -154,13 +169,19 @@ impl Scrub {
     pub(crate) fn go(&mut self, at: f64) {
         (self.held, self.aimed) = (None, None);
         self.at = (at / self.frame).round().clamp(0., self.last_frame()) * self.frame;
+        self.last = self.at >= self.end();
     }
     fn last_frame(&self) -> f64 {
         ((self.length / self.frame - 0.01).ceil() - 1.).max(0.)
     }
     fn come(&mut self, at: f64) {
-        self.at = at.clamp(0., self.last_frame() * self.frame);
+        self.at = at.clamp(0., self.end());
+        self.last = self.at >= self.end();
         self.aimed = None;
+    }
+    /// When its last frame is.
+    fn end(&self) -> f64 {
+        self.last_frame() * self.frame
     }
 
     /// How many seconds a point is worth: `most` on the bar, and a part of a
@@ -186,7 +207,7 @@ impl Scrub {
             ran: now,
         }));
         if !near {
-            self.come(to / self.width * self.length);
+            self.come(to / self.width * self.end());
         }
     }
     /// It's dragged to `x` along the bar, and `up` from it.
@@ -213,10 +234,7 @@ impl Scrub {
         let by = to - pull.place;
         // On the bar, what's left of it always takes it to the end.
         let (room, rest) = match by > 0. {
-            true => (
-                self.width - pull.place,
-                self.last_frame() * self.frame - self.at,
-            ),
+            true => (self.width - pull.place, self.end() - self.at),
             false => (pull.place, self.at),
         };
         pull.place = to;
@@ -244,7 +262,7 @@ impl Scrub {
     /// It's pushed on, and has further to go.
     pub(crate) fn runs(&self) -> bool {
         let push = self.push();
-        push > 0. && self.at < self.last_frame() * self.frame || push < 0. && self.at > 0.
+        push > 0. && self.at < self.end() || push < 0. && self.at > 0.
     }
     /// It runs on, pushed past the bar's end, faster the further out.
     pub(crate) fn run(&mut self, now: Instant) {
@@ -380,7 +398,7 @@ mod tests {
         scrub.measure(600.);
         let now = Instant::now();
         scrub.press(300., 0., 8., now);
-        assert!(scrub.held() && (scrub.at() - 30.).abs() < FRAME);
+        assert!(scrub.held() && (scrub.at() - 30.).abs() < 1.5 * FRAME);
         scrub.drag(900., 0.);
         assert!((scrub.at() - (60. - FRAME)).abs() < 1e-6);
         // What shows there may be a frame near it, and it stays with that.
@@ -404,11 +422,12 @@ mod tests {
     fn pulled_up_it_goes_by_single_frames() {
         let mut scrub = pulled(200., Instant::now());
         // Going up alone moves nothing.
-        assert!((scrub.at() - 3600.).abs() < FRAME);
+        let from = scrub.at();
+        assert!((from - 3600.).abs() < 1.5 * FRAME);
         for x in 301..=350 {
             scrub.drag(x.into(), 200.);
         }
-        let frames = (scrub.at() - 3600.) / FRAME;
+        let frames = (scrub.at() - from) / FRAME;
         assert!((4. ..=6.).contains(&frames), "{frames}");
         // Nor does coming down, and from there it still comes to both ends.
         let was = scrub.at();
@@ -481,15 +500,39 @@ mod tests {
         scrub.measure(600.);
         scrub.follow(3600.);
         scrub.press(306., 0., 8., now);
-        assert_eq!((scrub.at(), scrub.place()), (3600., 300.));
+        assert!(scrub.at() == 3600. && (scrub.place() - 300.).abs() < 0.01);
         scrub.drag(306., 200.);
         scrub.drag(406., 200.);
-        assert_eq!(scrub.place(), 400.);
+        assert!((scrub.place() - 400.).abs() < 0.01);
         scrub.release(now);
         let (off, moving) = scrub.astray(now);
         assert!(moving && (off - 100.).abs() < 0.1, "{off}");
         now += BACK;
         assert_eq!(scrub.astray(now), (0., false));
+    }
+    #[test]
+    fn a_short_one_reaches_the_end_of_the_bar() {
+        let now = Instant::now();
+        let mut scrub = Scrub::new(2., 0.1);
+        scrub.measure(300.);
+        // Skipped past its end, or dragged there.
+        scrub.go(12.);
+        assert!((scrub.at() - 1.9).abs() < 1e-9 && scrub.place() == 300.);
+        scrub.go(1.);
+        assert!(scrub.place() < 160.);
+        scrub.press(200., 0., 8., now);
+        scrub.drag(300., 0.);
+        scrub.release(now);
+        // The length was a little more than there is.
+        scrub.follow(1.8);
+        assert_eq!(scrub.place(), 300.);
+        // A frame back, or started again, it isn't there.
+        scrub.go(1.8);
+        assert!(scrub.place() < 299.);
+        scrub.go(5.);
+        scrub.set_last(false);
+        scrub.follow(0.);
+        assert_eq!(scrub.place(), 0.);
     }
     #[test]
     fn it_says_its_time() {

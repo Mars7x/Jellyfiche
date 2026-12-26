@@ -147,8 +147,8 @@ impl QuickView {
                 .child(words)
         };
         let gone = time(scrub::clock(at, frame, false), 0.).debug_selector(|| "quick-time".into());
-        let left = (length - at).max(0.);
-        let left = time(format!("-{}", scrub::clock(left, frame, false)), 0.7).justify_end();
+        let left = scrub::clock(playing.left(), frame, false);
+        let left = time(format!("-{left}"), 0.7).justify_end();
         let shown = self.shown[0];
         if !film {
             return self

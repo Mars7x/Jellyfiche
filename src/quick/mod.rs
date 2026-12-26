@@ -327,6 +327,8 @@ pub(crate) struct QuickView {
     finger_at: Option<Touch>,
     /// Where the page was pressed, to tell a click from a drag.
     pressed: Option<Point<Pixels>>,
+    /// Where a tap put the controls away.
+    put_away: Option<Point<Pixels>>,
     edit: Option<Editing>,
     /// What's looked for in what's read.
     find: Option<Find>,
@@ -384,6 +386,7 @@ impl QuickView {
             near: [0; 2].map(|_| Fade::new(motion::QUICK, 0.)),
             finger_at: None,
             pressed: None,
+            put_away: None,
             edit: None,
             find: None,
             strip_width: 1.,
@@ -456,6 +459,27 @@ impl QuickView {
     pub(crate) fn zoomed_in(&self) -> (f32, bool) {
         let gone = self.bare.to() == 1. || self.controls.to() == 0.;
         (self.zoom.heading(), gone)
+    }
+
+    /// Whether the controls are there, or on their way.
+    #[cfg(test)]
+    pub(crate) fn has_controls(&self) -> bool {
+        self.controls.to() > 0.
+    }
+    /// A picture as it's drawn over a video that has begun, `left` of it.
+    #[cfg(test)]
+    pub(crate) fn fading_picture(left: f32) -> skaera::Div {
+        let pixels = image::RgbaImage::new(40, 20);
+        let image = Arc::new(RenderImage::new([image::Frame::new(pixels)]));
+        let placed = Placed {
+            look: Look {
+                scale: 1.,
+                x: 0.,
+                y: 0.,
+            },
+            from: None,
+        };
+        whole(image, 0, placed).absolute().inset_0().opacity(left)
     }
 
     /// A picture, as though it had been decoded, that may be turned.
@@ -3270,9 +3294,10 @@ impl Placed {
     }
 }
 
-/// A picture, as large as fits.
-fn whole(image: Arc<RenderImage>, frame: usize, placed: Placed) -> skaera::Canvas<()> {
-    canvas(
+/// A picture, as large as fits. In a div, as a canvas takes no notice of its
+/// own opacity.
+fn whole(image: Arc<RenderImage>, frame: usize, placed: Placed) -> skaera::Div {
+    let picture = canvas(
         |_, _, _| {},
         move |bounds, (), w, _| {
             let size = image.size(frame);
@@ -3292,8 +3317,8 @@ fn whole(image: Arc<RenderImage>, frame: usize, placed: Placed) -> skaera::Canva
                 let _ = w.paint_image(at, Corners::default(), image, frame, false);
             });
         },
-    )
-    .size_full()
+    );
+    div().size_full().child(picture.size_full())
 }
 
 /// The palette over black, whatever the window's own.
@@ -3545,7 +3570,13 @@ impl Render for QuickView {
                                 // It's the video's to go with.
                                 w.prevent_default();
                             }
-                            view.wake(w, cx);
+                            // Put away by a tap, a hand that shakes doesn't bring
+                            // them back.
+                            let near = |at| (event.position - at).magnitude() < 6.;
+                            if !view.put_away.is_some_and(near) {
+                                view.put_away = None;
+                                view.wake(w, cx);
+                            }
                         });
                     }
                 });
@@ -3677,9 +3708,11 @@ impl Render for QuickView {
                         return;
                     }
                     // A tap on the picture shows the controls, or puts them away.
-                    if still && view.touch && view.controls.to() > 0. {
-                        view.controls.head_for(0., motion::animate(cx));
-                        cx.notify();
+                    let in_use = view.edit.is_some() || view.finds();
+                    let hides = !in_use && (view.touch || view.page.is_picture());
+                    if still && hides && view.controls.to() > 0. {
+                        view.put_away = Some(event.position);
+                        view.leave(w, cx);
                     } else if still {
                         view.wake(w, cx);
                     }

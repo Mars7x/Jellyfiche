@@ -1748,3 +1748,60 @@ fn space_held_down_stops_a_sound_once(cx: &mut TestAppContext) {
     assert!(!plays(w));
     assert_eq!(names(w, &browser).as_deref(), Some("Silence.wav"));
 }
+
+/// A click puts the controls away too, with nothing playing, and a hand that
+/// shakes doesn't bring them back.
+#[skaera::test]
+fn a_click_puts_the_controls_away(cx: &mut TestAppContext) {
+    let root = with_picture();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1000.), px(650.)));
+    look(w, &browser, "Lake.jpg");
+    opened(w, &browser);
+    shows_picture(w, &browser);
+    let quick = quick_of(w, &browser);
+    let shown = |w: &mut VisualTestContext| w.update(|_, c| quick.read(c).has_controls());
+    let to = |w: &mut VisualTestContext, x: f32| {
+        w.simulate_mouse_move(point(px(x), px(420.)), None, Modifiers::default());
+        w.run_until_parked();
+    };
+    let click = |w: &mut VisualTestContext| {
+        w.simulate_click(point(px(300.), px(420.)), Modifiers::default());
+        w.run_until_parked();
+    };
+    to(w, 300.);
+    assert!(shown(w));
+    click(w);
+    assert!(!shown(w), "put away");
+    to(w, 302.);
+    assert!(!shown(w), "a hand that shakes");
+    click(w);
+    assert!(shown(w), "back by a click");
+    click(w);
+    to(w, 360.);
+    assert!(shown(w), "back by moving");
+}
+
+struct Fading;
+impl skaera::Render for Fading {
+    fn render(
+        &mut self,
+        _: &mut skaera::Window,
+        _: &mut skaera::Context<Self>,
+    ) -> impl skaera::IntoElement {
+        use skaera::{ParentElement, Styled};
+        let picture = crate::quick::QuickView::fading_picture(0.25);
+        skaera::div().relative().size_full().child(picture)
+    }
+}
+/// The folder's picture of a video goes bit by bit, not all at once.
+#[skaera::test]
+fn a_videos_small_picture_fades(cx: &mut TestAppContext) {
+    let (_, w) = cx.add_window_view(|_, _| Fading);
+    w.run_until_parked();
+    w.update(|w, _| {
+        let drawn = w.rendered_scene().polychrome_sprites();
+        assert_eq!(drawn.len(), 1);
+        assert!((drawn[0].opacity - 0.25).abs() < 0.001);
+    });
+}

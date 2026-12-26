@@ -197,15 +197,12 @@ impl Playing {
     /// How far along a bar `width` wide the playhead is, and whether it's
     /// going on: for what's drawn as it goes, with nothing else drawn again.
     pub(super) fn head(&self, width: f32) -> impl Fn() -> (f32, bool) + 'static {
-        let (bar, length, place) = (self.bar.clone(), self.length, self.scrub.place() as f32);
+        let (bar, place) = (self.bar.clone(), self.scrub.place() as f32);
         let (glides, scrub) = (self.glides(), self.scrub.clone());
         move || {
             let (off, back) = scrub.astray(Instant::now());
             let (at, moving) = match glides {
-                true => (
-                    (bar.now().min(length) / length) as f32 * width,
-                    bar.moving(),
-                ),
+                true => (scrub.share(bar.now()) as f32 * width, bar.moving()),
                 false => (place, false),
             };
             (at + off as f32, moving || back)
@@ -218,8 +215,14 @@ impl Playing {
     }
     /// Some seconds on, or back, playing on from there.
     pub(super) fn skip(&mut self, seconds: f64) {
-        let last = (self.length - 2. * self.frame()).max(0.);
-        self.go((self.scrub.at() + seconds).clamp(0., last));
+        self.go(self.scrub.at() + seconds);
+    }
+    /// How many seconds of it are left.
+    pub(super) fn left(&self) -> f64 {
+        match self.scrub.is_last() {
+            true => 0.,
+            false => (self.length - self.bar.now()).max(0.),
+        }
     }
     /// It plays, or goes on once the bar is let go.
     pub(super) fn plays(&self) -> bool {
@@ -249,6 +252,9 @@ impl Playing {
                 false => 0.,
             };
             self.bar.follow(self.scrub.at(), speed);
+            if shown.ended {
+                self.scrub.set_last(true);
+            }
         }
         let changed = (shown.playing, shown.ended, shown.failed)
             != (self.last.playing, self.last.ended, self.last.failed)
@@ -290,7 +296,10 @@ impl Playing {
     pub(super) fn toggle(&mut self) {
         match self.last.playing {
             true => self.player.pause(),
-            false => self.player.play(),
+            false => {
+                self.scrub.set_last(false);
+                self.player.play();
+            }
         }
     }
     /// Something takes hold of it: it waits, and goes on once it's let go.
