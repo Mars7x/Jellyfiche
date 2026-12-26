@@ -3,6 +3,7 @@
 //! Jellyfiche's.
 use super::*;
 use crate::ShownDialog;
+use jellyfiche_core::progress::Doing;
 use skaera::widgets::motion::{self, Phase};
 use skaera::widgets::{
     ActionRow, AlertDialog, Button, ButtonRole, CheckRow, ComparedFile, Dialog, PreferencesGroup,
@@ -39,7 +40,7 @@ impl Browser {
                 "Rename items",
                 self.batch
                     .as_ref()
-                    .map(|b| format!("{} chosen items", b.items.len()))
+                    .map(|b| format!("{} chosen items", properties::grouped(b.items.len() as u64)))
                     .unwrap_or_default(),
             ),
             Surface::Settings => ("Settings", String::new()),
@@ -47,7 +48,7 @@ impl Browser {
                 "Compress",
                 format!(
                     "Create an archive from {} selected {} in this folder.",
-                    items.len(),
+                    properties::grouped(items.len() as u64),
                     crate::names::items_word(items.len())
                 ),
             ),
@@ -119,18 +120,25 @@ impl Browser {
             ),
             Surface::Skipped(items) => (
                 "Skipped items",
-                if items.iter().any(|item| item.moving) {
-                    "Everything else was moved. These are still where they were."
-                } else {
-                    "Everything else was copied. These weren't."
+                match items.first().map(|item| item.doing) {
+                    Some(Doing::Moving) => {
+                        "Everything else was moved. These are still where they were."
+                    }
+                    Some(Doing::Extracting) => "Everything else was extracted. These weren't.",
+                    _ => "Everything else was copied. These weren't.",
                 }
                 .into(),
             ),
             Surface::EmptyTrash(plan) => (
                 "Empty Trash?",
                 format!(
-                    "Permanently delete {} items and their contents from this Trash location? This cannot be undone.",
-                    plan.entries.len()
+                    "Permanently delete {} and {} contents from this Trash location? This cannot be undone.",
+                    properties::items(plan.entries.len()),
+                    if plan.entries.len() == 1 {
+                        "its"
+                    } else {
+                        "their"
+                    },
                 ),
             ),
         }
@@ -374,12 +382,14 @@ impl Browser {
                 /// More than anyone reads: the rest are counted.
                 const SHOWN: usize = 200;
                 answers.push(("dismiss".into(), "Close", Plain, Cmd::Close));
-                answers.push((
-                    "retry-skipped".into(),
-                    "Try again",
-                    Suggested,
-                    Cmd::RetrySkipped(items.clone()),
-                ));
+                if items.iter().all(|item| item.doing != Doing::Extracting) {
+                    answers.push((
+                        "retry-skipped".into(),
+                        "Try again",
+                        Suggested,
+                        Cmd::RetrySkipped(items.clone()),
+                    ));
+                }
                 default = Some("dismiss");
                 let mut rows: Vec<AnyElement> = items
                     .iter()
@@ -404,7 +414,7 @@ impl Browser {
                         .child(PreferencesGroup::new().rows(rows).build(&dialog_style())),
                 );
             }
-            Surface::Question(uri, login, _, choices) => {
+            Surface::Question(uri, login, question, choices) => {
                 const IDS: [&str; 4] = [
                     "question-choice-0",
                     "question-choice-1",
@@ -412,12 +422,18 @@ impl Browser {
                     "question-choice-3",
                 ];
                 answers.push(("dismiss".into(), "Cancel", Plain, Cmd::Close));
-                for (i, choice) in choices.iter().enumerate().take(IDS.len()) {
-                    let cmd = Cmd::ConnectTo(uri.clone(), login.clone(), Some(i));
-                    let look = if i == 0 { Suggested } else { Plain };
-                    answers.push((IDS[i].into(), choice.as_str(), look, cmd));
+                let choices = choices.iter().enumerate().take(IDS.len());
+                // The dialog has its own Cancel.
+                for (i, choice) in choices.filter(|(_, choice)| !choice.starts_with("Cancel")) {
+                    let chosen = crate::network::Choice {
+                        question: question.clone(),
+                        chosen: i,
+                    };
+                    let cmd = Cmd::ConnectTo(uri.clone(), login.clone(), Some(chosen));
+                    // None is what Enter does: trusting a server that isn't
+                    // known, or no longer is who it was, is to be meant.
+                    answers.push((IDS[i].into(), choice.as_str(), Plain, cmd));
                 }
-                default = Some(IDS[0]);
             }
             _ => unreachable!(),
         }
@@ -476,10 +492,17 @@ impl Browser {
             Surface::Unlock(_) => "Unlock",
             _ => "Go",
         };
+        // Nor is there anything to do while every name stays as it is.
         let batch_problem = matches!(s, Surface::BatchRename)
-            && self
-                .batch_plan(cx)
-                .is_some_and(|(_, problem)| problem.is_some());
+            && self.batch_plan(cx).is_some_and(|(names, problem)| {
+                let items = self.batch.iter().flat_map(|batch| &batch.items);
+                problem.is_some()
+                    || self
+                        .batch
+                        .as_ref()
+                        .is_some_and(|batch| batch.awaits_dates(cx))
+                    || items.map(|item| &item.name).eq(&names)
+            });
         let mut dialog = Dialog::new("dialog-surface")
             .title(title)
             .when(!msg.is_empty(), |dialog| dialog.description(msg.clone()))
@@ -727,10 +750,7 @@ impl Browser {
                             .text_size(skaera::widgets::text::BODY.px())
                             .font_weight(FontWeight::SEMIBOLD)
                             .debug_selector(|| "properties-title".into())
-                            .child(format!(
-                                "{} items",
-                                crate::properties::grouped(entries.len() as u64)
-                            )),
+                            .child(properties::items(entries.len())),
                     ),
             );
         if let Some(Ok(details)) = &self.details {

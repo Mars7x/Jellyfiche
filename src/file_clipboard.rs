@@ -1,6 +1,7 @@
 //! Bounded local-file clipboard format. GNOME cut intent supplements URI lists.
+use jellyfiche_core::operations::chosen;
 use skaera::ClipboardItem;
-use std::{io, path::PathBuf};
+use std::{collections::HashSet, io, path::PathBuf};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Files {
     pub items: Vec<(PathBuf, Option<u64>)>,
@@ -8,9 +9,7 @@ pub struct Files {
 }
 impl Files {
     pub fn clipboard(&self) -> io::Result<ClipboardItem> {
-        if self.items.is_empty() || self.items.len() > 1024 {
-            return Err(io::Error::other("Select 1–1024 items"));
-        }
+        chosen(self.items.len())?;
         let mut text = String::new();
         for (path, _) in &self.items {
             let uri = url::Url::from_file_path(path)
@@ -39,25 +38,21 @@ impl Files {
             return Err(io::Error::other("Clipboard file list is too large"));
         }
         let mut items = Vec::new();
+        let mut seen = HashSet::new();
         for line in text
             .lines()
             .filter(|s| !s.is_empty() && !s.starts_with('#'))
         {
-            if items.len() == 1024 {
-                return Err(io::Error::other("Clipboard contains too many files"));
-            }
             let path = url::Url::parse(line)
                 .ok()
                 .filter(|u| u.scheme() == "file")
                 .and_then(|u| u.to_file_path().ok())
                 .ok_or_else(|| io::Error::other("Clipboard does not contain local file URIs"))?;
-            if !items.iter().any(|(p, _)| *p == path) {
+            if seen.insert(path.clone()) {
                 items.push((path, None));
             }
         }
-        if items.is_empty() {
-            return Err(io::Error::other("Clipboard file list is empty"));
-        }
+        chosen(items.len())?;
         Ok(Self {
             items,
             cut: item.metadata().is_some_and(|m| m == "skaera:files:cut"),
@@ -166,6 +161,14 @@ mod tests {
             cut: true,
         };
         assert!(files.same_payload(&Files::read(&files.clipboard().unwrap()).unwrap()));
+        // A folder of photos, all of them chosen.
+        let many = Files {
+            items: (0..5000)
+                .map(|at| (format!("/tmp/{at}").into(), None))
+                .collect(),
+            cut: false,
+        };
+        assert!(many.same_payload(&Files::read(&many.clipboard().unwrap()).unwrap()));
         for text in [
             "/tmp/plain",
             "file://remote/share/file",

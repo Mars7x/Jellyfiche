@@ -519,3 +519,58 @@ fn jpeg_xl_decodes_in_real_containment() {
         at(63, 47)
     );
 }
+/// Zips of `parts`, as office files are.
+fn zipped(path: &Path, parts: &[(&str, &str)]) {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(File::create(path).unwrap());
+    for (name, text) in parts {
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file(*name, options).unwrap();
+        zip.write_all(text.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+}
+#[test]
+fn documents_and_archives_are_read_in_real_containment() {
+    use jellyfiche_core::reading::{Reading, read, read_here};
+    let worker = Path::new(env!("CARGO_BIN_EXE_jellyfiche"));
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    zipped(
+        &at("Tides.docx"),
+        &[(
+            "word/document.xml",
+            r#"<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Salt and sea</w:t></w:r></w:p></w:body></w:document>"#,
+        )],
+    );
+    let Reading::Words(words, false) = read(worker, &at("Tides.docx")).unwrap() else {
+        panic!("not words");
+    };
+    assert_eq!(words.trim(), "Salt and sea");
+    std::fs::write(
+        at("Fin.stl"),
+        "solid fin\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 10 0 0\nvertex 0 10 0\nendloop\nendfacet\nendsolid fin\n",
+    )
+    .unwrap();
+    assert!(matches!(
+        read(worker, &at("Fin.stl")).unwrap(),
+        Reading::Model(_)
+    ));
+    // Every kind of archive says the same there as it does here.
+    let mut read_some = 0;
+    for archive in std::fs::read_dir("tests/fixtures/archives").unwrap() {
+        let path = archive.unwrap().path();
+        let (there, here) = (read(worker, &path), read_here(&path));
+        assert_eq!(there.is_ok(), here.is_ok(), "{path:?} {there:?} {here:?}");
+        if let (Ok(there), Ok(here)) = (there, here) {
+            assert_eq!(there, here, "{path:?}");
+            read_some += 1;
+        }
+    }
+    assert!(read_some > 3);
+    // Not one that's broken, nor what isn't a file at all.
+    std::fs::write(at("Broken.docx"), "PK\x03\x04 and no more").unwrap();
+    assert!(read(worker, &at("Broken.docx")).is_err());
+    std::fs::create_dir(at("Folder.zip")).unwrap();
+    assert!(read(worker, &at("Folder.zip")).is_err());
+}

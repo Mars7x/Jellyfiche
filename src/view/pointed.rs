@@ -32,7 +32,7 @@ impl Browser {
         if entry.directory && !entry.link {
             self.folder_count(&entry, cx);
         } else {
-            self.row_meta(&entry);
+            self.row_meta(&entry, cx);
         }
         match self.cell_texts(&entry).0 {
             // Not counted yet, or it can't be read.
@@ -77,7 +77,10 @@ impl Browser {
                         cx.notify();
                     });
                 });
-                let over = hitbox.is_hovered(w);
+                // On the line between two items it's over both (an edge counts
+                // as inside), and it's the first's: each taking it from the
+                // other would draw the window again for as long as it's there.
+                let over = hitbox.is_hovered(w) && !on_item.get();
                 on_item.set(on_item.get() || over);
                 if over != was {
                     let tell = tell.clone();
@@ -126,8 +129,7 @@ impl Browser {
             None
         } else if self.showing_results() {
             let hit = self.search_hits.get(self.result_index?)?;
-            let path = hit.path.strip_prefix(&self.here().path).ok()?;
-            Some(path.as_os_str().to_owned())
+            Some(hit.path.as_os_str().to_owned())
         } else {
             let focused = self.here().focus.clone();
             focused.filter(|_| self.files_focused)
@@ -161,8 +163,10 @@ impl Browser {
             };
             self.told_at.set(None);
             self.told = if self.showing_results() {
-                let path = self.here().path.join(name);
-                let hit = self.search_hits.iter().find(|hit| hit.path == path);
+                let hit = self
+                    .search_hits
+                    .iter()
+                    .find(|hit| hit.path == Path::new(name));
                 hit.map(|hit| by_path(hit.directory, hit.link, hit.inode))
             } else {
                 self.entries.iter().find(|e| e.name == *name).cloned()

@@ -133,6 +133,15 @@ impl Stream {
         (stream.start, stream.length) = span(&file, form, end)?;
         Ok(stream)
     }
+    /// The same file's, from the front, or another part's of it: where it
+    /// starts and ends is known.
+    pub(crate) fn afresh(&self, file: Arc<File>, number: u32) -> Self {
+        Stream {
+            start: self.start,
+            length: self.length,
+            ..Stream::begin(file, self.form, number, self.end)
+        }
+    }
     fn begin(file: Arc<File>, form: Form, number: u32, end: u64) -> Self {
         Stream {
             file: BufReader::with_capacity(1 << 17, Place::new(file)),

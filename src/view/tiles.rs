@@ -1,6 +1,9 @@
 //! Grid tiles and their pictures: previews, folders and incoming items.
 use super::*;
 
+/// The items replacing one here, by its name.
+pub(crate) type Replacing = HashMap<OsString, crate::progress::Item>;
+
 impl Browser {
     /// What a preview of folder `name`, here, is listed for: whether hidden
     /// files show, and the folder's own sort order.
@@ -233,14 +236,7 @@ impl Browser {
         // through its front.
         let fade = match (fade, self.left_behind(&e.name)) {
             (Some((backdrop, shown)), Some(away)) => Some((backdrop, shown * away)),
-            (None, Some(away)) => {
-                let backdrop = if self.here().selected.contains_key(&e.name) {
-                    FILE_SELECTED()
-                } else {
-                    MAIN()
-                };
-                Some((backdrop, away))
-            }
+            (None, Some(away)) => Some((self.behind(&e.name), away)),
             (fade, None) => fade,
         };
         let bounds = self.frame_bounds.clone();
@@ -769,22 +765,11 @@ impl Browser {
         let format = (list && !e.directory).then(|| type_label(&e));
         let mut preview = e;
         preview.name = hit.path.clone().into_os_string();
-        let cut = self
-            .copy
-            .as_ref()
-            .is_some_and(|f| f.cut && f.items.iter().any(|(p, _)| p == &identity));
-        let selected_hit = self.here().selected.contains_key(&preview.name);
+        let cut = self.is_cut(&identity);
         let frame = self.frame(
             &preview,
             list,
-            cut.then(|| {
-                let backdrop = if selected_hit {
-                    FILE_SELECTED()
-                } else {
-                    MAIN()
-                };
-                (backdrop, CUT_PREVIEW_OPACITY)
-            }),
+            cut.then(|| (self.behind(&preview.name), CUT_PREVIEW_OPACITY)),
             cx,
         );
         let directory = if parent.as_os_str().is_empty() {
@@ -873,10 +858,7 @@ impl Browser {
                     s.cancel_file_drop(w, cx);
                 } else {
                     s.dispatch(
-                        Cmd::ImportFiles(
-                            paths.paths().iter().take(1025).cloned().collect(),
-                            Some(target.clone()),
-                        ),
+                        Cmd::ImportFiles(paths.paths().to_vec(), Some(target.clone())),
                         w,
                         cx,
                     );
@@ -913,42 +895,44 @@ impl Browser {
         .into_any_element()
     }
 
-    /// Items the running job is still bringing into this folder; each shows
-    /// in place, dimmed, filling as it copies.
-    pub(crate) fn incoming(&self) -> Vec<crate::progress::Item> {
+    /// Items the running jobs are still bringing into this folder: those that
+    /// are new to it, each shown in place, dimmed, filling as it copies; and
+    /// by its name, any that has begun to replace one here, whose tile shows
+    /// its progress instead. Asked once a frame, as there may be thousands.
+    pub(crate) fn arriving(&self) -> (Vec<crate::progress::Item>, Replacing) {
         let here = &self.here().path;
-        let mut items = Vec::new();
+        let (mut new, mut replacing) = (Vec::new(), Replacing::new());
+        let mut there = None;
         for job in self.visible_jobs() {
-            if let Ok(p) = job.progress.lock() {
-                items.extend(
-                    p.items
-                        .iter()
-                        .filter(|i| {
-                            &i.dir == here
-                                && !i.finished
-                                && !i.name.is_empty()
-                                && !self.entries.iter().any(|e| e.name == i.name)
-                        })
-                        .cloned(),
-                );
+            let Ok(p) = job.progress.lock() else {
+                continue;
+            };
+            for item in &p.items {
+                // The same bytes, as they nearly always are, are quicker
+                // told than the same path.
+                let into_here = || item.dir.as_os_str() == here.as_os_str() || &item.dir == here;
+                if item.finished || item.name.is_empty() || !into_here() {
+                    continue;
+                }
+                let there = there.get_or_insert_with(|| {
+                    let names = self.entries.iter().map(|e| &e.name);
+                    names.collect::<std::collections::HashSet<_>>()
+                });
+                if !there.contains(&item.name) {
+                    new.push(item.clone());
+                } else if item.done > 0 {
+                    replacing
+                        .entry(item.name.clone())
+                        .or_insert_with(|| item.clone());
+                }
             }
         }
-        items
+        (new, replacing)
     }
 
-    /// The running job's item replacing `name` here, if there is one: it shows
-    /// its progress in place of the item it replaces.
-    pub(crate) fn replacing(&self, name: &std::ffi::OsStr) -> Option<crate::progress::Item> {
-        let here = &self.here().path;
-        self.visible_jobs().find_map(|job| {
-            job.progress
-                .lock()
-                .ok()?
-                .items
-                .iter()
-                .find(|i| &i.dir == here && !i.finished && i.name == name && i.done > 0)
-                .cloned()
-        })
+    /// Whether the item at `path` has been cut, to be moved.
+    fn is_cut(&self, path: &Path) -> bool {
+        self.copy.as_ref().is_some_and(|files| files.cut) && self.cut_paths.contains(path)
     }
 
     /// A tile for an item on its way in: the type frame dimmed, a bar over it
@@ -1101,7 +1085,7 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // An item being replaced shows the copy that will take its place.
-        if let Some(item) = self.replacing(&e.name) {
+        if let Some(item) = self.replacing.get(&e.name).cloned() {
             return self.incoming_tile(item, w);
         }
         if let Some((_, _, motion, names)) = &self.removing
@@ -1140,20 +1124,12 @@ impl Browser {
         let focused = directory_focused && self.here().focus.as_ref() == Some(&e.name);
         let ring_id = focused.then(|| ElementId::Path(self.here().path.join(&e.name).into()));
         let epoch = self.epoch;
-        let cut = self.copy.as_ref().is_some_and(|f| {
-            f.cut
-                && f.items
-                    .iter()
-                    .any(|(p, _)| p == &self.here().path.join(&e.name))
-        });
+        let cut = self.is_cut(&self.here().path.join(&e.name));
         // Faded into the tile's highlight, which it sits on.
         let frame = self.frame(
             &e,
             list,
-            cut.then(|| {
-                let backdrop = if selected { FILE_SELECTED() } else { MAIN() };
-                (backdrop, CUT_PREVIEW_OPACITY)
-            }),
+            cut.then(|| (self.behind(&e.name), CUT_PREVIEW_OPACITY)),
             cx,
         );
         let format = (list && !e.directory).then(|| type_label(&e));
@@ -1214,10 +1190,7 @@ impl Browser {
                         return;
                     }
                     s.dispatch(
-                        Cmd::ImportFiles(
-                            paths.paths().iter().take(1025).cloned().collect(),
-                            Some(target.clone()),
-                        ),
+                        Cmd::ImportFiles(paths.paths().to_vec(), Some(target.clone())),
                         w,
                         cx,
                     );

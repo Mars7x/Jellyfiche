@@ -361,6 +361,9 @@ impl QuickView {
     }
     /// Ten seconds on, or back. Whether there's anything playing.
     pub(crate) fn skip(&mut self, on: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.step_table(on, cx) {
+            return;
+        }
         if self.edit.is_none()
             && let Some(playing) = self.playing()
         {
@@ -413,6 +416,8 @@ impl QuickView {
                     "pagedown" | "down" => playing.step(-second(playing)),
                     "home" => playing.go(0.),
                     "end" => playing.go(playing.length),
+                    "space" if event.is_held => {}
+                    "space" => playing.toggle(),
                     _ => return,
                 }
                 cx.stop_propagation();

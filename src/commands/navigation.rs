@@ -2,6 +2,17 @@
 use crate::*;
 
 impl Browser {
+    /// Whether a place is opened in a while, not at once.
+    pub(super) fn opens_late(&self, cmd: &Cmd) -> bool {
+        match cmd {
+            Cmd::ShowTrash | Cmd::OpenDevice(_) => true,
+            Cmd::Drive(id) => {
+                let mut drives = self.drives.iter();
+                drives.any(|drive| drive.id == *id && drive.mount.is_none())
+            }
+            _ => false,
+        }
+    }
     pub(super) fn open_drive(&mut self, id: String, w: &mut Window, cx: &mut Context<Self>) {
         let Some(drive) = self.drives.iter().find(|d| d.id == id).cloned() else {
             return;
@@ -24,7 +35,8 @@ impl Browser {
         } else {
             self.close(w);
             self.focus.focus(w);
-            self.drive_action(format!("Mounting {}…", drive.name), drives::mount(id), cx);
+            let message = format!("Mounting {}…", drive.name);
+            self.drive_action(message, drive.name, drives::mount(id), cx);
         }
     }
 
@@ -32,16 +44,18 @@ impl Browser {
     pub(super) fn drive_action(
         &mut self,
         message: String,
+        name: String,
         action: impl std::future::Future<Output = zbus::Result<PathBuf>> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
         self.say(message, cx);
+        let from = self.standing();
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(action).await;
             let _ = this.update(cx, |s, cx| {
                 s.dismiss_notice(cx);
                 match result {
-                    Ok(path) => s.go(path, Navigation::Open, cx),
+                    Ok(path) => s.arrived(path, &name, &from, cx),
                     Err(e) => s.trouble = Some(drives::describe(&e)),
                 }
                 cx.notify()
@@ -55,6 +69,7 @@ impl Browser {
     pub(crate) fn open_image(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         let name = path.file_name().map(label).unwrap_or_default();
         self.say(format!("Mounting {name}…"), cx);
+        let from = self.standing();
         cx.spawn_in(w, async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -63,7 +78,12 @@ impl Browser {
             let _ = this.update_in(cx, |s, w, cx| {
                 s.dismiss_notice(cx);
                 match result {
-                    Ok(drives::ImageOpened::Mounted(path)) => s.go(path, Navigation::Open, cx),
+                    Ok(drives::ImageOpened::Mounted(path)) => s.arrived(path, &name, &from, cx),
+                    // Something else is being done: it's asked when it's
+                    // opened again.
+                    Ok(drives::ImageOpened::Locked(_)) if s.surface.is_some() => {
+                        s.flash(format!("{name} needs its passphrase"), cx)
+                    }
                     Ok(drives::ImageOpened::Locked(id)) => s.open(Surface::Unlock(id), w, cx),
                     Err(e) => s.trouble = Some(drives::describe(&e)),
                 }
@@ -71,6 +91,23 @@ impl Browser {
             });
         })
         .detach();
+    }
+
+    /// Every tab and pane that's in one of `places` goes home, as an open
+    /// folder keeps a drive busy.
+    pub(crate) fn leave_places(&mut self, places: &[PathBuf], cx: &mut Context<Self>) {
+        self.leave_places_here(places, cx);
+        if let Some(other) = self.other_pane() {
+            other.update(cx, |other, cx| other.leave_places_here(places, cx));
+        }
+    }
+    fn leave_places_here(&mut self, places: &[PathBuf], cx: &mut Context<Self>) {
+        let inside = |path: &Path| places.iter().any(|place| path.starts_with(place));
+        let home = self.home.clone();
+        self.leave_behind(places);
+        if inside(&self.here().path) {
+            self.go(home, Navigation::Open, cx);
+        }
     }
 
     pub(super) fn eject_drive(&mut self, id: String, w: &mut Window, cx: &mut Context<Self>) {
@@ -91,10 +128,7 @@ impl Browser {
             })
             .filter_map(|d| d.mount.clone())
             .collect();
-        if mounts.iter().any(|m| self.here().path.starts_with(m)) {
-            let home = self.home.clone();
-            self.go(home, Navigation::Open, cx);
-        }
+        self.leave_places(&mounts, cx);
         self.close(w);
         self.say(
             format!(

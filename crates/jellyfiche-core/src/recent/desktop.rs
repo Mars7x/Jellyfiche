@@ -1,6 +1,6 @@
 //! Linux desktop history sources and their XBEL storage.
 use super::{Item, newest};
-use crate::catalog::Version;
+use crate::{catalog::Version, folder_watch::Watch};
 use std::{
     collections::HashSet,
     io::{self, Read},
@@ -44,33 +44,22 @@ fn read(file: &Path, oldest: Option<i64>) -> io::Result<HistoryFile> {
 pub fn watch(
     lists: &[PathBuf],
     downloads: Option<&Path>,
-) -> Option<(notify::RecommendedWatcher, async_channel::Receiver<()>)> {
-    use notify::{EventKind, RecursiveMode, Watcher};
+) -> Option<(Watch, async_channel::Receiver<()>)> {
     let (tx, rx) = async_channel::bounded(1);
     let files = lists.to_vec();
     let arrivals = downloads.map(Path::to_path_buf);
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        let Ok(event) = event else { return };
-        if matches!(event.kind, EventKind::Access(_)) {
-            return;
-        }
-        let relevant = event.paths.iter().any(|p| {
-            files.contains(p) || arrivals.as_deref().is_some_and(|d| p.parent() == Some(d))
-        });
-        if relevant {
-            let _ = tx.try_send(());
-        }
-    })
-    .ok()?;
     let mut folders: Vec<&Path> = lists.iter().filter_map(|l| l.parent()).collect();
     folders.extend(downloads);
     folders.sort();
     folders.dedup();
-    for folder in folders {
-        // A folder that isn't there yet simply isn't watched.
-        let _ = watcher.watch(folder, RecursiveMode::NonRecursive);
-    }
-    Some((watcher, rx))
+    let folders: Vec<_> = folders.into_iter().map(Path::to_path_buf).collect();
+    let watch = Watch::begin(folders, move |folder, name| {
+        let listed = name.is_none_or(|name| files.contains(&folder.join(name)));
+        if listed || arrivals.as_deref() == Some(folder) {
+            let _ = tx.try_send(());
+        }
+    });
+    Some((watch.ok()?, rx))
 }
 /// How far back Downloads counts as recent, at most.
 const DOWNLOAD_DAYS: i64 = 30;

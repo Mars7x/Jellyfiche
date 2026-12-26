@@ -135,6 +135,14 @@ pub(crate) fn again_and_again(mut it: impl FnMut() -> io::Result<()>) -> io::Res
     it()
 }
 
+/// Whether a chip that said no may say yes soon.
+fn is_busy(error: &io::Error) -> bool {
+    use rustix::io::Errno;
+    let code = error.raw_os_error();
+    let busy = [Errno::BUSY, Errno::NOMEM, Errno::AGAIN, Errno::IO];
+    busy.iter().any(|busy| code == Some(busy.raw_os_error()))
+}
+
 pub struct Decoder {
     by: By,
     picture: Picture,
@@ -175,10 +183,19 @@ macro_rules! ask {
 }
 impl Decoder {
     pub fn open(picture: &Picture) -> io::Result<Self> {
-        match Chip::open(picture) {
-            Ok(chip) => Ok(Self::by(By::Chip(Box::new(chip)), picture)),
-            Err(_) => Self::soft(picture),
+        // It has only so many decoders, and those of the film before may be
+        // closing still.
+        const TRIES: u32 = 4;
+        for tried in 1..=TRIES {
+            match Chip::open(picture) {
+                Ok(chip) => return Ok(Self::by(By::Chip(Box::new(chip)), picture)),
+                Err(error) if tried < TRIES && is_busy(&error) => {
+                    std::thread::sleep(Duration::from_millis(25) * tried);
+                }
+                Err(_) => break,
+            }
         }
+        Self::soft(picture)
     }
     /// The processor, whatever the chip can do.
     pub fn soft(picture: &Picture) -> io::Result<Self> {

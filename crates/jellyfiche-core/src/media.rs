@@ -79,20 +79,28 @@ fn gvfs_failure_key(path: &Path, m: &std::fs::Metadata) -> (PathBuf, u64, i64) {
     (path.to_path_buf(), m.len(), m.mtime())
 }
 
-/// A turn at fetching from GVfs for a preview ([`GVFS_FETCHES`]), given back
-/// when dropped.
-struct GvfsFetch;
+/// How many are at something, and word of when one's done.
+type Going = (std::sync::Mutex<usize>, std::sync::Condvar);
+static GVFS_FETCHING: Going = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+/// A PDF's worker may take far more memory and time than a picture's.
+static PDF_DRAWING: Going = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+const PDF_DRAWINGS: usize = 2;
 
-static GVFS_FETCHING: (std::sync::Mutex<usize>, std::sync::Condvar) =
-    (std::sync::Mutex::new(0), std::sync::Condvar::new());
+/// A turn at what only so many previews do at once, given back when dropped:
+/// fetching from GVfs ([`GVFS_FETCHES`]), or drawing a PDF.
+struct Turn(&'static Going);
 
-impl GvfsFetch {
+impl Turn {
     /// Waits for a turn; a preview no longer wanted (its folder left) gives
     /// up waiting rather than fetch for nothing.
-    fn acquire(cancelled: &impl Fn() -> bool) -> io::Result<Self> {
-        let (count, freed) = &GVFS_FETCHING;
+    fn acquire(
+        going: &'static Going,
+        most: usize,
+        cancelled: &impl Fn() -> bool,
+    ) -> io::Result<Self> {
+        let (count, freed) = going;
         let mut fetching = count.lock().unwrap_or_else(|e| e.into_inner());
-        while *fetching >= GVFS_FETCHES {
+        while *fetching >= most {
             if cancelled() {
                 return Err(io::ErrorKind::Interrupted.into());
             }
@@ -105,13 +113,13 @@ impl GvfsFetch {
             return Err(io::ErrorKind::Interrupted.into());
         }
         *fetching += 1;
-        Ok(GvfsFetch)
+        Ok(Turn(going))
     }
 }
 
-impl Drop for GvfsFetch {
+impl Drop for Turn {
     fn drop(&mut self) {
-        let (count, freed) = &GVFS_FETCHING;
+        let (count, freed) = self.0;
         let mut fetching = count.lock().unwrap_or_else(|e| e.into_inner());
         *fetching = fetching.saturating_sub(1);
         freed.notify_one();
@@ -859,6 +867,7 @@ pub fn dispatch_worker(
         }
         "--moving-worker-v1" => return Some(moving_worker()),
         crate::pdf::MODE => return Some(crate::pdf::worker()),
+        crate::reading::MODE => return Some(crate::reading::worker(args.next())),
         "--image-worker-v1" => false,
         "--poster-worker-v1" => true,
         _ => return None,
@@ -971,7 +980,7 @@ fn decode_at(
             // camera (GVfs), opening a file fetches all of it, so a
             // thumbnail already made cost the whole photo again.
             let _fetching = if gvfs {
-                Some(GvfsFetch::acquire(&cancelled)?)
+                Some(Turn::acquire(&GVFS_FETCHING, GVFS_FETCHES, &cancelled)?)
             } else {
                 None
             };
@@ -1005,7 +1014,10 @@ fn decode_at(
             // fetch isn't wasted, and coming back shows it at once.
             let stop = || !gvfs && cancelled();
             match pdf {
-                true => first_page(executable, path, edge)?,
+                true => {
+                    let _drawing = Turn::acquire(&PDF_DRAWING, PDF_DRAWINGS, &cancelled)?;
+                    first_page(executable, path, edge)?
+                }
                 false => run_command(Command::new(executable), input, args, video, edge, &stop)
                     .map_err(remember)?,
             }
@@ -1067,7 +1079,7 @@ fn run_command(
         .ok_or_else(|| io::Error::other("Invalid pixels"))
 }
 /// What a worker writes out, `most` bytes of it at the most, in `seconds`.
-fn run_for_bytes(
+pub(crate) fn run_for_bytes(
     mut command: Command,
     input: File,
     args: &[&str],
@@ -1254,7 +1266,7 @@ mod rendition_tests {
 
 #[cfg(test)]
 mod gvfs_fetch_tests {
-    use super::{GVFS_FETCHES, GvfsFetch, live_photo};
+    use super::{GVFS_FETCHES, GVFS_FETCHING, Turn, live_photo};
 
     #[test]
     fn a_live_photos_clip_is_shown_by_its_photo() {
@@ -1273,14 +1285,16 @@ mod gvfs_fetch_tests {
     #[test]
     fn fetches_from_a_phone_go_a_few_at_a_time_and_give_up_once_unwanted() {
         let held: Vec<_> = (0..GVFS_FETCHES)
-            .map(|_| GvfsFetch::acquire(&|| false).unwrap())
+            .map(|_| Turn::acquire(&GVFS_FETCHING, GVFS_FETCHES, &|| false).unwrap())
             .collect();
         // Every turn taken: one no longer wanted gives up rather than wait.
-        let error = GvfsFetch::acquire(&|| true).err().unwrap();
+        let error = Turn::acquire(&GVFS_FETCHING, GVFS_FETCHES, &|| true)
+            .err()
+            .unwrap();
         assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
         // One given back, the next gets its turn.
         drop(held);
-        let again = GvfsFetch::acquire(&|| false);
+        let again = Turn::acquire(&GVFS_FETCHING, GVFS_FETCHES, &|| false);
         assert!(again.is_ok());
     }
 }

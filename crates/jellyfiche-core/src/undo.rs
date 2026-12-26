@@ -14,6 +14,12 @@ pub enum Step {
         original: PathBuf,
         identity: (u64, u64),
     },
+    /// Copied to another drive, and removed where it was.
+    Carry {
+        current: PathBuf,
+        original: PathBuf,
+        identity: (u64, u64),
+    },
     Restore {
         original: PathBuf,
         files: PathBuf,
@@ -105,6 +111,43 @@ pub fn created(dir: &File, name: &std::ffi::OsStr) {
         });
     }
 }
+/// How many steps have been recorded.
+pub(crate) fn recorded() -> usize {
+    RECORDING.with(|r| r.borrow().as_ref().map_or(0, Vec::len))
+}
+/// Puts back what went to the trash after the first `kept` steps, for an
+/// item that then didn't come, and forgets it did.
+pub(crate) fn take_back(kept: usize) -> io::Result<()> {
+    let later = RECORDING.with(|r| match r.borrow_mut().as_mut() {
+        Some(steps) if steps.len() > kept => steps.split_off(kept),
+        _ => Vec::new(),
+    });
+    for step in later.iter().rev() {
+        apply(step)?;
+    }
+    RECORDING.with(|r| {
+        if let Some(steps) = r.borrow_mut().as_mut() {
+            steps.truncate(kept);
+        }
+    });
+    Ok(())
+}
+pub fn carried(from: &File, old: &std::ffi::OsStr, to: &File, new: &std::ffi::OsStr) {
+    if !active() {
+        return;
+    }
+    if let (Ok(from), Ok(to), Ok(st)) = (
+        path(from),
+        path(to),
+        fs::statat(to, new, AtFlags::SYMLINK_NOFOLLOW),
+    ) {
+        record(Step::Carry {
+            current: to.join(new),
+            original: from.join(old),
+            identity: (st.st_dev, st.st_ino),
+        });
+    }
+}
 pub fn moved(from: &File, old: &std::ffi::OsStr, to: &File, new: &std::ffi::OsStr) {
     if !active() {
         return;
@@ -164,6 +207,24 @@ fn checked(path: &Path, identity: (u64, u64)) -> io::Result<File> {
     }
     Ok(dir)
 }
+/// The folder an item goes back to. Without it the item is still where it is,
+/// which is said, not taken for there being nothing to undo.
+fn folder(path: &Path) -> io::Result<File> {
+    let opened = fs::openat2(
+        fs::CWD,
+        path,
+        OFlags::DIRECTORY | OFlags::RDONLY | OFlags::CLOEXEC,
+        Mode::empty(),
+        ResolveFlags::NO_SYMLINKS,
+    );
+    match opened {
+        Err(rustix::io::Errno::NOENT) => Err(io::Error::other(format!(
+            "The folder {} isn't there any more",
+            crate::names::label(path.file_name().unwrap_or(path.as_os_str()))
+        ))),
+        opened => Ok(File::from(opened?)),
+    }
+}
 fn apply(step: &Step) -> io::Result<()> {
     match step {
         Step::Move {
@@ -172,13 +233,7 @@ fn apply(step: &Step) -> io::Result<()> {
             identity,
         } => {
             let from = checked(current, *identity)?;
-            let to = File::from(fs::openat2(
-                fs::CWD,
-                original.parent().ok_or(io::ErrorKind::InvalidInput)?,
-                OFlags::DIRECTORY | OFlags::RDONLY | OFlags::CLOEXEC,
-                Mode::empty(),
-                ResolveFlags::NO_SYMLINKS,
-            )?);
+            let to = folder(original.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
             crate::linux::rename_noreplace(
                 &from,
                 current.file_name().unwrap(),
@@ -192,8 +247,23 @@ fn apply(step: &Step) -> io::Result<()> {
                 original: current.clone(),
                 identity: *identity,
             });
-            to.sync_all()?;
-            from.sync_all()
+            crate::settle::folder(&to)?;
+            crate::settle::folder(&from)
+        }
+        Step::Carry {
+            current,
+            original,
+            identity,
+        } => {
+            let from = checked(current, *identity)?;
+            let to = folder(original.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+            // It records the way back itself.
+            crate::operations::carry_back(
+                &from,
+                current.file_name().ok_or(io::ErrorKind::InvalidInput)?,
+                &to,
+                original.file_name().ok_or(io::ErrorKind::InvalidInput)?,
+            )
         }
         Step::Restore {
             files,
@@ -201,7 +271,15 @@ fn apply(step: &Step) -> io::Result<()> {
             inode,
             home,
             ..
-        } => crate::trash::restore(files, name, *inode, home),
+        } => {
+            // Something else has its name there now, as the item is no more.
+            let at = files.join(name);
+            let there = std::os::unix::fs::MetadataExt::ino(&std::fs::symlink_metadata(&at)?);
+            if !crate::catalog::listed_inode_matches(&at, *inode, there) {
+                return Err(io::Error::other(Gone));
+            }
+            crate::trash::restore(files, name, *inode, home)
+        }
         Step::Trash {
             path,
             identity,

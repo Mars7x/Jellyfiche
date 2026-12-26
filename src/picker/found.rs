@@ -144,13 +144,13 @@ impl Look {
         let mut seen: HashSet<_> = found.iter().map(|entry| entry.name.clone()).collect();
         let root = self.place.folder().unwrap_or(&self.home).to_owned();
         let mut worker = search::Search::default();
-        let updates = worker.start(root, query.to_owned(), self.hidden)?;
+        let updates = worker.start(root.clone(), query.to_owned(), self.hidden)?;
         while let Ok(search::Update::Hits(hits)) = updates.recv_blocking() {
             if cancelled() {
                 break;
             }
             for hit in hits {
-                let entry = entry(hit.path, hit.inode, hit.directory, hit.link);
+                let entry = entry(root.join(hit.path), hit.inode, hit.directory, hit.link);
                 if !seen.contains(&entry.name) && self.takes(types, &entry) {
                     seen.insert(entry.name.clone());
                     found.push(entry);

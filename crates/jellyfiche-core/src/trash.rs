@@ -1,4 +1,5 @@
 //! freedesktop Trash, with same-mount, no-replace publication.
+use crate::settle;
 use rustix::{
     fs::{self as sys, AtFlags, Mode, OFlags, StatxFlags},
     process::getuid,
@@ -41,6 +42,20 @@ pub fn home() -> io::Result<PathBuf> {
         .ok_or_else(|| invalid("Home data directory unavailable"))?;
     Ok(data.join("Trash"))
 }
+/// The Trash `path` is in, by how the folders of one are called: the user's
+/// own at `home`, or a drive's.
+pub fn root_of(path: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    let user = rustix::process::getuid().as_raw().to_string();
+    let is_root = |root: &Path| {
+        let Some(bin) = root.parent().filter(|_| root.ends_with("files")) else {
+            return false;
+        };
+        home == Some(bin)
+            || bin.ends_with(format!(".Trash-{user}"))
+            || bin.ends_with(Path::new(".Trash").join(&user))
+    };
+    path.ancestors().find(|at| is_root(at)).map(Path::to_owned)
+}
 fn mount(dir: &File) -> io::Result<u64> {
     let st = sys::statx(dir, "", AtFlags::EMPTY_PATH, StatxFlags::MNT_ID)?;
     if st.stx_mask & StatxFlags::MNT_ID.bits() == 0 {
@@ -51,17 +66,35 @@ fn mount(dir: &File) -> io::Result<u64> {
 fn path_of(dir: &File) -> io::Result<PathBuf> {
     fs::read_link(crate::linux::fd_path(dir))
 }
+/// Whether the drive keeps no permissions of its own, as those from cameras and
+/// Windows: every folder on it looks the same, however it was made.
+fn modeless(dir: &File) -> io::Result<bool> {
+    const FAT: u64 = 0x4d44;
+    const EXFAT: u64 = 0x2011_bab0;
+    const NTFS3: u64 = 0x7366_746e;
+    const FUSE: u64 = 0x6573_5546;
+    Ok(match sys::fstatfs(dir)?.f_type as u64 {
+        FAT | EXFAT | NTFS3 => true,
+        // ntfs-3g among others: it is if they can't be changed.
+        FUSE => {
+            let _ = sys::fchmod(dir, Mode::from_raw_mode(0o700));
+            dir.metadata()?.mode() & 0o077 != 0
+        }
+        _ => false,
+    })
+}
 fn private(parent: &File, n: &OsStr, create: bool) -> io::Result<File> {
     if create {
         match sys::mkdirat(parent, n, Mode::from_raw_mode(0o700)) {
-            Ok(()) => parent.sync_all()?,
+            Ok(()) => settle::folder(parent)?,
             Err(rustix::io::Errno::EXIST) => {}
             Err(e) => return Err(e.into()),
         }
     }
     let d = File::from(sys::openat(parent, n, DIR, Mode::empty())?);
     let m = d.metadata()?;
-    if m.uid() != getuid().as_raw() || m.mode() & 0o077 != 0 {
+    let ours = m.uid() == getuid().as_raw();
+    if !ours || m.mode() & 0o077 != 0 && !modeless(&d)? {
         return Err(invalid(
             "Trash directory must be private and owned by this user",
         ));
@@ -251,12 +284,23 @@ pub fn put(parent: &Path, name: &OsStr, inode: u64, home: &Path) -> io::Result<P
             Err(e) => return Err(e.into()),
         };
         let mut file = File::from(fd);
-        file.write_all(record.as_bytes())?;
-        file.sync_all()?;
-        bin.info.sync_all()?;
-        same(&bin.info, &info, &file)?;
-        same(&dir, name, &source)?;
-        crate::linux::rename_noreplace(&dir, name, &bin.files, dst.as_os_str())?;
+        let mut go = || {
+            file.write_all(record.as_bytes())?;
+            settle::file(&file, record.len() as u64)?;
+            settle::folder(&bin.info)?;
+            settle::before_naming(&bin.info)?;
+            same(&bin.info, &info, &file)?;
+            same(&dir, name, &source)?;
+            crate::linux::rename_noreplace(&dir, name, &bin.files, dst.as_os_str())?;
+            Ok(())
+        };
+        if let Err(error) = go() {
+            // Its record goes with it, if it's still the one made here.
+            if same(&bin.info, &info, &file).is_ok() {
+                let _ = sys::unlinkat(&bin.info, &info, AtFlags::empty());
+            }
+            return Err(error);
+        }
         crate::undo::record(crate::undo::Step::Restore {
             original: parent.join(name),
             files: bin.root.join("files"),
@@ -264,9 +308,8 @@ pub fn put(parent: &Path, name: &OsStr, inode: u64, home: &Path) -> io::Result<P
             inode,
             home: home.to_owned(),
         });
-        bin.files
-            .sync_all()
-            .and_then(|_| dir.sync_all())
+        settle::folder(&bin.files)
+            .and_then(|_| settle::folder(&dir))
             .map_err(|e| io::Error::other(format!("Moved to Trash; directory sync failed: {e}")))?;
         return Ok(bin.root.join("files"));
     }
@@ -319,13 +362,20 @@ pub fn restore(parent: &Path, name: &OsStr, inode: u64, home: &Path) -> io::Resu
     let parent = path
         .parent()
         .ok_or_else(|| invalid("Missing original parent"))?;
-    let dest = File::from(sys::openat2(
+    let dest = match sys::openat2(
         sys::CWD,
         parent,
         DIR,
         Mode::empty(),
         sys::ResolveFlags::NO_SYMLINKS,
-    )?);
+    ) {
+        Ok(dest) => File::from(dest),
+        // Not "not found", which would be of the item.
+        Err(rustix::io::Errno::NOENT) => {
+            return Err(invalid("The folder it was in isn't there any more"));
+        }
+        Err(error) => return Err(error.into()),
+    };
     if mount(&dest)? != mount(&dir)? || path.starts_with(&bin.root) {
         return Err(invalid("Original directory is unavailable"));
     }
@@ -339,11 +389,11 @@ pub fn restore(parent: &Path, name: &OsStr, inode: u64, home: &Path) -> io::Resu
         home: home.to_owned(),
     });
     (|| -> io::Result<()> {
-        dest.sync_all()?;
-        dir.sync_all()?;
+        settle::folder(&dest)?;
+        settle::folder(&dir)?;
         same(&bin.info, &info, &pinned)?;
         sys::unlinkat(&bin.info, &info, AtFlags::empty())?;
-        bin.info.sync_all()
+        settle::folder(&bin.info)
     })()
     .map_err(|e| io::Error::other(format!("Restored item; finalization failed: {e}")))
 }
@@ -448,12 +498,12 @@ pub fn empty(plan: &EmptyPlan, home: &Path, cancelled: impl Fn() -> bool) -> io:
     for (done, (name, inode)) in plan.entries.iter().enumerate() {
         let result = (|| {
             remove_tree(&dir, name, *inode, mount_id, &cancelled)?;
-            dir.sync_all()?;
+            settle::folder(&dir)?;
             match sys::unlinkat(&bin.info, receipt(name), AtFlags::empty()) {
                 Ok(()) | Err(rustix::io::Errno::NOENT) => (),
                 Err(e) => return Err(e.into()),
             }
-            bin.info.sync_all()
+            settle::folder(&bin.info)
         })();
         result.map_err(|e: io::Error| {
             io::Error::other(format!(
@@ -538,6 +588,21 @@ fn remove_tree(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_trash_is_known_by_where_it_is() {
+        let user = rustix::process::getuid().as_raw();
+        let home = Path::new("/h/Trash");
+        let of = |path: &str| root_of(Path::new(path), Some(home));
+        assert_eq!(of("/h/Trash/files/a/b"), Some("/h/Trash/files".into()));
+        let drive = format!("/mnt/.Trash-{user}/files");
+        assert_eq!(of(&drive), Some(drive.into()));
+        let shared = format!("/mnt/.Trash/{user}/files");
+        assert_eq!(of(&format!("{shared}/a")), Some(shared.into()));
+        for other in ["/h/Trash", "/h/files", "/mnt/.Trash-1x/files"] {
+            assert_eq!(of(other), None, "{other}");
+        }
+    }
     use std::os::unix::fs::{PermissionsExt, symlink};
     use tempfile::tempdir;
     fn inode(path: &Path) -> u64 {

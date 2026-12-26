@@ -137,11 +137,11 @@ fn list_view_columns_align_and_sort(cx: &mut TestAppContext) {
     w.update(|_, c| assert!(browser.read(c).here().reversed));
     // Sizes read like GNOME; folders have none.
     w.update(|_, c| {
-        browser.update(c, |s, _| {
+        browser.update(c, |s, c| {
             let find = |name: &str| s.entries.iter().find(|e| e.name == name).cloned().unwrap();
             let (folder, big) = (find("folder"), find("c.dat"));
-            assert_eq!(s.row_meta(&folder).0, None);
-            assert_eq!(s.row_meta(&big).0, Some(5000));
+            assert_eq!(s.row_meta(&folder, c).0, None);
+            assert_eq!(s.row_meta(&big, c).0, Some(5000));
         })
     });
     // Narrow panes drop the optional columns but keep the type. (The resting
@@ -238,4 +238,37 @@ fn the_view_follows_the_selection_into_a_new_sort(cx: &mut TestAppContext) {
         tile.top() >= view.top() && tile.bottom() <= view.bottom() + skaera::px(1.),
         "{tile:?} in {view:?}"
     );
+}
+
+/// On the very line between two rows, the pointer is over both: the first
+/// has it. (Each taking it from the other, the window never stopped drawing.)
+#[skaera::test]
+fn the_pointer_between_two_rows_is_on_one(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        fs::write(root.path().join(name), name).unwrap();
+    }
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.update(|_, c| {
+        browser.update(c, |s, c| {
+            s.animations = false;
+            s.here_mut().list = true;
+            c.notify();
+        })
+    });
+    until(w, |w| w.debug_bounds("entry-c.txt").is_some());
+    let on = |w: &mut VisualTestContext| w.update(|_, c| browser.read(c).hovered.clone());
+    let row = w.debug_bounds("entry-a.txt").unwrap();
+    let next = w.debug_bounds("entry-b.txt").unwrap();
+    assert_eq!(row.bottom(), next.top());
+    let line = skaera::point(row.center().x, row.bottom());
+    w.simulate_mouse_move(line, None, Default::default());
+    w.run_until_parked();
+    assert_eq!(on(w).as_deref(), Some("a.txt".as_ref()));
+    w.simulate_mouse_move(next.center(), None, Default::default());
+    w.run_until_parked();
+    assert_eq!(on(w).as_deref(), Some("b.txt".as_ref()));
+    w.simulate_mouse_move(line, None, Default::default());
+    w.run_until_parked();
+    assert_eq!(on(w).as_deref(), Some("a.txt".as_ref()));
 }

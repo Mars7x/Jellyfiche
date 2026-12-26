@@ -3,7 +3,7 @@ use rustix::fs::{self, Mode, OFlags};
 use std::{
     ffi::OsStr,
     fs::File,
-    io::{self, BufRead, Read, Seek, SeekFrom, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     os::unix::ffi::OsStrExt,
     path::{Component, Path, PathBuf},
 };
@@ -89,13 +89,9 @@ pub fn supported(name: &OsStr) -> bool {
     format(&crate::archive_input::base_name(name)).is_some()
 }
 fn safe_path(path: &Path) -> io::Result<PathBuf> {
-    if path.as_os_str().as_bytes().len() > 4096
-        || path
-            .as_os_str()
-            .as_bytes()
-            .iter()
-            .any(|b| matches!(b, 0 | b'\\' | b':'))
-    {
+    // A colon or a backslash is as good as any other character here.
+    let bytes = path.as_os_str().as_bytes();
+    if bytes.len() > 4096 || bytes.contains(&0) {
         return Err(error("Unsafe archive path"));
     }
     let mut out = PathBuf::new();
@@ -230,9 +226,9 @@ impl Sink<'_> {
         if length != u64::MAX && output.written != length {
             return Err(error("Truncated archive entry"));
         }
-        self.total += output.written;
-        file.sync_all()?;
-        Ok(())
+        let written = output.written;
+        self.total += written;
+        crate::settle::file(&file, written)
     }
     fn executable(&self, path: &Path, mode: u32) -> io::Result<()> {
         if mode & 0o111 == 0 {
@@ -272,32 +268,26 @@ impl Sink<'_> {
             return Err(error("Archive entry limit exceeded"));
         }
         let path = safe_path(path)?;
-        if path.as_os_str().is_empty()
-            || target.as_os_str().as_bytes().len() > 4096
-            || target
-                .as_os_str()
-                .as_bytes()
-                .iter()
-                .any(|b| matches!(b, 0 | b'\\' | b':'))
-        {
-            return Err(error("Unsafe archive link"));
-        }
-        if target.is_absolute() || target.as_os_str().is_empty() {
+        let to = target.as_os_str().as_bytes();
+        if path.as_os_str().is_empty() || to.is_empty() || to.len() > 4096 || to.contains(&0) {
             return Err(error("Unsafe archive link"));
         }
 
         self.links.push((path, target.to_owned()));
         Ok(())
     }
-    fn finish(&self) -> io::Result<()> {
+    /// Makes the links, last, so nothing's written through one. Gives those
+    /// left out, as they lead out of the folder.
+    fn finish(&self) -> io::Result<Vec<PathBuf>> {
         // Validate every symbolic-link chain before creating any links.
         let links: std::collections::HashMap<_, _> = self.links.iter().cloned().collect();
         if links.len() != self.links.len() {
             return Err(error("Duplicate archive symbolic link"));
         }
-        for (path, target) in &self.links {
-            resolve_link(path.parent().unwrap(), target, &links)?;
-        }
+        // One that leads through another that's left out fails too.
+        let (safe, out): (Vec<_>, Vec<_>) = self.links.iter().partition(|(path, target)| {
+            resolve_link(path.parent().unwrap(), target, &links).is_ok()
+        });
         let mut pending: Vec<_> = self.hardlinks.iter().map(|(a, b)| (a, b)).collect();
         while !pending.is_empty() {
             self.check()?;
@@ -335,12 +325,13 @@ impl Sink<'_> {
             }
             pending = next;
         }
-        for (path, target) in &self.links {
+        for (path, target) in safe {
             self.check()?;
             let dir = parent(&self.root, path)?;
             fs::symlinkat(target, &dir, path.file_name().unwrap())?;
         }
-        self.root.sync_all()
+        crate::settle::folder(&self.root)?;
+        Ok(out.into_iter().map(|(path, _)| path.clone()).collect())
     }
 }
 struct Output<'a> {
@@ -403,7 +394,7 @@ fn resolve_link(
     }
     Ok(())
 }
-fn pax(input: &[u8]) -> io::Result<std::collections::HashMap<Vec<u8>, Vec<u8>>> {
+pub(crate) fn pax(input: &[u8]) -> io::Result<std::collections::HashMap<Vec<u8>, Vec<u8>>> {
     let mut result = std::collections::HashMap::new();
     let mut at = 0;
     while at < input.len() {
@@ -570,14 +561,45 @@ fn untar(reader: impl Read, sink: &mut Sink<'_>) -> io::Result<()> {
 }
 /// ruzstd's reader handles one frame. Jellyfiche's writer emits concatenated frames.
 struct Zstd<R: Read> {
-    decoder: Option<
-        ruzstd::decoding::StreamingDecoder<std::io::BufReader<R>, ruzstd::decoding::FrameDecoder>,
-    >,
+    decoder: Option<ruzstd::decoding::StreamingDecoder<Peeked<R>, ruzstd::decoding::FrameDecoder>>,
+}
+/// A reader whose next few bytes can be looked at first, wherever its buffer
+/// happens to end.
+struct Peeked<R> {
+    input: std::io::BufReader<R>,
+    next: Vec<u8>,
+}
+impl<R: Read> Peeked<R> {
+    /// The next bytes, as many as the longest start of a frame has, or all
+    /// that are left.
+    fn peek(&mut self) -> io::Result<&[u8]> {
+        const START: usize = 18;
+        let short = START.saturating_sub(self.next.len()) as u64;
+        self.input
+            .by_ref()
+            .take(short)
+            .read_to_end(&mut self.next)?;
+        Ok(&self.next)
+    }
+}
+impl<R: Read> Read for Peeked<R> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.next.is_empty() {
+            return self.input.read(out);
+        }
+        let n = out.len().min(self.next.len());
+        out[..n].copy_from_slice(&self.next[..n]);
+        self.next.drain(..n);
+        Ok(n)
+    }
 }
 impl<R: Read> Zstd<R> {
     fn new(input: R) -> io::Result<Self> {
-        let mut input = std::io::BufReader::new(input);
-        zstd_budget(&mut input)?;
+        let mut input = Peeked {
+            input: std::io::BufReader::new(input),
+            next: Vec::new(),
+        };
+        zstd_budget(input.peek()?)?;
         Ok(Self {
             decoder: Some(
                 ruzstd::decoding::StreamingDecoder::new(input).map_err(io::Error::other)?,
@@ -599,10 +621,11 @@ impl<R: Read> Read for Zstd<R> {
                 return Ok(n);
             }
             let mut input = self.decoder.take().unwrap().into_inner();
-            if input.fill_buf()?.is_empty() {
+            let next = input.peek()?;
+            if next.is_empty() {
                 return Ok(0);
             }
-            zstd_budget(&mut input)?;
+            zstd_budget(next)?;
             self.decoder =
                 Some(ruzstd::decoding::StreamingDecoder::new(input).map_err(io::Error::other)?);
         }
@@ -619,7 +642,7 @@ pub(crate) fn unpacked<'a>(
         "bz2" => Box::new(bzip2::read::MultiBzDecoder::new(input)),
         "xz" => Box::new(lzma_rust2::XzReader::new_mem_limit(input, true, MEMORY)),
         "lzma" => Box::new(lzma_rust2::LzmaReader::new_mem_limit(input, MEMORY, None)?),
-        "lz4" => Box::new(lz4_flex::frame::FrameDecoder::new(input)),
+        "lz4" => Box::new(crate::lz4::Frames::new(input)),
         "zst" => Box::new(Zstd::new(input)?),
         _ => return Err(error("Unsupported archive compression")),
     })
@@ -666,8 +689,7 @@ pub(crate) fn zip_budget(file: &mut (impl Read + Seek)) -> io::Result<()> {
     file.rewind()?;
     Ok(())
 }
-fn zstd_budget(input: &mut impl BufRead) -> io::Result<()> {
-    let bytes = input.fill_buf()?;
+fn zstd_budget(bytes: &[u8]) -> io::Result<()> {
     if bytes.len() < 5 || bytes[..4] != [0x28, 0xb5, 0x2f, 0xfd] {
         return Err(error("Unsupported Zstandard frame"));
     }
@@ -972,8 +994,9 @@ pub fn extract_with(
             }
         }
     }
-    sink.finish()?;
+    let left_out = sink.finish()?;
     input.verify()?;
+    crate::settle::before_naming(&parent_dir)?;
     for number in 0..1000 {
         sink.check()?;
         let destination = destination(number);
@@ -985,8 +1008,15 @@ pub fn extract_with(
         ) {
             Ok(()) => {
                 crate::undo::created(&parent_dir, &destination);
-                parent_dir.sync_all()?;
-                return Ok(path.with_file_name(&destination));
+                crate::settle::folder(&parent_dir)?;
+                let made = path.with_file_name(&destination);
+                crate::progress::skipped(left_out.iter().map(|link| crate::progress::Skipped {
+                    source: made.join(link),
+                    into: PathBuf::new(),
+                    doing: crate::progress::Doing::Extracting,
+                    reason: "A link to something outside the archive".into(),
+                }));
+                return Ok(made);
             }
             Err(rustix::io::Errno::EXIST | rustix::io::Errno::NOTEMPTY) => continue,
             Err(error) => return Err(error.into()),
@@ -1111,7 +1141,8 @@ mod tests {
         };
         sink.link(Path::new("link"), Path::new("../escape"))
             .unwrap();
-        assert!(sink.finish().is_err());
+        assert_eq!(sink.finish().unwrap(), [Path::new("link")]);
+        assert!(std::fs::symlink_metadata(d.path().join("link")).is_err());
         assert!(extract(&zip, std::fs::metadata(&zip).unwrap().ino(), || true).is_err());
         assert!(std::fs::read_dir(d.path()).unwrap().all(|e| {
             !e.unwrap()
@@ -1302,9 +1333,7 @@ mod tests {
                 w.write_all(raw).unwrap();
                 w.finish().unwrap()
             } else {
-                let mut w = lz4_flex::frame::FrameEncoder::new(Vec::new());
-                w.write_all(raw).unwrap();
-                w.finish().unwrap()
+                crate::lz4::tests::stored(raw)
             };
             let path = dir.path().join(format!("sample.{ext}"));
             std::fs::write(&path, bytes).unwrap();
@@ -1338,8 +1367,51 @@ mod tests {
         sink.link(Path::new("a"), Path::new(".")).unwrap();
         sink.link(Path::new("escape"), Path::new("a/../outside"))
             .unwrap();
-        assert!(sink.finish().is_err());
-        assert!(!dir.path().join("a").exists());
+        sink.link(Path::new("home"), Path::new("/home")).unwrap();
+        sink.link(Path::new("on"), Path::new("home/more")).unwrap();
+        let out = sink.finish().unwrap();
+        assert_eq!(out, ["escape", "home", "on"].map(PathBuf::from));
+        for link in out {
+            assert!(std::fs::symlink_metadata(dir.path().join(link)).is_err());
+        }
+        // The one that stays inside is made.
+        assert!(dir.path().join("a").exists());
+    }
+    #[test]
+    fn many_small_frames_are_read_wherever_the_buffer_ends() {
+        // Each length of frame starts the next at another place in the buffer.
+        let mut squeezed = Vec::new();
+        let mut plain = Vec::new();
+        for at in 0..4000usize {
+            let part = vec![at as u8; 1 + at % 7];
+            squeezed.extend(ruzstd::encoding::compress_to_vec(
+                &part[..],
+                ruzstd::encoding::CompressionLevel::Fastest,
+            ));
+            plain.extend(part);
+        }
+        let mut read = Vec::new();
+        let mut frames = Zstd::new(std::io::Cursor::new(squeezed)).unwrap();
+        frames.read_to_end(&mut read).unwrap();
+        assert!(read == plain);
+    }
+    #[test]
+    fn names_with_colons_and_backslashes_are_extracted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.tar");
+        let mut tar = tar::Builder::new(File::create(&path).unwrap());
+        for name in ["Meeting 10:30.txt", "a\\b"] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(2);
+            header.set_mode(0o644);
+            tar.append_data(&mut header, name, &b"hi"[..]).unwrap();
+        }
+        tar.finish().unwrap();
+        run(&path).unwrap();
+        for name in ["Meeting 10:30.txt", "a\\b"] {
+            let made = dir.path().join("notes").join(name);
+            assert_eq!(std::fs::read(made).unwrap(), b"hi");
+        }
     }
     #[test]
     fn reference_rar4_and_compressed_rar5_extract_verified_bytes() {

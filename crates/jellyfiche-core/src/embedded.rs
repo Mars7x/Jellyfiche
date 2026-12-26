@@ -406,7 +406,7 @@ mod squashfs {
                         .take(limit as u64 + 1)
                         .read_to_end(&mut out)?;
                 }
-                5 => out = lz4_flex::block::decompress(data, limit).map_err(io::Error::other)?,
+                5 => out = crate::lz4::block(data, limit)?,
                 6 => {
                     let mut cursor = io::Cursor::new(data);
                     ruzstd::decoding::StreamingDecoder::new(&mut cursor)

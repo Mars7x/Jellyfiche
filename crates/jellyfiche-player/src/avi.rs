@@ -70,7 +70,7 @@ impl Lane {
             unit => u64::from(size) / unit,
         };
         // An empty one is the picture before, for longer.
-        if size > 0 && size as usize <= PACKET {
+        if size > 0 && size as usize <= PACKET && self.samples.len() < crate::mp4::SAMPLES {
             self.samples.push(Sample {
                 offset,
                 size,
@@ -200,10 +200,16 @@ fn open_dml(file: &File, lane: &mut Lane, end: u64) -> io::Result<()> {
         return Ok(());
     }
     let (rows, _) = index.get(24..).unwrap_or_default().as_chunks::<16>();
+    // All of them aren't more than an index can be.
+    let mut left = INDEX;
     for row in rows.iter().take(said.u32(4) as usize) {
         let (at, long) = (Low(row).u64(0), Low(row).u32(8));
         if at + 8 < end && long > 8 {
             let long = u64::from(long - 8).min(end - at - 8);
+            let Some(less) = left.checked_sub(long) else {
+                break;
+            };
+            left = less;
             one(&read(file, at + 8, long, INDEX)?);
         }
     }

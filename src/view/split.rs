@@ -30,9 +30,17 @@ impl Browser {
         let jobs = pane.update(cx, |p, _| {
             *p.job_host.borrow_mut() = Some(host);
             p.busy = false;
-            std::mem::take(&mut p.operations)
+            let clashes = std::mem::take(&mut p.clashes);
+            (
+                std::mem::take(&mut p.operations),
+                std::mem::take(&mut p.checking),
+                clashes,
+            )
         });
+        let (jobs, checking, clashes) = jobs;
         self.operations.extend(jobs);
+        self.checking.extend(checking);
+        self.clashes.extend(clashes);
         self.busy = !self.operations.is_empty();
         self.pane_active = false;
         self.focus.focus(w);
@@ -59,10 +67,9 @@ impl Browser {
         }
         let path = self.here().path.clone();
         let owner = cx.weak_entity();
+        let saved = self.saved_preferences.clone();
         BUILDING_PANE.with(|b| b.set(true));
-        let order = self
-            .preferences
-            .for_location(&path, self.trash_view.as_ref() == Some(&path));
+        let order = self.preferences.for_location(&path, self.is_trash(&path));
         let hidden = self.here().hidden;
         let pane = cx.new(|cx| {
             let initial = jobs::InitialScan::configured(&path, order, hidden);
@@ -82,19 +89,23 @@ impl Browser {
             self.file_history,
             self.trash_home.clone(),
             self.hidden_shown(),
+            // Until it hears of them itself.
+            (self.drives.clone(), self.shares.clone()),
         );
         pane.update(cx, |p, cx| {
-            let (undo, prefs, settings, gio, recent, history, trash, hidden) = shared;
+            let (undo, prefs, settings, gio, recent, history, trash, hidden, places) = shared;
             p.pane_owner = Some(owner);
             p.undo_history = undo;
             p.show_extensions = prefs.show_extensions;
             p.preferences = prefs;
+            p.saved_preferences = saved;
             p.settings_path = settings;
             p.gio = gio;
             (p.recent_file, p.recent_sandboxes, p.recent_downloads) = recent;
             p.file_history = history;
             p.trash_home = trash;
             p.here_mut().hidden = hidden;
+            (p.drives, p.shares) = places;
             p.focus.focus(w);
             cx.notify();
         });

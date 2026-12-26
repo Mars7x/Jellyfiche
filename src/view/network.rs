@@ -85,7 +85,8 @@ impl Browser {
             return;
         }
         let Some(gio) = self.gio.clone() else { return };
-        self.flash(format!("Opening {}…", device.name), cx);
+        self.say(format!("Opening {}…", device.name), cx);
+        let from = self.standing();
         let handle = w.window_handle();
         cx.spawn(async move |this, cx| {
             let target = uri.clone();
@@ -96,13 +97,21 @@ impl Browser {
             let _ = handle.update(cx, |_, w, cx| {
                 let _ = this.update(cx, |s, cx| {
                     s.refresh_devices(cx);
+                    s.dismiss_notice(cx);
                     match result {
                         Ok(Mounted::At(path)) => {
                             let at = match device.folder {
                                 Some(folder) => path.join(folder),
                                 None => path,
                             };
-                            s.go(at, Navigation::Open, cx)
+                            s.arrived(at, &device.name, &from, cx)
+                        }
+                        // Something else is being done: it's not closed.
+                        Ok(_) if s.surface.is_some() => {
+                            s.flash(format!("Couldn't open {}", device.name), cx)
+                        }
+                        Err(e) if s.surface.is_some() => {
+                            s.failed(&format!("Couldn't open {}", device.name), e.to_string(), cx)
                         }
                         // A phone asks on its own screen, never Jellyfiche's: on an
                         // iPhone "Trust This Computer?", on Android whether to
@@ -269,7 +278,7 @@ impl Browser {
         &mut self,
         uri: String,
         login: Option<net::Login>,
-        choice: Option<usize>,
+        choice: Option<net::Choice>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -281,21 +290,38 @@ impl Browser {
             );
             return;
         };
-        self.flash(format!("Connecting to {uri}…"), cx);
+        let (uri, given) = net::without_password(&uri);
+        let login = login.or(given);
+        self.say(format!("Connecting to {uri}…"), cx);
+        // Its own dialog closes for what comes; another's left alone.
+        let asked = self.surface.as_ref().map(std::mem::discriminant);
+        let from = self.standing();
         let handle = w.window_handle();
         cx.spawn(async move |this, cx| {
             let (target, given) = (uri.clone(), login.clone());
             let result = cx
                 .background_executor()
-                .spawn(async move { net::mount(&gio, &target, given.as_ref(), choice) })
+                .spawn(async move { net::mount(&gio, &target, given.as_ref(), choice.as_ref()) })
                 .await;
             let _ = handle.update(cx, |_, w, cx| {
                 let _ = this.update(cx, |s, cx| {
+                    s.dismiss_notice(cx);
+                    if s.surface.as_ref().map(std::mem::discriminant) == asked {
+                        s.close(w);
+                    }
+                    let name = uri.clone();
                     match result {
                         Ok(Mounted::At(path)) => {
                             s.refresh_shares(cx);
-                            s.close(w);
-                            s.go(path, Navigation::Open, cx);
+                            s.arrived(path, &name, &from, cx);
+                        }
+                        // Something else is being done: it's asked again
+                        // when it's opened again.
+                        Ok(_) if s.surface.is_some() => {
+                            s.flash(format!("{name} needs you to sign in"), cx)
+                        }
+                        Err(e) if s.surface.is_some() => {
+                            s.failed("Couldn't connect", e.to_string(), cx)
                         }
                         Ok(Mounted::NeedsLogin) => s.open_login(uri, login.is_some(), w, cx),
                         Ok(Mounted::Question(text, choices)) => {
@@ -358,10 +384,9 @@ impl Browser {
                     .find(|d| d.uri == uri)
                     .and_then(|d| d.path.as_ref())
             })
-            .is_some_and(|path| self.here().path.starts_with(path));
-        if inside {
-            let home = self.home.clone();
-            self.go(home, Navigation::Open, cx);
+            .cloned();
+        if let Some(path) = inside {
+            self.leave_places(&[path], cx);
         }
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -372,7 +397,7 @@ impl Browser {
                 match result {
                     Ok(()) if device => s.flash("Unmounted".into(), cx),
                     Ok(()) => s.flash("Disconnected".into(), cx),
-                    Err(e) => s.flash(e.to_string(), cx),
+                    Err(e) => s.failed("Couldn't disconnect", e.to_string(), cx),
                 }
                 s.refresh_shares(cx);
                 s.refresh_devices(cx);
@@ -381,7 +406,7 @@ impl Browser {
         .detach();
     }
 
-    pub(super) fn share_choices(&self, share: &net::Share) -> Vec<(String, Cmd)> {
+    pub(crate) fn share_choices(&self, share: &net::Share) -> Vec<(String, Cmd)> {
         vec![
             ("Copy address".into(), Cmd::CopyText(share.uri.clone())),
             ("Disconnect".into(), Cmd::Disconnect(share.uri.clone())),

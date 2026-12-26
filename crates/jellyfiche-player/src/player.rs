@@ -112,12 +112,16 @@ enum Ask {
 impl Player {
     /// Opens a video, or sound alone. `woken` is called on the player's
     /// thread whenever there's something new to show.
-    pub fn open(file: File, path: &Path, woken: impl Fn() + Send + 'static) -> io::Result<Self> {
+    pub fn open(
+        file: File,
+        path: &Path,
+        woken: impl Fn() + Clone + Send + 'static,
+    ) -> io::Result<Self> {
         let file = Arc::new(file);
         let kept = file.clone();
         let sound = Sound::open(file.clone());
         // The first frame may show a little after the start.
-        let video = Video::open(&file, 0);
+        let video = Video::open(&file, 0, true);
         let (video, sound) = match (video, sound) {
             (Err(error), Err(_)) => return Err(error),
             (video, sound) => (video.ok(), sound.ok()),
@@ -170,12 +174,24 @@ impl Player {
             again: false,
             missed: None,
             mended: Vec::new(),
+            stuck: 0,
+            seen: about.picture.is_some(),
             shown: shown.clone(),
-            woken: Box::new(woken),
+            woken: Box::new(woken.clone()),
         };
         std::thread::Builder::new()
             .name("video".into())
-            .spawn(move || playing.run(&asked))?;
+            .spawn(move || {
+                // However it ends, that's known.
+                let shown = playing.shown.clone();
+                let run = std::panic::AssertUnwindSafe(|| playing.run(&asked));
+                if std::panic::catch_unwind(run).is_err() {
+                    let mut said = lock(&shown);
+                    (said.failed, said.playing) = (true, false);
+                    drop(said);
+                    woken();
+                }
+            })?;
         Ok(Player {
             about,
             subtitles,
@@ -307,12 +323,21 @@ struct Video {
     /// The film's first frame, when that's later than the last place sought:
     /// it shows until then.
     first: Option<Time>,
+    /// When something last came of its work, and it was last asked for some.
+    moved: Option<Instant>,
+    asked: Option<Instant>,
 }
+/// How long with nothing coming means nothing will.
+const STUCK: Duration = Duration::from_secs(4);
 impl Video {
-    /// Opens a file's pictures, on the way to the one at `to`.
-    fn open(file: &Arc<File>, to: Time) -> io::Result<Self> {
+    /// Opens a file's pictures, on the way to the one at `to`: with the video
+    /// chip if it `may`.
+    fn open(file: &Arc<File>, to: Time, may: bool) -> io::Result<Self> {
         let source = Source::open(file.clone())?;
-        let chip = Decoder::open(&source.picture)?;
+        let chip = match may {
+            true => Decoder::open(&source.picture)?,
+            false => Decoder::soft(&source.picture)?,
+        };
         let mut video = Video {
             source,
             chip,
@@ -325,6 +350,8 @@ impl Video {
             room: 3,
             over: false,
             first: None,
+            moved: None,
+            asked: None,
         };
         video.seek(to)?;
         Ok(video)
@@ -409,11 +436,37 @@ impl Video {
     }
     /// Gives the chip what it has room for, and takes what's ready.
     fn work(&mut self) -> io::Result<()> {
+        let before = (self.given, self.ready.len(), self.behind.len());
+        self.work_on()?;
+        let full = self.ready.len() + self.behind.len() >= self.room;
+        let after = (self.given, self.ready.len(), self.behind.len());
+        // Asked again and again with nothing coming of it, it's stuck. Not
+        // asked for a while, it had no chance to be.
+        let now = Instant::now();
+        let asked = self.asked.replace(now);
+        if full
+            || before != after
+            || self.chip.is_soft()
+            || self.chip.finished()
+            || asked.is_none_or(|asked| now - asked > STUCK / 4)
+        {
+            self.moved = Some(now);
+        }
+        match self.moved.is_some_and(|moved| now - moved > STUCK) {
+            true => Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "The video chip is stuck",
+            )),
+            false => Ok(()),
+        }
+    }
+    fn work_on(&mut self) -> io::Result<()> {
         while !self.over && self.chip.hungry()? {
             match self.source.next()? {
                 Some(packet) => {
                     // The first is kept, to have something to show at once.
                     let seen = packet.at >= self.early || self.given.is_none();
+                    let seen = seen && packet.at < self.source.until();
                     if packet.at < self.early && self.given.is_none() {
                         self.lone = Some(packet.at);
                     }
@@ -493,9 +546,16 @@ struct Playing {
     missed: Option<u64>,
     /// When it was opened again after an error.
     mended: Vec<Instant>,
+    /// How often the video chip has stopped answering.
+    stuck: u32,
+    /// It has pictures, whether or not they're open.
+    seen: bool,
     shown: Arc<Mutex<Shown>>,
     woken: Box<dyn Fn() + Send>,
 }
+
+/// How long after its end a sound that hasn't said so is over.
+const SILENT: Time = 2_000_000_000;
 
 impl Playing {
     fn run(mut self, asked: &Receiver<Ask>) {
@@ -523,21 +583,60 @@ impl Playing {
             };
             match done.and_then(|()| self.step()) {
                 Ok(next) => wait = next,
-                Err(_) if self.mend() => wait = Duration::ZERO,
+                Err(error) if self.mends(&error) => wait = Duration::ZERO,
                 Err(_) => {
                     self.stop();
-                    self.say(|shown| shown.failed = true);
-                    return;
+                    let number = self.number;
+                    (self.target, self.turn) = (None, None);
+                    self.say(|shown| (shown.failed, shown.reached) = (true, number));
+                    // Until it's to go on, or go somewhere else: what's wrong
+                    // may be only here, or be over by then.
+                    loop {
+                        let mut plays = false;
+                        match asked.recv() {
+                            Ok(Ask::Go(go)) => {
+                                self.number = go.number;
+                                self.target = Some((go.to, true));
+                            }
+                            Ok(Ask::Play) => plays = true,
+                            Ok(ask) => {
+                                self.does(ask);
+                                continue;
+                            }
+                            Err(_) => return,
+                        }
+                        self.mended.clear();
+                        self.stuck = 0;
+                        if !self.seen || self.mend() {
+                            if plays {
+                                self.start();
+                            }
+                            break;
+                        }
+                        // It's still wrong.
+                        self.target = None;
+                        let number = self.number;
+                        self.say(|shown| shown.reached = number);
+                    }
+                    self.say(|shown| shown.failed = false);
+                    wait = Duration::ZERO;
                 }
             }
         }
     }
 
+    /// As [`Playing::mend`]; a chip that's stuck a second time is done without.
+    fn mends(&mut self, error: &io::Error) -> bool {
+        if error.kind() == io::ErrorKind::TimedOut {
+            self.stuck += 1;
+        }
+        self.mend()
+    }
     /// After an error, opens the pictures again and goes to where it was: the
     /// chip has others to serve, and may have had no room just then. False if
     /// that has been tried again and again.
     fn mend(&mut self) -> bool {
-        if self.video.is_none() {
+        if !self.seen {
             return false;
         }
         self.mended.retain(|when| when.elapsed() < MENDS);
@@ -546,7 +645,7 @@ impl Playing {
         self.video = None;
         while self.mended.len() < 3 {
             self.mended.push(Instant::now());
-            if let Ok(video) = Video::open(&self.file, to) {
+            if let Ok(video) = Video::open(&self.file, to, self.stuck < 2) {
                 self.video = Some(video);
                 return self.go(to, true).is_ok();
             }
@@ -885,7 +984,12 @@ impl Playing {
         let now = self.now();
         let ended = match &self.video {
             Some(video) => video.over() && now >= self.last_ends(),
-            None => self.sound.as_ref().is_none_or(Sound::ended),
+            // One that isn't heard at all ends too. One that is goes on, as
+            // its length may only be a guess.
+            None => self.sound.as_ref().is_none_or(|sound| {
+                let unheard = || sound.now().is_none();
+                sound.ended() || self.length > 0 && now > self.length + SILENT && unheard()
+            }),
         };
         if ended {
             self.stop();

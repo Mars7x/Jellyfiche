@@ -315,6 +315,14 @@ fn at_phone_width_pages_stack_under_two_tabs(cx: &mut TestAppContext) {
     w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::Go(child.clone()), win, c)));
     w.run_until_parked();
     assert_eq!(state(w), ("child".into(), Some(name.clone())));
+    // A Trash is called that, not what its folder is.
+    w.update(|_, c| {
+        browser.update(c, |s, _| {
+            s.trash_home = Some("/nowhere/Trash".into());
+            assert_eq!(s.folder_title("/nowhere/Trash/files".as_ref()), "Trash");
+            assert_eq!(s.folder_title("/nowhere/Trash/files/old".as_ref()), "old");
+        })
+    });
     tap(w, "page-back");
     assert_eq!(state(w), (name.clone(), Some("Browse".into())));
     // Back to Browse: its list of places, with no back of its own.
@@ -352,6 +360,20 @@ fn at_phone_width_pages_stack_under_two_tabs(cx: &mut TestAppContext) {
     // Browse again, on its own tab: the list.
     tap(w, "tab-browse");
     assert_eq!(state(w).0, "Browse");
+    // The Trash takes a moment to open: the list stays until it has, and is
+    // where back leads.
+    let trash = tempfile::tempdir().unwrap();
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            s.trash_home = Some(trash.path().join("Trash"));
+            s.dispatch(Cmd::ShowTrash, win, c);
+            assert!(s.browse_root && !s.viewing_trash());
+        })
+    });
+    until(w, |w| w.update(|_, c| browser.read(c).viewing_trash()));
+    assert_eq!(state(w), ("Trash".into(), Some("Browse".into())));
+    tap(w, "page-back");
+    assert_eq!(state(w), ("Browse".into(), None));
     // Wide again, the sidebar and the path are back, the tabs gone.
     w.cx.simulate_window_resize(handle, skaera::size(skaera::px(1100.), skaera::px(800.)));
     w.run_until_parked();

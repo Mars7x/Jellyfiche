@@ -227,7 +227,7 @@ impl Browser {
             let keyboard = self.keyboard;
             let taken = quick.update(cx, |quick, cx| {
                 quick.keyboard = keyboard;
-                quick.key(k, w, cx)
+                quick.key(k, e.is_held, w, cx)
             });
             if taken {
                 cx.stop_propagation();
@@ -479,8 +479,6 @@ impl Browser {
         })
     }
 
-    /// Whether the item the keyboard is on is in the first column, where
-    /// Left leaves the items: every row of a list is.
     /// Whether Browse's list of places is the page, at phone width. It holds
     /// the keyboard where the files do, but the folder's under it, unseen:
     /// no key acts on that, and the arrows go to the places.
@@ -488,6 +486,8 @@ impl Browser {
         self.phone && self.browse_root && !self.here().recent
     }
 
+    /// Whether the item the keyboard is on is in the first column, where
+    /// Left leaves the items: every row of a list is.
     pub(super) fn in_first_column(&self) -> bool {
         let at = match self.shown_source() {
             super::item::Source::Search(at) => Some(at),

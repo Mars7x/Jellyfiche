@@ -1,14 +1,27 @@
 //! List view: its columns, cells and header.
 use super::*;
 
+/// An item's size, unless it's a folder, and when it was modified.
+fn read_row(path: &Path) -> Option<(Option<u64>, Option<i64>)> {
+    use std::os::unix::fs::MetadataExt;
+    let about = std::fs::symlink_metadata(path).ok()?;
+    let size = (!about.is_dir()).then_some(about.len());
+    Some((size, Some(about.mtime())))
+}
+
 impl Browser {
     /// Which optional list columns fit the pane: (size, modified).
     pub(crate) fn list_columns(&self) -> (bool, bool) {
         (self.pane_width >= 480., self.pane_width >= 640.)
     }
 
-    /// Size and modification time for a list row, read once per version.
-    pub(crate) fn row_meta(&mut self, e: &Entry) -> (Option<u64>, Option<i64>) {
+    /// Size and modification time for a list row, read once per version. A
+    /// phone or a share takes its time to say: nothing, until it has.
+    pub(crate) fn row_meta(
+        &mut self,
+        e: &Entry,
+        cx: &mut Context<Self>,
+    ) -> (Option<u64>, Option<i64>) {
         let key = (e.name.clone(), e.inode, e.version);
         if let Some(meta) = self.row_meta.get(&key) {
             return *meta;
@@ -16,14 +29,66 @@ impl Browser {
         if self.row_meta.len() > 20_000 {
             self.row_meta.clear();
         }
-        use std::os::unix::fs::MetadataExt;
-        let meta = std::fs::symlink_metadata(self.here().path.join(&e.name))
-            .ok()
-            .map_or((None, None), |m| {
-                ((!m.is_dir()).then_some(m.len()), Some(m.mtime()))
+        let path = self.here().path.join(&e.name);
+        if !jellyfiche_core::watch::gvfs(&path) {
+            let meta = read_row(&path).unwrap_or_default();
+            self.row_meta.insert(key, meta);
+            return meta;
+        }
+        self.row_meta.insert(key.clone(), (None, None));
+        cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move { read_row(&path) });
+            let Some(read) = read.await else { return };
+            let _ = this.update(cx, |s, cx| {
+                if let Some(slot) = s.row_meta.get_mut(&key) {
+                    *slot = read;
+                    cx.notify();
+                }
             });
-        self.row_meta.insert(key, meta);
-        meta
+        })
+        .detach();
+        (None, None)
+    }
+
+    /// Something changed here: what's been read of the rows is read again,
+    /// and shown once it's known, as a file that's still being written keeps
+    /// its name and place.
+    pub(crate) fn read_rows_again(&mut self, cx: &mut Context<Self>) {
+        if self.row_meta.is_empty() {
+            return;
+        }
+        let listed: std::collections::HashSet<_> =
+            self.entries.iter().map(|e| (&e.name, e.inode)).collect();
+        self.row_meta
+            .retain(|(name, inode, _), _| listed.contains(&(name, *inode)));
+        let keys: Vec<_> = self.row_meta.keys().cloned().collect();
+        let (folder, path) = (self.here().path.clone(), self.here().path.clone());
+        self._rows = Some(cx.spawn(async move |this, cx| {
+            let read = cx.background_executor().spawn(async move {
+                let read = keys.into_iter().filter_map(|key| {
+                    let read = read_row(&folder.join(&key.0))?;
+                    Some((key, read))
+                });
+                read.collect::<Vec<_>>()
+            });
+            let read = read.await;
+            let _ = this.update(cx, |s, cx| {
+                if s.here().path != path {
+                    return;
+                }
+                let mut changed = false;
+                for (key, now) in read {
+                    if let Some(was) = s.row_meta.get_mut(&key).filter(|was| **was != now) {
+                        (*was, changed) = (now, true);
+                    }
+                }
+                if changed {
+                    cx.notify();
+                }
+            });
+        }));
     }
 
     /// How many items the folder `e` holds, as GNOME Files shows in its size
@@ -102,7 +167,7 @@ impl Browser {
     ) -> Vec<AnyElement> {
         let (show_size, show_date) = self.list_columns();
         if show_size || show_date {
-            self.row_meta(e);
+            self.row_meta(e, cx);
         }
         if show_size && e.directory && !e.link {
             self.folder_count(e, cx);

@@ -34,6 +34,9 @@ fn edit_bookmarks(file: &Path, edit: impl FnOnce(&mut Vec<String>)) -> std::io::
         Err(e) => return Err(e),
     };
     edit(&mut lines);
+    // A link to bookmarks kept elsewhere stays one.
+    let linked = std::fs::canonicalize(file);
+    let file = linked.as_deref().unwrap_or(file);
     let dir = file
         .parent()
         .ok_or_else(|| std::io::Error::other("No config folder"))?;

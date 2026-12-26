@@ -231,6 +231,23 @@ fn quick_look_previews_text_and_steps_through_the_folder(cx: &mut TestAppContext
     w.simulate_keystrokes("space");
     w.run_until_parked();
     w.update(|_, c| assert!(browser.read(c).surface.is_none()));
+    // The one last seen is the one that's chosen, not the one it opened on.
+    let chosen = |w: &mut VisualTestContext| {
+        w.update(|_, c| {
+            let mut names: Vec<_> = browser.read(c).here().selected.keys().cloned().collect();
+            names.sort();
+            names
+        })
+    };
+    w.simulate_keystrokes("home");
+    assert_eq!(chosen(w), ["a-notes.txt"]);
+    w.simulate_keystrokes("space right space");
+    w.run_until_parked();
+    assert_eq!(chosen(w), ["b-data.bin"]);
+    // Several chosen stay as they are.
+    w.simulate_keystrokes("ctrl-a space left space");
+    w.run_until_parked();
+    assert_eq!(chosen(w).len(), 2);
 }
 #[skaera::test]
 fn rapid_nested_folder_clicks_have_no_cooldown(cx: &mut TestAppContext) {

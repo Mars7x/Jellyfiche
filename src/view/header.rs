@@ -219,9 +219,9 @@ impl Browser {
             .child(self.phone_bar(bar, &caps, room.csd, head, w, cx))
     }
 
-    /// The Trash's own row under the header: emptying it.
+    /// The Trash's own row under the header: emptying it, with something in it.
     pub(super) fn empty_trash_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        (self.trash_view.as_ref() == Some(&self.here().path)).then(|| {
+        (self.is_trash(&self.here().path) && !self.entries.is_empty()).then(|| {
             div()
                 .flex()
                 .items_center()

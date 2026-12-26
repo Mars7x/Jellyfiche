@@ -173,6 +173,13 @@ pub(crate) struct Reel {
     shared: Arc<Shared>,
     pool: Arc<Pool>,
 }
+/// Says that it's over once whoever has it is done.
+struct Over(Arc<Shared>);
+impl Drop for Over {
+    fn drop(&mut self) {
+        self.0.state().over = true;
+    }
+}
 impl Drop for Reel {
     fn drop(&mut self) {
         self.shared.state().over = true;
@@ -193,9 +200,10 @@ impl Reel {
         std::thread::Builder::new()
             .name("video reel".into())
             .spawn(move || {
-                // Without it, the player finds each frame by itself.
+                // Without it, however that comes, the player finds each frame
+                // by itself.
+                let _over = Over(of.clone());
                 let _ = Work::open(&file, &of).and_then(|mut work| work.keep_on());
-                of.state().over = true;
             })?;
         Ok(Reel { shared, pool })
     }

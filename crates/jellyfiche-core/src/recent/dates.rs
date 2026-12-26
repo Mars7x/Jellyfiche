@@ -74,7 +74,7 @@ pub fn list_time(when: i64, now: i64) -> String {
     }
 }
 
-/// "Opened today at 14:05", "Opened yesterday", "Opened 3 Nov".
+/// "Opened 14:05" for today, "Opened yesterday", "Opened 3 Nov".
 pub fn opened(item: &Item, now: i64) -> String {
     let verb = if item.captured {
         "Captured"
@@ -84,9 +84,7 @@ pub fn opened(item: &Item, now: i64) -> String {
         "Opened"
     };
     let date = crate::properties::short_date(item.when, now);
-    if date.contains(':') {
-        format!("{verb} today at {date}")
-    } else if date == "Yesterday" {
+    if date == "Yesterday" {
         format!("{verb} yesterday")
     } else {
         format!("{verb} {date}")

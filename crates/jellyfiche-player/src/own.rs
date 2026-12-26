@@ -290,7 +290,10 @@ impl Own {
                 self.next = samples.partition_point(|s| s.at <= to).saturating_sub(1);
             }
             From::Stream(number) => {
-                let mut stream = Stream::open(self.file.clone(), *number)?;
+                let mut stream = match &self.stream {
+                    Some(stream) => stream.afresh(self.file.clone(), *number),
+                    None => Stream::open(self.file.clone(), *number)?,
+                };
                 // Sound and picture of one moment may be a second apart.
                 stream.near(to - 1_000_000_000)?;
                 self.stream = Some(stream);

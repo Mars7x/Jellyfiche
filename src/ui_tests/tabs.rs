@@ -2,8 +2,8 @@
 use super::browser::{menu_choices, until};
 use crate::{Browser, Cmd, Surface};
 use skaera::{
-    Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
-    size,
+    Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point,
+    TestAppContext, VisualTestContext, point, px, size,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -148,6 +148,38 @@ fn a_folder_opens_in_a_tab_behind_with_the_middle_button(cx: &mut TestAppContext
 }
 
 #[skaera::test]
+fn two_quick_clicks_on_the_last_tab_close_only_it(cx: &mut TestAppContext) {
+    let (_root, browser, w) = two_folders(cx);
+    run(&browser, w, Cmd::NewTab);
+    run(&browser, w, Cmd::NewTab);
+    assert_eq!(tabs(&browser, w), (3, 2));
+    let at = tab_at(&browser, w, 2);
+    // With no frame drawn between them.
+    w.update(|w, c| {
+        for _ in 0..2 {
+            for event in [
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Middle,
+                    position: at,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Middle,
+                    position: at,
+                    click_count: 1,
+                    ..Default::default()
+                }),
+            ] {
+                w.dispatch_event(event, c);
+            }
+        }
+    });
+    w.run_until_parked();
+    assert_eq!(tabs(&browser, w), (2, 1));
+}
+
+#[skaera::test]
 fn ctrl_w_closes_a_tab_before_the_window(cx: &mut TestAppContext) {
     let (root, browser, w) = two_folders(cx);
     run(&browser, w, Cmd::OpenTab(root.path().join("right")));
@@ -278,4 +310,25 @@ fn a_tab_come_back_to_shows_what_changed_meanwhile(cx: &mut TestAppContext) {
     fs::write(new, "new").unwrap();
     run(&browser, w, Cmd::StepTab(1));
     until(w, |w| w.debug_bounds("entry-new.txt").is_some());
+}
+
+#[skaera::test]
+fn a_drive_thats_ejected_is_left_in_every_tab(cx: &mut TestAppContext) {
+    let (root, browser, w) = two_folders(cx);
+    let (left, right) = (root.path().join("left"), root.path().join("right"));
+    run(&browser, w, Cmd::NewTab);
+    run(&browser, w, Cmd::Go(right.join("deeper")));
+    run(&browser, w, Cmd::NewTab);
+    run(&browser, w, Cmd::Go(right.clone()));
+    until(w, |w| w.debug_bounds("entry-in-right.txt").is_some());
+    w.update(|_, c| browser.update(c, |s, c| s.leave_places(std::slice::from_ref(&right), c)));
+    let mut open = Vec::new();
+    for _ in 0..3 {
+        w.run_until_parked();
+        open.push(w.update(|_, c| browser.read(c).here().path.clone()));
+        w.simulate_keystrokes("ctrl-tab");
+    }
+    open.sort();
+    let home = root.path().to_path_buf();
+    assert_eq!(open, [home.clone(), home, left]);
 }

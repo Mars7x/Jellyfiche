@@ -182,8 +182,8 @@ impl Browser {
             .devices
             .iter()
             .filter_map(|device| device.path.as_deref().map(|path| (path, device)));
-        let home_trash = self.trash_home.as_ref().map(|trash| trash.join("files"));
-        let trash_roots = self.trash_view.iter().chain(&home_trash);
+        let trash_root = trash::root_of(path, self.trash_home.as_deref());
+        let trash_roots = trash_root.iter();
         let roots = std::iter::once(self.home.as_path())
             .chain(trash_roots.clone().map(std::path::PathBuf::as_path))
             .chain(drives.clone().map(|(mount, _)| mount))

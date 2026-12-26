@@ -78,8 +78,14 @@ impl Browser {
             return Some(Vec::new());
         }
         Some(vec![
-            (format!("Copy {} items", chosen.len()), Cmd::Copy(None)),
-            (format!("Cut {} items", chosen.len()), Cmd::Cut(None)),
+            (
+                format!("Copy {}", properties::items(chosen.len())),
+                Cmd::Copy(None),
+            ),
+            (
+                format!("Cut {}", properties::items(chosen.len())),
+                Cmd::Cut(None),
+            ),
             ("Move to Trash".into(), Cmd::TrashPaths(chosen.into())),
         ])
     }
@@ -222,7 +228,7 @@ impl Browser {
 
     /// `rows` as a Skaera menu: each row's icon and shortcut, a section per
     /// group of rows (`ChoiceLabel::separator` starts one), the sort
-    /// orders as radio items and Reverse order as a check item, the place
+    /// orders as radio items and Reverse order as a check item, the tab
     /// you're in as the chosen radio item, Open in bold and moving to the
     /// Trash in red. Choosing a row dispatches its command, once the menu
     /// has closed. Row `i` is item `choice-{i}`.
@@ -237,9 +243,7 @@ impl Browser {
             let kind = match &cmd {
                 Cmd::Sort(_) | Cmd::SetDefaultSort(_) => ItemKind::Radio(label.checked),
                 Cmd::ReverseSort => ItemKind::Check(label.checked),
-                Cmd::Go(_) | Cmd::Drive(_) | Cmd::ShowTrash | Cmd::ShowTab(_) => {
-                    ItemKind::Radio(label.selected)
-                }
+                Cmd::ShowTab(_) => ItemKind::Radio(label.selected),
                 _ => ItemKind::Plain,
             };
             let default = matches!(
@@ -356,7 +360,7 @@ impl Browser {
                     },
                     Cmd::TrashItems(Some(targets.clone())),
                 ));
-            } else if self.trash_view.as_ref() == Some(&self.here().path) {
+            } else if self.is_trash(&self.here().path) {
                 rows.push((
                     "Restore to original location",
                     Cmd::RestoreItems(Some(targets.clone())),
@@ -385,7 +389,7 @@ impl Browser {
                 }
                 rows.push(("Open terminal here", Cmd::OpenTerminal(here)));
             }
-            if self.trash_view.as_ref() == Some(&self.here().path) {
+            if self.is_trash(&self.here().path) && !self.entries.is_empty() {
                 rows.push(("Empty Trash", Cmd::EmptyTrash));
             }
         }
@@ -412,7 +416,7 @@ impl Browser {
                     Cmd::OpenMatch(_) => ("arrow-right", "Enter", 0),
                     Cmd::OpenLocation(..) => ("folder", "", 0),
                     Cmd::TrashPaths(..) => ("trash-2", "", 2),
-                    Cmd::Inspect(_) => ("info", "Alt+Enter", 0),
+                    Cmd::Inspect(_) | Cmd::InspectPlace(_) => ("info", "Alt+Enter", 0),
                     Cmd::Select(_) => ("circle-check", "", 1),
                     Cmd::QuickSave { copy: true } => ("copy", "", 0),
                     Cmd::QuickSave { copy: false } => ("swap", "", 1),
@@ -451,16 +455,6 @@ impl Browser {
                     Cmd::NewTab => ("plus", "Ctrl+T", 3),
                     Cmd::OpenTab(_) => ("plus", "", 0),
                     Cmd::ShowTab(id) => (self.tab_icon(*id), "", 0),
-                    Cmd::Go(p) if p == &self.home => ("house", "", 0),
-                    Cmd::Go(p) if p == Path::new("/") => ("hard-drive", "", 0),
-                    Cmd::Go(p) => (
-                        self.places
-                            .iter()
-                            .find(|v| &v.path == p)
-                            .map_or("folder", |v| v.icon),
-                        "",
-                        0,
-                    ),
                     Cmd::Drive(id) => (
                         self.drives
                             .iter()
@@ -469,20 +463,19 @@ impl Browser {
                         "",
                         0,
                     ),
-                    Cmd::Eject(_) => ("eject", "", 2),
-                    Cmd::ShowTrash => ("trash-2", "", 0),
+                    Cmd::OpenDevice(uri) => {
+                        let mut devices = self.devices.iter();
+                        let camera = devices.any(|d| &d.uri == uri && d.camera);
+                        (if camera { "camera" } else { "smartphone" }, "", 0)
+                    }
+                    Cmd::Eject(_) | Cmd::Disconnect(_) => ("eject", "", 2),
+                    Cmd::CopyText(_) => ("copy", "", 1),
                     _ => ("menu", "", 0),
                 };
-                let selected = match &cmd {
-                    Cmd::Drive(id) => self
-                        .drives
-                        .iter()
-                        .any(|d| &d.id == id && d.mount.as_ref() == Some(&self.here().path)),
-                    Cmd::Go(p) => p == &self.here().path,
-                    Cmd::ShowTrash => self.viewing_trash(),
-                    Cmd::ShowTab(id) => *id == self.tabs.id(self.tabs.shown()),
-                    _ => false,
-                };
+                let selected = matches!(
+                    &cmd,
+                    Cmd::ShowTab(id) if *id == self.tabs.id(self.tabs.shown())
+                );
                 // Toggles and exclusive choices are checked without the highlight,
                 // which marks only where you are.
                 let checked = match &cmd {

@@ -67,6 +67,9 @@ fn start_time(pid: u32) -> Option<u64> {
     rest.split_whitespace().nth(19)?.parse().ok()
 }
 
+/// Held while the record's written.
+static WRITING: Mutex<()> = Mutex::new(());
+
 /// Notes that this run builds items in folder `dir`. Each folder is noted
 /// once a run.
 pub fn note(dir: &Path) {
@@ -80,6 +83,7 @@ pub fn note(dir: &Path) {
     {
         return;
     }
+    let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let _ = append(&record, &line(run, dir));
 }
 
@@ -141,6 +145,20 @@ pub fn is_left_by(name: &std::ffi::OsStr, run: Run) -> bool {
     })
 }
 
+/// Whether `name` is something this run is building now, which isn't among a
+/// folder's items until it's done. What an ended run left is.
+pub(crate) fn is_under_way(name: &std::ffi::OsStr) -> bool {
+    // Every name in a folder is asked about, and few start like this.
+    name.as_bytes().starts_with(b".jellyfiche-")
+        && is_left_by(
+            name,
+            Run {
+                pid: std::process::id(),
+                start: 0,
+            },
+        )
+}
+
 /// Removes what runs that have ended left in the folders they noted, and
 /// forgets them; runs still going are kept. What was removed, as paths.
 pub fn clear() -> Vec<PathBuf> {
@@ -150,19 +168,35 @@ pub fn clear() -> Vec<PathBuf> {
     let Ok(text) = fs::read_to_string(&record) else {
         return Vec::new();
     };
-    let mut kept = String::new();
+    let mut done = HashSet::new();
     let mut removed = Vec::new();
+    let mut unreached = Vec::new();
     for entry in text.lines() {
         let Some((run, dir)) = parse(entry) else {
+            done.insert(entry);
             continue;
         };
         if run.alive() {
-            kept.push_str(entry);
-            kept.push('\n');
             continue;
         }
-        removed.extend(clear_folder(&dir, run));
+        match clear_folder(&dir, run, &mut removed) {
+            true => {
+                done.insert(entry);
+            }
+            // On a drive that isn't there now, perhaps: next time.
+            false => unreached.push(entry),
+        }
     }
+    // Though not for ever.
+    const UNREACHED: usize = 64;
+    done.extend(unreached.iter().rev().skip(UNREACHED));
+    // As it is by now, with what's been noted since.
+    let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(now) = fs::read_to_string(&record) else {
+        return removed;
+    };
+    let kept = now.lines().filter(|line| !done.contains(line));
+    let kept: String = kept.flat_map(|line| [line, "\n"]).collect();
     // Rewritten whole, so a record cut short doesn't grow without end.
     let staged = record.with_extension("new");
     let written = {
@@ -181,21 +215,22 @@ pub fn clear() -> Vec<PathBuf> {
     removed
 }
 
-/// Removes what run `run` left in folder `dir`.
-fn clear_folder(dir: &Path, run: Run) -> Vec<PathBuf> {
-    let Ok(folder) = File::open(dir) else {
-        return Vec::new();
+/// Removes what run `run` left in folder `dir`, adding it to `removed`. Whether
+/// none of it's left.
+fn clear_folder(dir: &Path, run: Run, removed: &mut Vec<PathBuf>) -> bool {
+    let (Ok(folder), Ok(names)) = (File::open(dir), fs::read_dir(dir)) else {
+        return false;
     };
-    let Ok(names) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut removed = Vec::new();
+    let mut all = true;
     for name in names.flatten().map(|e| e.file_name()) {
-        if is_left_by(&name, run) && crate::operations::discard_staged(&folder, &name).is_ok() {
-            removed.push(dir.join(&name));
+        if is_left_by(&name, run) {
+            match crate::operations::discard_staged(&folder, &name) {
+                Ok(()) => removed.push(dir.join(&name)),
+                Err(_) => all = false,
+            }
         }
     }
-    removed
+    all
 }
 
 #[cfg(test)]
@@ -292,6 +327,10 @@ mod tests {
         append(&record, &line(gone, dest.path())).unwrap();
         append(&record, &line(here, dest.path())).unwrap();
 
+        // And what's on a drive that isn't there now.
+        let away = line(gone, &state.path().join("away"));
+        append(&record, &away).unwrap();
+
         let removed = clear();
         assert_eq!(removed.len(), 3, "{removed:?}");
         let mut left: Vec<_> = fs::read_dir(dest.path())
@@ -306,15 +345,15 @@ mod tests {
         ];
         expected.sort();
         assert_eq!(left, expected);
-        // The ended run is forgotten; this one is kept, readable by the
-        // user alone.
+        // The ended run is forgotten, but for where it couldn't be looked;
+        // this one is kept, readable by the user alone.
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(
             fs::metadata(&record).unwrap().permissions().mode() & 0o777,
             0o600
         );
         let text = fs::read_to_string(&record).unwrap();
-        assert_eq!(text, line(here, dest.path()));
+        assert_eq!(text, line(here, dest.path()) + &away);
         TEST_RECORD.with(|r| *r.borrow_mut() = None);
     }
 }

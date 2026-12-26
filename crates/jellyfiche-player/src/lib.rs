@@ -19,6 +19,7 @@ mod matroska;
 mod mp4;
 mod own;
 pub mod player;
+mod pulse;
 pub mod reel;
 pub mod soft;
 pub mod sound;

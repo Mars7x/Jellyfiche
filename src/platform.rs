@@ -139,7 +139,10 @@ fn open_with_default(program: &str, path: &Path) -> bool {
 /// Opens the file; false when, asked which app to use, the user cancelled.
 pub async fn launch(path: &Path, inode: u64, choose: bool) -> io::Result<bool> {
     let file = open_target(path, inode)?;
-    if !choose && executable(&file)? {
+    let may_run = path
+        .file_name()
+        .is_some_and(jellyfiche_core::file_types::may_run);
+    if !choose && may_run && executable(&file)? {
         let mut child = spawn_executable(file, path)?;
         // Reap explicitly launched applications without blocking Skaera or its pool.
         std::thread::spawn(move || {
@@ -228,6 +231,40 @@ mod tests {
         assert!(!dir.path().join("unexpected").exists());
         fs::write(&path, b"[Desktop Entry]\nExec=anything").unwrap();
         assert!(!super::executable(&open_target(&path, inode).unwrap()).unwrap());
+    }
+    #[test]
+    fn what_looks_like_a_document_is_never_run() {
+        use jellyfiche_core::file_types::may_run;
+        let may = |name: &str| may_run(name.as_ref());
+        for name in [
+            "Invoice.pdf",
+            "photo.JPG",
+            "song.mp3",
+            "film.mkv",
+            "a.docx",
+            "a.zip",
+            "a.tar.gz",
+            "page.html",
+            "sheet.xlsm",
+            "Invoice.pdf ",
+            "Invoice.pdf. .",
+            "a.avif",
+            "a.desktop.txt",
+        ] {
+            assert!(!may(name), "{name}");
+        }
+        for name in [
+            "install",
+            "run.sh",
+            "tool.py",
+            "Game.AppImage",
+            "server.x86_64",
+            "game-1.2",
+            "a.run",
+            "script ; touch unexpected",
+        ] {
+            assert!(may(name), "{name}");
+        }
     }
     #[test]
     fn launch_pins_selected_file_and_refuses_replacement() {

@@ -1,10 +1,11 @@
 //! A picture of a 3D model: STL, OBJ and 3MF, lit from over the shoulder.
-use crate::xml::{Bit, Parts, given};
+use crate::{
+    reading::Source,
+    xml::{Bit, Parts, given},
+};
 use std::{
-    fs::File,
     io::{self, Read},
     ops::ControlFlow,
-    path::Path,
 };
 
 type Point = [f32; 3];
@@ -12,7 +13,7 @@ type Point = [f32; 3];
 const TRIANGLES: usize = 4_000_000;
 const MOST: u64 = 256 << 20;
 /// The picture's width and height, drawn twice as large and brought down.
-const SIDE: usize = 1400;
+pub(crate) const SIDE: usize = 1400;
 const TIMES: usize = 2;
 
 /// Whether [`draw`] draws a file of this type.
@@ -20,17 +21,16 @@ pub fn draws(key: &str) -> bool {
     matches!(key, "STL" | "OBJ" | "3MF")
 }
 /// The model, grey on nothing.
-pub fn draw(path: &Path) -> io::Result<image::RgbaImage> {
-    let key = crate::file_types::type_key(path.file_name().unwrap_or_default());
-    let mut triangles = match &*key {
-        "3MF" => from_3mf(path)?,
+pub(crate) fn draw(key: &str, input: Box<dyn Source>) -> io::Result<image::RgbaImage> {
+    let mut triangles = match key {
+        "3MF" => from_3mf(input)?,
         _ => {
             let mut bytes = vec![];
-            File::open(path)?.take(MOST + 1).read_to_end(&mut bytes)?;
+            input.take(MOST + 1).read_to_end(&mut bytes)?;
             if bytes.len() as u64 > MOST {
                 return Err(io::Error::other("The model is too large"));
             }
-            match &*key {
+            match key {
                 "OBJ" => obj(&bytes),
                 _ => stl(&bytes),
             }
@@ -103,8 +103,8 @@ fn obj(bytes: &[u8]) -> Vec<[Point; 3]> {
     }
     triangles
 }
-fn from_3mf(path: &Path) -> io::Result<Vec<[Point; 3]>> {
-    let mut parts = Parts::open(path)?;
+fn from_3mf(input: Box<dyn Source>) -> io::Result<Vec<[Point; 3]>> {
+    let mut parts = Parts::open(input)?;
     let models = parts.names().filter(|name| name.ends_with(".model"));
     let models: Vec<String> = models.map(str::to_owned).collect();
     let mut triangles = vec![];

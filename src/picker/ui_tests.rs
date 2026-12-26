@@ -83,6 +83,7 @@ impl Home {
             ],
             memory: Some(self.at("state/picker")),
             usual: None,
+            suggested: None,
             histories: vec![self.at("recent.xbel")],
             downloads: Some(self.at("Downloads")),
             preferences: Default::default(),
@@ -147,6 +148,7 @@ fn start<'a>(
     if let Some(file) = &setup.memory {
         setup.usual = usual::usual(file, &ask.app, ask.saving());
     }
+    setup.suggested = ask.folder.clone();
     let (reply, answer) = Reply::new();
     let (withdraw, withdrawn) = async_channel::bounded(1);
     let asked = Asked {
@@ -281,6 +283,22 @@ fn typing_searches_and_escape_steps_back_out(cx: &mut TestAppContext) {
     assert!(asking.waiting());
     w.simulate_keystrokes("escape");
     assert_eq!(asking.answered(w), None, "cancelled");
+}
+
+#[skaera::test]
+fn what_a_search_found_is_given_by_its_whole_path(cx: &mut TestAppContext) {
+    let home = Home::new();
+    let (asking, w) = start(cx, &home, open(false, false));
+    until(w, |w| shows(w, "file-b.png"));
+    w.simulate_keystrokes("d");
+    until(w, |w| shows(w, "file-d.png") && !shows(w, "file-b.png"));
+    click(w, "file-d.png");
+    click(w, "accept");
+    let paths = asking.answered(w).unwrap().paths;
+    assert!(
+        paths.len() == 1 && paths[0].is_absolute() && paths[0].is_file(),
+        "{paths:?}"
+    );
 }
 
 #[skaera::test]

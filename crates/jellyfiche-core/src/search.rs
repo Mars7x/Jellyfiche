@@ -12,6 +12,16 @@ use std::{
     },
 };
 const LIMIT: usize = 1000;
+/// How many were found, as it's said.
+/// What typed `text` looks for: nothing of the spaces around it, one of which
+/// is there each time the next word's about to be typed.
+pub fn wanted(text: &str) -> String {
+    text.trim().to_lowercase()
+}
+pub fn matches(count: usize) -> String {
+    let word = if count == 1 { "match" } else { "matches" };
+    format!("{count} {word}")
+}
 #[derive(Clone)]
 pub struct Hit {
     pub path: PathBuf,
@@ -103,6 +113,9 @@ impl Walk<'_> {
                 continue;
             }
             let name = OsStr::from_bytes(bytes);
+            if crate::leftovers::is_under_way(name) {
+                continue;
+            }
             let kind = match entry.file_type() {
                 FileType::Unknown => {
                     match rustix::fs::statat(&fd, raw, AtFlags::SYMLINK_NOFOLLOW) {
@@ -198,7 +211,7 @@ fn walk(r: &Request, epoch: &AtomicU64, buffers: &mut Vec<Vec<MaybeUninit<u8>>>)
     let mut status = if limited {
         format!("First {LIMIT} matches — refine your search")
     } else {
-        format!("{count} matches")
+        matches(count)
     };
     if skipped > 0 {
         status.push_str(&format!(" — {skipped} entries skipped"));
@@ -228,7 +241,7 @@ impl Search {
         query: String,
         hidden: bool,
     ) -> io::Result<async_channel::Receiver<Update>> {
-        if query.is_empty() {
+        if query.trim().is_empty() {
             return Err(io::Error::other("Enter a filename to search"));
         }
         self.cancel();
@@ -258,7 +271,7 @@ impl Search {
         queue
             .try_send(Request {
                 root,
-                query: query.to_lowercase(),
+                query: wanted(&query),
                 hidden,
                 epoch: self.epoch.load(Ordering::Relaxed),
                 tx,
@@ -332,7 +345,7 @@ mod tests {
                 match update {
                     Update::Hits(hits) => paths.extend(hits.into_iter().map(|h| h.path)),
                     Update::Finished(msg) => {
-                        assert_eq!(msg, format!("{} matches", if hidden { 3 } else { 2 }))
+                        assert_eq!(msg, matches(if hidden { 3 } else { 2 }))
                     }
                 }
             }

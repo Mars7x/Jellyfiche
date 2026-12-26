@@ -148,7 +148,13 @@ impl Crop {
             let share = ratio * of.1 / of.0;
             let (across, down) = (part[2 - x], part[4 - y]);
             let room = |side: usize, other: f32| if side < 2 { other } else { 1. - other };
-            let wide = (made[2] - made[0]).max((made[3] - made[1]) * share);
+            // Whichever way it went further says how large.
+            let was = part[2] - part[0];
+            let ways = [made[2] - made[0], (made[3] - made[1]) * share];
+            let further = (ways[0] - was).abs() >= (ways[1] - was).abs();
+            let wide = if further { ways[0] } else { ways[1] };
+            let least = (LEAST / of.0).max(LEAST / of.1 * share);
+            let wide = wide.max(least.min(was));
             let wide = wide.min(room(x, across)).min(room(y, down) * share);
             let tall = wide / share;
             made[x] = if x == 0 { across - wide } else { across + wide };
@@ -163,7 +169,8 @@ impl Crop {
 
 impl QuickView {
     fn crop(&mut self) -> Option<&mut Crop> {
-        self.edit.as_mut()?.crop.as_mut()
+        let edit = self.edit.as_mut().filter(|edit| edit.saving.is_none())?;
+        edit.crop.as_mut()
     }
     /// How large the picture is in points, as it's turned.
     fn cropped_size(&self) -> Option<(f32, f32)> {
@@ -283,6 +290,9 @@ impl QuickView {
                 .role(skaera::Role::Slider)
                 .aria_label(label)
                 .aria_value(said)
+                .aria_min_numeric_value(0.)
+                .aria_max_numeric_value(100.)
+                .aria_numeric_value(f64::from(share(grip.0)))
                 .size_full()
                 .rounded_full()
                 .bg(white())
@@ -484,6 +494,9 @@ mod tests {
         assert!(near(crop.part, [0.25, 0., 0.75, 1.]), "{:?}", crop.part);
         assert!(crop.press((600., 400.), OF));
         crop.drag((500., 300.), OF);
+        assert!(near(crop.part, [0.25, 0., 0.625, 0.75]), "{:?}", crop.part);
+        // Pulled in one way only, it still shrinks.
+        crop.drag((500., 400.), OF);
         assert!(near(crop.part, [0.25, 0., 0.625, 0.75]), "{:?}", crop.part);
         crop.drag((5000., 5000.), OF);
         assert!(near(crop.part, [0.25, 0., 0.75, 1.]), "{:?}", crop.part);

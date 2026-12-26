@@ -204,6 +204,8 @@ enum Cmd {
     CloseView,
     Menu,
     Inspect(Entry),
+    /// Properties of a place in the sidebar.
+    InspectPlace(PathBuf),
     Activate(Entry),
     Toggle(Entry),
     Range(Entry),
@@ -223,7 +225,7 @@ enum Cmd {
     BatchInsert(&'static str),
     /// Connects to a network address, with a login and an answer to the
     /// server's question where given.
-    ConnectTo(String, Option<network::Login>, Option<usize>),
+    ConnectTo(String, Option<network::Login>, Option<network::Choice>),
     /// Disconnects a network location, or unmounts a phone or camera.
     Disconnect(String),
     /// Opens a phone or camera, mounting it first if it isn't.
@@ -472,7 +474,7 @@ impl Thumbnail {
     }
     fn release(self, cx: &mut App) {
         for image in [self.original, self.tile, self.miniature] {
-            cx.drop_image(image, None);
+            crate::design::let_go_of(image, cx);
         }
     }
 }
@@ -651,6 +653,8 @@ struct LoginForm {
 /// way chosen, and each way's fields.
 struct BatchRename {
     items: Vec<batch_rename::Item>,
+    /// Whether when they were modified has been read.
+    dated: bool,
     pattern: bool,
     order: batch_rename::Order,
     find: Entity<TextInput>,
@@ -659,6 +663,12 @@ struct BatchRename {
     _watch: [skaera::Subscription; 3],
 }
 impl BatchRename {
+    /// The new names are made of dates that haven't been read yet.
+    fn awaits_dates(&self, cx: &App) -> bool {
+        let modified = matches!(self.order, batch_rename::Order::Modified);
+        let dates = || self.template.read(cx).text().contains(batch_rename::DATE);
+        !self.dated && self.pattern && (modified || dates())
+    }
     fn rule(&self, cx: &App) -> batch_rename::Rule {
         let text = |f: &Entity<TextInput>| f.read(cx).text().to_string();
         if self.pattern {
@@ -691,8 +701,13 @@ struct DragFiles {
     epoch: u64,
     parent: PathBuf,
     sources: Arc<[(OsString, u64)]>,
+    /// The names among those, to be looked up as each tile is drawn.
+    names: Arc<std::collections::HashSet<OsString>>,
 }
 impl DragFiles {
+    fn names(sources: &[(OsString, u64)]) -> Arc<std::collections::HashSet<OsString>> {
+        Arc::new(sources.iter().map(|(name, _)| name.clone()).collect())
+    }
     /// Every item, by full path.
     fn paths(&self) -> Vec<PathBuf> {
         self.sources
@@ -815,6 +830,8 @@ struct Browser {
     /// In the second pane: the first, and the width it gives this one.
     pane_owner: Option<WeakEntity<Browser>>,
     assigned_width: Option<f32>,
+    /// How much smaller tiles are drawn, for two to fit across.
+    tile_fit: f32,
     drag_visual: Option<DragReturn>,
     drag_generation: u64,
     returning_drag: Option<DragReturn>,
@@ -918,12 +935,15 @@ struct Browser {
     recent_sandboxes: Vec<PathBuf>,
     recent_downloads: Option<PathBuf>,
     /// Watching Recent's sources while it shows, to keep it up to date.
-    recent_watch: Option<notify::RecommendedWatcher>,
+    recent_watch: Option<jellyfiche_core::folder_watch::Watch>,
     search_status: String,
     search_text: String,
     search_recursive: bool,
     show_extensions: bool,
     preferences: preferences::Preferences,
+    /// As they were last read or saved: what's been changed since is saved.
+    /// Kept by the saves themselves, each going on from the one before it.
+    saved_preferences: Arc<std::sync::Mutex<preferences::Preferences>>,
     settings_path: Option<PathBuf>,
     ui_font: SharedString,
     jobs: Jobs,
@@ -973,9 +993,12 @@ struct Browser {
     pane_width: f32,
     /// Size and modification time of list rows, read as rows appear.
     row_meta: HashMap<RowKey, (Option<u64>, Option<i64>)>,
+    _rows: Option<Task<()>>,
     /// Item counts for folders in list view, keyed by row and whether hidden
     /// items count; `None` while counting, `Some(None)` when it can't be read.
     folder_counts: HashMap<(RowKey, bool), Option<Option<u64>>>,
+    /// What the running jobs are replacing in the folder, as last drawn.
+    replacing: view::Replacing,
     quick: Option<Entity<quick::QuickView>>,
     /// The search quick look was opened from, put back when it closes.
     quick_search: Option<SavedSearch>,
@@ -1019,6 +1042,7 @@ struct Browser {
     /// The free space Browse shows, by mount point, what it was measured
     /// for, and the measuring.
     browse_free: HashMap<PathBuf, u64>,
+    /// What was measured last; none as Browse opens, so it's measured again.
     browse_free_for: Vec<PathBuf>,
     browse_free_task: Option<Task<()>>,
     /// Whether nothing has been opened since launch: the first time the
@@ -1122,6 +1146,18 @@ struct Browser {
     /// What went wrong while something else was open, or out of its reach:
     /// said in a dialog once none is open.
     trouble: Option<String>,
+    /// Copies and moves whose names are being compared with what's there.
+    checking: Vec<u64>,
+    /// Those whose names clash, waiting to be asked about.
+    clashes: std::collections::VecDeque<(Arc<Transfer>, Arc<[OsString]>)>,
+    /// The search a file was opened from has ended: the keyboard goes back to
+    /// the files.
+    refocus: bool,
+    /// Results came or went on the disk: they're found again once the folder's
+    /// listed.
+    refind: bool,
+    /// The folder's been listed again under the quick view.
+    relisted: bool,
     location_field: Option<Entity<TextInput>>,
     /// The search field at phone width while no search is open: Skaera's
     /// entry drawn as it stands ("Search Downloads"), which a tap opens
@@ -1129,9 +1165,10 @@ struct Browser {
     rest_search: [view::RestSearch; 2],
     last_activation: Option<(PathBuf, u64, std::time::Instant)>,
     /// The Trash folder shown, when the view shows Trash.
-    trash_view: Option<PathBuf>,
     trash_home: Option<PathBuf>,
     copy: Option<file_clipboard::Files>,
+    /// Where what `copy` has cut is, as every tile drawn asks.
+    cut_paths: std::collections::HashSet<PathBuf>,
     pending_cut: Option<file_clipboard::Files>,
     /// The item the next operation creates, to focus once it exists.
     pending_created: Option<PathBuf>,
@@ -1411,6 +1448,7 @@ impl Browser {
             pane_bounds: Default::default(),
             pane_owner: None,
             assigned_width: None,
+            tile_fit: 1.,
             drag_visual: None,
             drag_generation: 0,
             returning_drag: None,
@@ -1474,6 +1512,7 @@ impl Browser {
             search_recursive: true,
             show_extensions: false,
             preferences: Default::default(),
+            saved_preferences: Default::default(),
             settings_path: None,
             ui_font: ".SystemUIFont".into(),
             jobs,
@@ -1507,7 +1546,9 @@ impl Browser {
             zoom_scroll: 0.,
             pane_width: 0.,
             row_meta: HashMap::new(),
+            _rows: None,
             folder_counts: HashMap::new(),
+            replacing: HashMap::new(),
             quick: None,
             quick_search: None,
             focus,
@@ -1574,9 +1615,9 @@ impl Browser {
             sidebar_edge: std::cell::RefCell::new(motion::VisibilityFade::edge()),
             page_corner_left: px(0.),
             last_activation: None,
-            trash_view: None,
             trash_home: trash::home().ok(),
             copy: None,
+            cut_paths: Default::default(),
             pending_cut: None,
             pending_created: None,
             paste_available: false,
@@ -1587,6 +1628,11 @@ impl Browser {
             place_bounds: Default::default(),
             ring_woken: false,
             trouble: None,
+            checking: Vec::new(),
+            clashes: Default::default(),
+            refocus: false,
+            refind: false,
+            relisted: false,
             location_field: None,
             rest_search: [view::RestSearch::new(cx), view::RestSearch::new(cx)],
             sort_menu: false,
@@ -1909,7 +1955,7 @@ impl Browser {
     }
     fn filter(&mut self) {
         self.search_match_cache.clear();
-        let query = self.here().query.to_lowercase();
+        let query = search::wanted(&self.here().query);
         let entries = &self.entries;
         names::update_matches(
             &mut self.search_match_cache,
@@ -1924,8 +1970,8 @@ impl Browser {
         if self.here().query == value {
             return;
         }
-        let previous = self.here().query.to_lowercase();
-        let query = value.to_lowercase();
+        let previous = search::wanted(&self.here().query);
+        let query = search::wanted(&value);
         self.here_mut().query = value;
         let entries = &self.entries;
         names::update_matches(
@@ -1974,7 +2020,7 @@ impl Browser {
             ResultMsg::Batch(v) => {
                 self.loading_feedback = None;
                 let start = self.entries.len();
-                let q = self.here().query.to_lowercase();
+                let q = search::wanted(&self.here().query);
                 if q.is_empty() {
                     self.order.extend(start..start + v.len());
                 } else {
@@ -2124,6 +2170,7 @@ impl Browser {
                     .and_then(|name| self.visible_position(name))
                     .unwrap_or(0);
                 self.reconciling = false;
+                self.read_rows_again(cx);
                 // A folder whose last item just went fades its empty message
                 // in, rather than showing it the moment the item is gone.
                 self.emptied =
@@ -2152,6 +2199,13 @@ impl Browser {
                     self.refresh_folder_now(e);
                 }
                 self.filter();
+                self.relisted = matches!(self.surface, Some(Surface::QuickLook(_)));
+                if std::mem::take(&mut self.refind) && self.showing_results() {
+                    // What's picked stays picked.
+                    let picked = std::mem::take(&mut self.search_selected);
+                    self.start_search(self.search_text.clone(), cx);
+                    self.search_selected = picked;
+                }
                 self.status = if self.entries.is_empty() {
                     "This folder is empty".into()
                 } else {
@@ -2172,9 +2226,11 @@ impl Browser {
                 self.here_mut().focus_position = position;
                 let arrived = std::mem::take(&mut self.here_mut().select_on_load);
                 if !arrived.is_empty() {
-                    let found: Vec<_> = arrived
+                    let arrived: std::collections::HashSet<_> = arrived.iter().collect();
+                    let found: Vec<_> = self
+                        .entries
                         .iter()
-                        .filter_map(|name| self.entries.iter().find(|e| &e.name == name))
+                        .filter(|e| arrived.contains(&e.name))
                         .map(|e| (e.name.clone(), e.inode))
                         .collect();
                     if !found.is_empty() {
@@ -2295,7 +2351,8 @@ impl Browser {
     }
     /// Whether a file operation is running in the window, in either pane.
     pub(crate) fn any_busy(&self, cx: &App) -> bool {
-        self.busy || self.pane.as_ref().is_some_and(|p| p.read(cx).busy)
+        let busy = |b: &Self| b.busy || !b.checking.is_empty() || !b.clashes.is_empty();
+        busy(self) || self.pane.as_ref().is_some_and(|p| busy(p.read(cx)))
     }
 
     /// Keeps up with the window's file operations: GNOME is asked to hold
@@ -2383,34 +2440,69 @@ impl Browser {
         else {
             return;
         };
-        let saving = std::thread::spawn(move || {
+        save_after_others(move || {
             if let Err(error) = preferences::save_window_size(&path, size) {
                 eprintln!("Could not save window size: {error}");
             }
         });
-        if let Ok(mut held) = SAVING.lock() {
-            *held = Some(saving);
-        }
     }
+    /// Takes changed settings at once, and saves them without the window
+    /// waiting for the disk.
     fn save_preferences(
         &mut self,
         prefs: preferences::Preferences,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let result = self
-            .settings_path
-            .as_deref()
-            .ok_or_else(|| std::io::Error::other("Settings location unavailable"))
-            .and_then(|p| preferences::save(p, &prefs));
-        if let Err(e) = result {
-            self.open(
-                Surface::Notice(format!("Could not save settings — {e}")),
-                w,
-                cx,
-            );
+        let Some(path) = self.settings_path.clone() else {
+            let missing = "Could not save settings — Settings location unavailable";
+            self.open(Surface::Notice(missing.into()), w, cx);
             return;
-        }
+        };
+        let (saved, after) = (self.saved_preferences.clone(), prefs.clone());
+        let (tells, told) = async_channel::bounded(1);
+        save_after_others(move || {
+            // Held only to read and to write it, never while the disk works.
+            let kept = || saved.lock().unwrap_or_else(|broken| broken.into_inner());
+            let before = kept().clone();
+            let now = preferences::change(&path, &before, &after);
+            // Tried again with the next change, if it couldn't be.
+            if now.is_ok() {
+                *kept() = after;
+            }
+            let _ = tells.try_send(now);
+        });
+        let taken = prefs.clone();
+        cx.spawn_in(w, async move |this, cx| {
+            let Ok(saved) = told.recv().await else {
+                return;
+            };
+            let _ = this.update(cx, |s, cx| match saved {
+                Ok(saved) => {
+                    // With what another window changed, unless there's been
+                    // another change here since. This one's size is its own.
+                    let mut saved = saved;
+                    saved.window_size = s.preferences.window_size;
+                    if s.preferences == taken && saved != taken {
+                        s.set_saved_preferences(saved.clone());
+                        s.share_preferences(saved, cx);
+                    }
+                }
+                Err(e) => {
+                    s.trouble = Some(format!("Could not save settings — {e}"));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        self.share_preferences(prefs, cx);
+    }
+    /// The settings are saved as they are here.
+    fn set_saved_preferences(&self, prefs: preferences::Preferences) {
+        let saved = self.saved_preferences.lock();
+        *saved.unwrap_or_else(|broken| broken.into_inner()) = prefs;
+    }
+    fn share_preferences(&mut self, prefs: preferences::Preferences, cx: &mut Context<Self>) {
         // The other pane of a split view takes the same preferences.
         if let Some(other) = self.other_pane() {
             let shared = prefs.clone();
@@ -2428,10 +2520,9 @@ impl Browser {
         if thumbnails_changed {
             self.clear_previews(cx);
         }
-        let order = self.preferences.for_location(
-            &self.here.path,
-            self.trash_view.as_ref() == Some(&self.here.path),
-        );
+        let order = self
+            .preferences
+            .for_location(&self.here.path, self.is_trash(&self.here.path));
         let refresh = self.here.sort != order.key || self.here.reversed != order.reversed;
         if refresh {
             self.here.sort = order.key;
@@ -2492,14 +2583,17 @@ impl Browser {
         self.list_over = false;
         self.arriving = None;
         if path == self.here().path && !self.here().recent {
+            if from_list {
+                self.start_slide(1., true);
+                self.browse_base = self.here().history.back_len();
+            }
             return;
         }
-        let back = navigation == Navigation::Back
-            || (navigation == Navigation::Open && self.here().path.starts_with(&path));
+        let back = !from_list
+            && (navigation == Navigation::Back
+                || navigation == Navigation::Open && self.here().path.starts_with(&path));
         self.start_slide(if back { -1. } else { 1. }, from_list);
-        let order = self
-            .preferences
-            .for_location(&path, self.trash_view.as_ref() == Some(&path));
+        let order = self.preferences.for_location(&path, self.is_trash(&path));
         if self.here().recent {
             self.stop_recent_updates();
         }
@@ -2517,9 +2611,14 @@ impl Browser {
             .and_then(|rel| rel.components().next())
             .map(|c| c.as_os_str().to_owned());
         tab.history.record(old, navigation);
+        let depth = tab.history.back_len();
         tab.automatic_selection = None;
         tab.path = path;
         tab.focus = child;
+        // Back from here leads to the list again.
+        if from_list {
+            self.browse_base = depth;
+        }
         let keyboard = self.keyboard;
         let tab = self.here_mut();
         tab.select_focus_on_load = keyboard;
@@ -2814,7 +2913,7 @@ impl Browser {
     fn start_search(&mut self, query: String, cx: &mut Context<Self>) {
         self.reset_search();
         self.search_text = query.clone();
-        if query.is_empty() {
+        if query.trim().is_empty() {
             return;
         }
         self.search_hits.extend(
@@ -2836,7 +2935,8 @@ impl Browser {
                 }),
         );
         if !self.search_recursive {
-            self.search_status = format!("{} matches — This folder", self.search_hits.len());
+            self.search_status =
+                format!("{} — This folder", search::matches(self.search_hits.len()));
             return;
         }
         let mut seen: std::collections::HashSet<_> =
@@ -2905,6 +3005,16 @@ impl Browser {
             // Sent only when the archive asks for its password; the job's
             // end drops the sender otherwise.
             if let Ok(wrong) = asked.recv().await {
+                // Once whatever else is open has been seen to.
+                while this
+                    .read_with(cx, |s, _| {
+                        s.surface.as_ref().is_some_and(Surface::is_dialog)
+                    })
+                    .unwrap_or(false)
+                {
+                    let moment = std::time::Duration::from_millis(200);
+                    cx.background_executor().timer(moment).await;
+                }
                 let _ = this.update_in(cx, |s, w, cx| {
                     s.open(Surface::ArchivePassword(archive, inode), w, cx);
                     if wrong {
@@ -2998,9 +3108,11 @@ impl Browser {
         self.in_trash(&self.here().path)
     }
     fn in_trash(&self, path: &Path) -> bool {
-        self.trash_view
-            .as_ref()
-            .is_some_and(|root| path.starts_with(root))
+        trash::root_of(path, self.trash_home.as_deref()).is_some()
+    }
+    /// Whether that's a Trash itself, rather than a folder in one.
+    fn is_trash(&self, path: &Path) -> bool {
+        trash::root_of(path, self.trash_home.as_deref()).as_deref() == Some(path)
     }
     /// Remove confirmed Trash payloads immediately; metadata scans must not gate feedback.
     fn animate_confirmed_trash(&mut self, completed: &[(PathBuf, u64)], cx: &mut Context<Self>) {
@@ -3039,12 +3151,16 @@ impl Browser {
         self.receive(self.epoch, ResultMsg::Done(Ok(remaining)), cx);
     }
     fn zoom(&self) -> f32 {
+        self.chosen_zoom() * self.tile_fit
+    }
+    /// The zoom as it was set.
+    fn chosen_zoom(&self) -> f32 {
         self.preferences.zoom() * design::BASE_ZOOM
     }
     /// List icons at the current zoom: 7/6 of their base size, so a 56 px
     /// row at 100% sits as comfortably as a grid tile does.
     fn list_zoom(&self) -> f32 {
-        self.zoom() * 7. / 6.
+        self.chosen_zoom() * 7. / 6.
     }
     /// A list row's height at the current zoom.
     fn list_row(&self) -> f32 {
@@ -3081,6 +3197,27 @@ impl Browser {
     }
     fn quick_beside(&self, entry: &Entry) -> [Option<quick::Item>; 2] {
         [-1, 1].map(|by| Some(self.quick_item(self.quick_next(entry, by)?.1)))
+    }
+    /// The quick view's told what's beside its file now that the folder's been
+    /// listed again, unless one of those is being gone to.
+    fn renew_beside(&mut self, cx: &mut Context<Self>) {
+        let Some(quick) = self.quick.clone().filter(|_| self.relisted) else {
+            return;
+        };
+        let Some(Surface::QuickLook(entry)) = &self.surface else {
+            self.relisted = false;
+            return;
+        };
+        let in_folder = self.quick_search.is_none() && !self.here().recent;
+        if quick.read(cx).is_turning() {
+            return;
+        }
+        // One that's gone from the folder keeps those it had.
+        if in_folder && self.visible_position(&entry.name).is_some() {
+            let beside = self.quick_beside(entry);
+            quick.update(cx, |quick, cx| quick.neighbours(beside, cx));
+        }
+        self.relisted = false;
     }
     fn quick_item(&self, entry: Entry) -> quick::Item {
         let path = self.here().path.join(&entry.name);
@@ -3214,9 +3351,9 @@ impl Browser {
         let place = self.found_places.iter().find(|p| p.path == path)?;
         place.standard.filter(|i| self.preferences.place_hidden(*i))
     }
-    /// Whether pinning `path` would put it in the sidebar.
-    fn can_pin(&self, path: &Path) -> bool {
-        path.is_dir() && (!self.is_place(path) || self.hidden_place(path).is_some())
+    /// Whether pinning `path`, if that's a folder, would put it in the sidebar.
+    fn may_pin(&self, path: &Path) -> bool {
+        !self.is_place(path) || self.hidden_place(path).is_some()
     }
     fn is_pinned(&self, path: &Path) -> bool {
         self.places.iter().any(|p| p.bookmark && p.path == path)
@@ -3237,7 +3374,7 @@ impl Browser {
             self.reveal_select();
         }
         self.search_status = if saved.status == "Searching…" {
-            format!("{} matches", self.search_hits.len())
+            search::matches(self.search_hits.len())
         } else {
             saved.status
         };
@@ -3273,6 +3410,42 @@ impl Browser {
     /// Shows `message` at the window's foot for a few seconds.
     fn flash(&mut self, message: String, cx: &mut Context<Self>) {
         self.report(message, NoticeExtra::default(), cx);
+    }
+    /// Shows that something couldn't be done, and why, until it's closed.
+    fn failed(&mut self, message: &str, why: String, cx: &mut Context<Self>) {
+        let extra = NoticeExtra {
+            error: Some(why),
+            ..Default::default()
+        };
+        self.report(message.to_owned(), extra, cx);
+    }
+    /// The folder that's open, and whether it's being searched.
+    pub(crate) fn standing(&self) -> (PathBuf, bool) {
+        let searching = matches!(self.surface, Some(Surface::Search));
+        (self.here().path.clone(), searching)
+    }
+    /// What was asked for is ready at `path`: it's opened, unless something
+    /// else was begun meanwhile, there or over it ([`Browser::standing`]).
+    pub(crate) fn arrived(
+        &mut self,
+        path: PathBuf,
+        name: &str,
+        from: &(PathBuf, bool),
+        cx: &mut Context<Self>,
+    ) {
+        let searching = matches!(self.surface, Some(Surface::Search));
+        if (searching || self.surface.is_none()) && self.standing() == *from {
+            // One it was opened from is done with.
+            if searching {
+                self.surface = None;
+                self.edit_query(String::new());
+                self.reset_search();
+                (self.field, self.field_watch) = (None, None);
+                self.refocus = true;
+            }
+            return self.go(path, Navigation::Open, cx);
+        }
+        self.flash(format!("{name} is ready"), cx);
     }
     /// Shows `message` at the window's foot until it's taken away
     /// ([`Browser::dismiss_notice`]): work under way, such as a mount.
@@ -3418,7 +3591,14 @@ impl Browser {
         let subject = if undoing {
             None
         } else {
-            self.operation_subject()
+            // Nor what a job doesn't name: one from the clipboard, another
+            // app or a search acts on none of the folder's own.
+            self.operation_subject().filter(|subject| {
+                let several = title.contains(" items")
+                    && !self.showing_results()
+                    && !self.here().selected.is_empty();
+                several || title.contains(&label(&subject.entry.name))
+            })
         };
         let failure_title = title.clone();
         let done_subject = subject.clone();
@@ -3493,9 +3673,10 @@ impl Browser {
         cx.spawn(async move |this, cx| {
             let (result, steps) = cx
                 .background_executor()
-                .spawn(
-                    async move { progress::run(&shared, || undo::capture_progress(f, progress)) },
-                )
+                .spawn(async move {
+                    let f = || jellyfiche_core::settle::job(f);
+                    progress::run(&shared, || undo::capture_progress(f, progress))
+                })
                 .await;
             let completed_trash: Vec<_> = steps
                 .iter()
@@ -3573,9 +3754,17 @@ impl Browser {
                     tab.select_focus_on_load = true;
                     tab.reveal_on_load = true;
                 }
+                // Results are taken off the list as they go to the trash: those
+                // that didn't, or came back, are found again.
+                let trashing = failure_title.ends_with(" to Trash");
+                s.refind |= (undoing || trashing && result.is_err()) && s.showing_results();
                 match result {
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {
-                        s.flash("Cancelled".into(), cx)
+                        s.notice = NoticeExtra::default();
+                        s.toasts.update(cx, |toasts, cx| {
+                            let toast = skaera::widgets::Toast::new("Cancelled").icon("x");
+                            toasts.push(toast.drain(true), cx);
+                        })
                     }
                     // An undo that found nothing left to undo did nothing,
                     // and says nothing.
@@ -3605,7 +3794,7 @@ impl Browser {
                             let count = skipped.len();
                             let were = if count == 1 { "was" } else { "were" };
                             s.report(
-                                format!("{count} {} {were} skipped", names::items_word(count)),
+                                format!("{} {were} skipped", properties::items(count)),
                                 NoticeExtra {
                                     undo,
                                     skipped: Some(skipped.into()),
@@ -3649,7 +3838,15 @@ fn lower_first(text: &str) -> String {
 /// Refused if it looks binary.
 fn quick_text(path: &Path) -> std::io::Result<(String, bool)> {
     use std::io::Read;
-    let mut file = std::fs::File::open(path)?;
+    use std::os::unix::fs::OpenOptionsExt;
+    // Not waited for, should it be a pipe that nothing's put in.
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
     let mut bytes = Vec::new();
     // The start says what it is, without reading all of a large file.
     for part in [64 << 10, quick::TEXT_MOST - (64 << 10)] {
@@ -3662,10 +3859,13 @@ fn quick_text(path: &Path) -> std::io::Result<(String, bool)> {
     let cut = file.read(&mut [0])? > 0;
     if cut {
         // Not half a letter at the end.
-        let half = std::str::from_utf8(&bytes[bytes.len() - 4..]);
-        let whole = half.err().filter(|e| e.error_len().is_none());
-        if let Some(e) = whole {
-            bytes.truncate(bytes.len() - 4 + e.valid_up_to());
+        let tail = bytes.len() - 3;
+        let begins = bytes[tail..].iter().rposition(|byte| byte & 0xc0 != 0x80);
+        if let Some(from) = begins.map(|at| tail + at) {
+            let half = std::str::from_utf8(&bytes[from..]).err();
+            if half.is_some_and(|e| e.error_len().is_none()) {
+                bytes.truncate(from);
+            }
         }
     }
     Ok((String::from_utf8_lossy(&bytes).into_owned(), cut))
@@ -3699,9 +3899,27 @@ fn startup_appearance() -> (ColorScheme, Option<u32>) {
     ))
 }
 
-/// The window's size on its way to the disk, begun as the window closed.
+/// Settings on their way to the disk, the newest last.
 static SAVING: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
 
+/// Saves on a thread, once what's being saved before it is.
+fn save_after_others(save: impl FnOnce() + Send + 'static) {
+    let mut held = SAVING.lock().unwrap_or_else(|broken| broken.into_inner());
+    let before = held.take();
+    let saving = std::thread::spawn(move || {
+        if let Some(before) = before {
+            let _ = before.join();
+        }
+        save();
+    });
+    // A test reads what's been saved straight away.
+    #[cfg(test)]
+    let saving = {
+        let _ = saving.join();
+        std::thread::spawn(|| ())
+    };
+    *held = Some(saving);
+}
 /// Waits for what was being saved as the window closed.
 fn finish_saving() {
     let saving = SAVING.lock().ok().and_then(|mut held| held.take());
@@ -3719,6 +3937,7 @@ fn main() {
     if let Some(code) = jellyfiche_core::media::dispatch_worker(first.as_deref(), &mut args) {
         std::process::exit(code);
     }
+    jellyfiche_core::linux::keep_little_memory();
     // The desktop asking for its file picker, over D-Bus.
     if first.as_deref() == Some(std::ffi::OsStr::new("--portal")) {
         return picker::run();
@@ -3739,7 +3958,7 @@ fn main() {
                 }
                 search::Update::Finished(status) => {
                     let elapsed = start.elapsed().as_micros();
-                    assert_eq!(status, format!("{} matches", paths.len()));
+                    assert_eq!(status, search::matches(paths.len()));
                     paths.sort_unstable();
                     println!("{} {} {}", first.unwrap_or(0), elapsed, paths.len());
                     for path in paths {
@@ -3916,6 +4135,7 @@ fn main() {
                     match preferences {
                         Ok(value) => {
                             browser.preferences = value.unwrap_or_default();
+                            browser.set_saved_preferences(browser.preferences.clone());
                             browser.show_extensions = browser.preferences.show_extensions;
                         }
                         Err(err) => browser.open(

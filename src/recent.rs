@@ -56,7 +56,7 @@ pub fn gather(lists: &[PathBuf], downloads: Option<&Path>, now: i64) -> io::Resu
 pub fn content_type(path: &Path) -> String {
     let guessed = (!cfg!(test))
         .then(|| {
-            std::process::Command::new("gio")
+            crate::network::in_english(&mut std::process::Command::new("gio"))
                 .args(["info", "--attributes=standard::content-type", "--"])
                 .arg(path)
                 .stdin(std::process::Stdio::null())

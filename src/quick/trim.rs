@@ -90,6 +90,9 @@ impl Trim {
             self.until as f64 * self.frame,
         )
     }
+    pub(super) fn to_the_end(&self) -> bool {
+        self.until >= self.frames
+    }
     /// The frame an end shows: its first, or its last.
     pub(super) fn frame_of(&self, end: End) -> i64 {
         match end {

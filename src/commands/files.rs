@@ -25,12 +25,13 @@ impl Browser {
         // Jellyfiche's own drag comes back as paths when it is dropped in the
         // window: it moves or copies as the drag says, not as an import.
         // From the other pane of a split view, this pane takes it over.
+        let dropped: std::collections::HashSet<&PathBuf> = paths.iter().collect();
         let matches = |drag: &DragFiles| {
             drag.sources.len() == paths.len()
                 && drag
                     .sources
                     .iter()
-                    .all(|(name, _)| paths.contains(&drag.parent.join(name)))
+                    .all(|(name, _)| dropped.contains(&drag.parent.join(name)))
         };
         if self.drag_files.is_none()
             && self
@@ -39,13 +40,7 @@ impl Browser {
         {
             self.adopt_drag(cx);
         }
-        if let Some(drag) = self.drag_files.take_if(|drag| {
-            drag.sources.len() == paths.len()
-                && drag
-                    .sources
-                    .iter()
-                    .all(|(name, _)| paths.contains(&drag.parent.join(name)))
-        }) {
+        if let Some(drag) = self.drag_files.take_if(|drag| matches(drag)) {
             if let Some(t) = target.as_ref().filter(|t| t.directory && !t.link) {
                 self.land(&t.name, w);
             }
@@ -122,12 +117,45 @@ impl Browser {
 
     /// Starts a copy or move, first asking what to do if any names clash.
     fn begin_transfer(&mut self, transfer: Transfer, w: &mut Window, cx: &mut Context<Self>) {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.checking.push(id);
+        // Its pane may close meanwhile, and the window's other one takes it on.
+        let host = self.job_host.clone();
         let (sources, dest) = transfer.sources();
-        let clashes = operations::conflicts(&sources, &dest);
-        if clashes.is_empty() {
-            self.run_transfer(Arc::new(transfer), operations::Conflict::Fail, cx);
-        } else {
-            self.open(Surface::Conflict(Arc::new(transfer), clashes.into()), w, cx);
+        // A share or a phone takes its time to say.
+        let clashes = cx
+            .background_executor()
+            .spawn(async move { operations::conflicts(&sources, &dest) });
+        cx.spawn_in(w, async move |this, cx| {
+            let clashes = clashes.await;
+            let this = host.borrow().clone().unwrap_or(this);
+            let _ = this.update_in(cx, |s, w, cx| {
+                let Some(at) = s.checking.iter().position(|check| *check == id) else {
+                    // Stopped, as the window closes.
+                    return;
+                };
+                s.checking.remove(at);
+                cx.notify();
+                if clashes.is_empty() {
+                    s.run_transfer(Arc::new(transfer), operations::Conflict::Fail, cx);
+                } else {
+                    s.clashes.push_back((Arc::new(transfer), clashes.into()));
+                    s.ask_about_clashes(w, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Asks what to do about names that clash, once no other dialog is open:
+    /// over one, Enter would answer what's never been read.
+    pub(crate) fn ask_about_clashes(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.surface.as_ref().is_none_or(|s| !s.is_dialog())
+            && let Some((transfer, names)) = self.clashes.pop_front()
+        {
+            self.open(Surface::Conflict(transfer, names), w, cx);
+            cx.notify();
         }
     }
 
@@ -173,10 +201,7 @@ impl Browser {
                 let title = transfer_title(false, count, &path);
                 self.operation_with_feedback(
                     title,
-                    Some(format!(
-                        "Copied {count} {}",
-                        crate::names::items_word(count)
-                    )),
+                    Some(format!("Copied {}", properties::items(count))),
                     move || operations::import_files(&paths, &path, inode, conflict, cancelled),
                     cx,
                 );
@@ -184,8 +209,8 @@ impl Browser {
             Transfer::Drop(drag, target) => {
                 let verb = if drag.moving { "Moved" } else { "Copied" };
                 let count = drag.sources.len();
-                let item = crate::names::items_word(count);
-                let message = format!("{verb} {count} {item} to {}", label(&target.name));
+                let items = properties::items(count);
+                let message = format!("{verb} {items} to {}", label(&target.name));
                 let title = transfer_title(drag.moving, count, &drag.parent.join(&target.name));
                 self.operation_with_feedback(
                     title,
@@ -225,7 +250,7 @@ impl Browser {
                 None => return,
             },
         };
-        quick.update(cx, |quick, cx| quick.saving(true, cx));
+        quick.update(cx, |quick, cx| quick.saving(Some(self.cancel.clone()), cx));
         let path = self.here().path.join(&entry.name);
         let (inode, cancel) = (entry.inode, self.cancel.clone());
         let (saved, hears) = async_channel::bounded(1);
@@ -236,7 +261,11 @@ impl Browser {
             move || {
                 let name = edited::save(&path, inode, trash.as_deref(), |from, to| {
                     let Some(part) = change.part else {
-                        return edited::edit_picture(from, to, change.turn, change.crop);
+                        edited::edit_picture(from, to, change.turn, change.crop)?;
+                        return match cancel.load(std::sync::atomic::Ordering::Acquire) {
+                            true => Err(std::io::ErrorKind::Interrupted.into()),
+                            false => Ok(()),
+                        };
                     };
                     let size = from.metadata()?.len() as f64;
                     trim::save(from, to, &part, |share| {
@@ -261,7 +290,7 @@ impl Browser {
                     return;
                 };
                 let Ok((path, meta)) = saved else {
-                    return quick.update(cx, |quick, cx| quick.saving(false, cx));
+                    return quick.update(cx, |quick, cx| quick.saving(None, cx));
                 };
                 // The view goes to what was saved, where it's one of those
                 // that can be stepped through: a copy isn't in a search.
@@ -303,23 +332,29 @@ impl Browser {
     ) {
         let cancel = self.cancel.clone();
         let cancelled = move || cancel.load(std::sync::atomic::Ordering::Acquire);
-        let moving = skipped.iter().any(|item| item.moving);
+        let moving = skipped
+            .iter()
+            .any(|item| item.doing == jellyfiche_core::progress::Doing::Moving);
         let count = skipped.len();
-        let item = crate::names::items_word(count);
+        let skipped_items = format!(
+            "{} skipped {}",
+            properties::grouped(count as u64),
+            crate::names::items_word(count)
+        );
         let (doing, done) = match moving {
             true => ("Moving", "Moved"),
             false => ("Copying", "Copied"),
         };
         self.operation_with_feedback(
-            format!("{doing} {count} skipped {item}"),
-            Some(format!("{done} {count} {item}")),
+            format!("{doing} {skipped_items}"),
+            Some(format!("{done} {}", properties::items(count))),
             move || operations::retry(&skipped, cancelled),
             cx,
         );
     }
 
     pub(super) fn empty_trash(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.trash_view.as_ref() != Some(&self.here().path) {
+        if !self.is_trash(&self.here().path) {
             return;
         }
         let path = self.here().path.clone();
@@ -391,10 +426,7 @@ impl Browser {
                     return;
                 }
                 match result {
-                    Ok(path) => {
-                        s.trash_view = Some(path.clone());
-                        s.go(path, Navigation::Open, cx)
-                    }
+                    Ok(path) => s.go(path, Navigation::Open, cx),
                     Err(e) => s.trouble = Some(e.to_string()),
                 }
                 cx.notify()
@@ -409,7 +441,7 @@ impl Browser {
         items: Option<Arc<[(OsString, u64)]>>,
         cx: &mut Context<Self>,
     ) {
-        let in_trash = self.trash_view.as_ref() == Some(&self.here().path);
+        let in_trash = self.is_trash(&self.here().path);
         if restoring != in_trash {
             return;
         }
@@ -436,7 +468,7 @@ impl Browser {
         let subject = if items.len() == 1 {
             label(&items[0].0)
         } else {
-            format!("{} items", items.len())
+            properties::items(items.len())
         };
         let message = if restoring {
             format!("Restored {subject}")
@@ -486,7 +518,6 @@ impl Browser {
     /// Opens the rename of the chosen items, in the order the folder shows
     /// them, starting with find and replace.
     pub(crate) fn open_batch_rename(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        use std::os::unix::fs::MetadataExt;
         let parent = self.here().path.clone();
         let items: Vec<_> = self
             .order
@@ -497,7 +528,8 @@ impl Browser {
                 name: e.name.clone(),
                 inode: e.inode,
                 directory: e.directory && !e.link,
-                modified: std::fs::symlink_metadata(parent.join(&e.name)).map_or(0, |m| m.mtime()),
+                // Read next (`read_batch_dates`).
+                modified: 0,
             })
             .collect();
         if items.len() < 2 {
@@ -515,6 +547,7 @@ impl Browser {
         let _watch = [watch(&find, cx), watch(&with, cx), watch(&template, cx)];
         self.batch = Some(BatchRename {
             items,
+            dated: false,
             pattern: false,
             order: batch_rename::Order::Shown,
             find,
@@ -523,6 +556,7 @@ impl Browser {
             _watch,
         });
         self.open(Surface::BatchRename, w, cx);
+        self.read_batch_dates(parent, cx);
         if let Some(batch) = &self.batch {
             let field = batch.primary().clone();
             field.read(cx).focus_handle(cx).focus(w);
@@ -530,14 +564,47 @@ impl Browser {
         }
     }
 
+    /// When each was modified, for a name or an order made of that.
+    fn read_batch_dates(&mut self, parent: PathBuf, cx: &mut Context<Self>) {
+        use std::os::unix::fs::MetadataExt;
+        let Some(batch) = &self.batch else { return };
+        let names: Vec<_> = batch.items.iter().map(|item| item.name.clone()).collect();
+        let read = cx.background_executor().spawn(async move {
+            let when = |name: OsString| {
+                let about = std::fs::symlink_metadata(parent.join(&name));
+                (name, about.map_or(0, |about| about.mtime()))
+            };
+            let read = names.into_iter().map(when);
+            read.collect::<std::collections::HashMap<_, _>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let read = read.await;
+            let _ = this.update(cx, |s, cx| {
+                // Not another's, opened since.
+                if let Some(batch) = &mut s.batch
+                    && batch.items.iter().all(|item| read.contains_key(&item.name))
+                {
+                    for item in &mut batch.items {
+                        item.modified = read[&item.name];
+                    }
+                    batch.dated = true;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// The new names and why they can't be used, if they can't.
     pub(crate) fn batch_plan(&self, cx: &App) -> Option<(Vec<OsString>, Option<String>)> {
         let batch = self.batch.as_ref()?;
         let names = batch_rename::plan(&batch.items, &batch.rule(cx));
+        let renamed: std::collections::HashSet<_> =
+            batch.items.iter().map(|item| &item.name).collect();
         let others: std::collections::HashSet<OsString> = self
             .entries
             .iter()
-            .filter(|e| !batch.items.iter().any(|i| i.name == e.name))
+            .filter(|e| !renamed.contains(&e.name))
             .map(|e| e.name.clone())
             .collect();
         let problem = batch_rename::problem(&batch.items, &names, &others);
@@ -548,10 +615,10 @@ impl Browser {
         let Some((names, problem)) = self.batch_plan(cx) else {
             return;
         };
-        if problem.is_some() {
+        let Some(batch) = &self.batch else { return };
+        if problem.is_some() || batch.awaits_dates(cx) {
             return;
         }
-        let Some(batch) = &self.batch else { return };
         let items = batch.items.clone();
         let changed = items
             .iter()
@@ -566,10 +633,10 @@ impl Browser {
         self.here_mut().select_on_load = names.clone();
         let parent = self.here().path.clone();
         let cancel = self.cancel.clone();
-        let item = crate::names::items_word(changed);
+        let changed = properties::items(changed);
         self.operation_with_feedback(
-            format!("Renaming {changed} {item}"),
-            Some(format!("Renamed {changed} {item}")),
+            format!("Renaming {changed}"),
+            Some(format!("Renamed {changed}")),
             move || {
                 batch_rename::apply(&parent, &items, &names, || {
                     cancel.load(std::sync::atomic::Ordering::Acquire)
@@ -768,6 +835,10 @@ impl Browser {
         match files.clipboard() {
             Ok(item) => {
                 cx.write_to_clipboard(item);
+                self.cut_paths = match cut {
+                    true => files.items.iter().map(|(path, _)| path.clone()).collect(),
+                    false => Default::default(),
+                };
                 self.copy = Some(files);
             }
             Err(e) => self.open(Surface::Notice(e.to_string()), w, cx),
@@ -840,6 +911,13 @@ impl Browser {
 /// Whether two folders are on the same drive, where a drag moves.
 fn same_drive(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
+    // Phones and shares are all under one mount, /run/user/1000/gvfs, each a
+    // folder of it.
+    let gvfs = jellyfiche_core::watch::gvfs;
+    if gvfs(a) || gvfs(b) {
+        let place = |path: &Path| path.components().take(6).collect::<PathBuf>();
+        return gvfs(a) && gvfs(b) && place(a) == place(b);
+    }
     match (std::fs::metadata(a), std::fs::metadata(b)) {
         (Ok(a), Ok(b)) => a.dev() == b.dev(),
         _ => false,
@@ -849,9 +927,9 @@ fn same_drive(a: &Path, b: &Path) -> bool {
 /// "Copying 3 items to Projects": what the progress pill says a transfer does.
 fn transfer_title(moving: bool, count: usize, dest: &std::path::Path) -> String {
     let verb = if moving { "Moving" } else { "Copying" };
-    let item = crate::names::items_word(count);
+    let items = properties::items(count);
     let place = dest
         .file_name()
         .map_or_else(|| dest.display().to_string(), label);
-    format!("{verb} {count} {item} to {place}")
+    format!("{verb} {items} to {place}")
 }

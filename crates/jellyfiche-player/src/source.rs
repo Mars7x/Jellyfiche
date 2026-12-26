@@ -207,13 +207,15 @@ impl Source {
             Container::Flash => flv::open(&file)?,
             Container::Mp4 => mp4::read(&file)?,
         };
+        let (end, frame) = (file.metadata()?.len(), movie.picture.frame);
+        let (track, length) = movie.track.there(end, movie.length, frame)?;
         Ok(Source {
             picture: movie.picture,
-            length: movie.length,
+            length,
             subtitles: Arc::default(),
             kind: Kind::Indexed {
                 file,
-                track: movie.track,
+                track,
                 next: 0,
             },
         })
@@ -275,7 +277,10 @@ impl Source {
             turn: 0,
             frame: track
                 .default_duration()
-                .map_or(1_000_000_000 / 30, |d| d.get() as Time),
+                // Never none, nor longer than a frame can be.
+                .map_or(SECOND / 30, |d| {
+                    d.get().clamp(1, 3600 * SECOND as u64) as Time
+                }),
             // Many writers give MPEG-4's the times they're decoded at.
             unordered: windows || codec == Codec::Mpeg4,
         };
@@ -320,6 +325,13 @@ impl Source {
         })
     }
 
+    /// From when on nothing shows, though it's decoded for what does.
+    pub(crate) fn until(&self) -> Time {
+        match &self.kind {
+            Kind::Indexed { track, .. } => track.until,
+            _ => Time::MAX,
+        }
+    }
     /// Goes to the last keyframe at or before `to`: the next packet is it.
     /// Returns when it shows.
     pub fn seek(&mut self, to: Time) -> io::Result<Time> {

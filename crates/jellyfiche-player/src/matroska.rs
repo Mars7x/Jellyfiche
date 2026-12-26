@@ -339,7 +339,12 @@ impl Blocks {
         Ok(match flags >> 1 & 3 {
             0 => Some(block),
             lacing => {
-                self.laced = self.lace(&block, lacing)?.into();
+                // One that's damaged is left out, not the end.
+                self.laced = match self.lace(&block, lacing) {
+                    Err(error) if error.kind() == io::ErrorKind::InvalidData => Vec::new(),
+                    apart => apart?,
+                }
+                .into();
                 self.laced.pop_front()
             }
         })

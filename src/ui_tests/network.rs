@@ -121,3 +121,49 @@ fn closing_a_window_ends_its_watch_for_devices(cx: &mut TestAppContext) {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
+
+/// None has the icon of a row nobody gave one.
+#[skaera::test]
+fn whats_plugged_in_or_connected_has_a_menu_with_icons(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.update(|_, c| {
+        browser.update(c, |s, _| {
+            let camera = crate::network::Device {
+                name: "Camera".into(),
+                uri: "gphoto2://camera/".into(),
+                path: None,
+                camera: true,
+                folder: None,
+            };
+            let phone = crate::network::Device {
+                name: "Phone".into(),
+                uri: "mtp://phone/".into(),
+                path: Some(root.path().into()),
+                camera: false,
+                folder: None,
+            };
+            s.devices = vec![camera.clone(), phone.clone()];
+            let share = crate::network::Share {
+                name: "photos on nas".into(),
+                uri: "smb://nas/photos".into(),
+                path: root.path().into(),
+            };
+            let icons = |choices| {
+                let rows = s.label_rows(choices, true).into_iter();
+                rows.map(|(label, _)| (label.name, label.symbol))
+                    .collect::<Vec<_>>()
+            };
+            let of = |name: &str, symbol| (name.to_owned(), symbol);
+            assert_eq!(icons(s.device_choices(&camera)), [of("Mount", "camera")]);
+            assert_eq!(icons(s.device_choices(&phone)), [of("Unmount", "eject")]);
+            assert_eq!(
+                icons(s.share_choices(&share)),
+                [of("Copy address", "copy"), of("Disconnect", "eject")]
+            );
+            for (label, _) in s.label_rows(s.place_choices(root.path()), true) {
+                assert_ne!(label.symbol, "menu", "{}", label.name);
+            }
+        })
+    });
+}

@@ -271,9 +271,7 @@ pub fn create(
     cancel: impl Fn() -> bool,
 ) -> io::Result<()> {
     leaf(name)?;
-    if items.is_empty() || items.len() > 1024 {
-        return Err(error("Choose 1–1024 items to compress"));
-    }
+    crate::operations::chosen(items.len())?;
     check(&cancel)?;
     let parent = File::from(fs::open(
         parent,

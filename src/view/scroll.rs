@@ -191,7 +191,7 @@ impl Browser {
 
     /// Whether the view shows search results rather than the folder.
     pub(crate) fn showing_results(&self) -> bool {
-        matches!(self.surface, Some(Surface::Search)) && !self.search_text.is_empty()
+        matches!(self.surface, Some(Surface::Search)) && !self.search_text.trim().is_empty()
     }
 
     /// The scroll handle of what the view shows: the folder or the results.

@@ -50,6 +50,72 @@ Changes that someone using Jellyfiche would notice, newest first.
 - It shows what's in an archive or a folder, spreadsheets, the words of Word,
   OpenDocument and PowerPoint files, fonts, and 3D models (STL, OBJ and 3MF).
 
+- Documents, spreadsheets, 3D models, packages and archives are read by a separate,
+  locked-down process, as pictures and PDFs are.
+- What's been played no longer comes away from the start of the bar in a video's first
+  moments.
+- A trimmed video keeps its sound in step, and cuts exactly where you put the ends.
+- A song that's over shows it, and can be played again. Sounds shorter than a moment
+  are heard, and sound comes back after the desktop's sound server restarts.
+- A video that was cut short plays up to where it ends. After a mistake in one, press
+  play or go elsewhere in it and it carries on.
+- Subtitles that overlap are all shown.
+- An animated PNG isn't offered to be edited, which would have kept only its first
+  picture.
+
+### Files
+
+- Undo works for things moved to another drive, and puts back a file that was replaced.
+- Moving to the Trash and back works on USB sticks with FAT and exFAT.
+- Ejecting a drive or disconnecting a server leaves it in every tab and in both sides
+  of a split view, so an open one no longer keeps it busy.
+- Properties names the owner and group, and gives dates in words.
+- Previews give back the memory they used, on the graphics card too, when they're
+  closed and as pages go by.
+- On a phone, Back from the Trash, a drive or a camera leads to the list it was opened
+  from, which stays until they're ready.
+- On a phone, the Trash is called that at the top of its page, not "files".
+- The narrowest phones show two files side by side.
+- Changing a setting no longer brings back the window's size from before.
+- Many small files are copied, moved to the Trash, renamed and extracted many times faster.
+- With hidden files shown, what's still being copied or extracted no longer appears under a working name.
+- Settings are no longer lost to an odd window size, and a settings file that's a link stays one.
+- As many as 16,384 items can be copied, moved, dropped or compressed at once, where it was 1,024.
+- A bookmarks file that's a link stays one when a folder is pinned.
+- Trashing a search result no longer hides other results that are hard links to the same file.
+- A search ignores spaces before and after its words, so results no longer vanish while the next word is typed.
+- A setting switched on and straight off again stays off.
+- Enter no longer trusts a server that isn’t known: that takes choosing it.
+- Holding Space down on a video or a song no longer starts and stops it over and over.
+- Closing two tabs in quick succession on a busy computer can no longer quit the app or close the wrong one.
+- The names of a film’s chapters are no longer offered as subtitles, nor left in a part saved from it.
+- Network locations and phones work whatever language the desktop is in.
+- A phone that has stopped answering no longer holds up the window as it opens.
+- Browse measures the free space again each time it’s opened.
+- Large `.tar.zst` archives Jellyfiche made can always be extracted again.
+- Archives with a colon or backslash in a name are extracted. A link to something outside the archive is left out, rather than all of it refused.
+- Ejecting an encrypted disk image locks it again.
+- Cancel stops an edit that's being saved.
+- A video that was muted, slowed or given subtitles is still so when you come back to it.
+- Shift with the arrow keys goes along a wide table.
+- Moved to another drive, a file is never open to a group it wasn't open to before.
+- A server that shows another identity than the one you accepted asks again.
+- After going to another file in the preview, that one is chosen as it closes, not the
+  one you started from.
+- Search results that couldn't be moved to the Trash are listed again.
+- Settings are kept at once, without waiting for a busy disk. Two windows open together
+  no longer undo each other's.
+- Renaming thousands of items at once stays quick as you type.
+- In the Trash, the bar for chosen items offers Copy and Restore.
+- Eject, Disconnect and Copy address have icons of their own in menus.
+- Chosen items that are cut or dragged fade together with their highlight in search
+  results and Recent, as they do in folders.
+- The window stays smooth while thousands of files arrive in the folder it shows.
+- With the pointer resting on the line between two files, the window no longer draws
+  itself over and over.
+- While one page slides or is swiped over another, the focus stays on the one that's
+  coming in, for screen readers too.
+
 ### Tabs
 
 - Folders open in tabs, in a strip under the header: Ctrl+T, New tab in the menu, or

@@ -12,7 +12,7 @@ impl Browser {
     pub(super) fn nothing_shown(&self) -> Nothing {
         let (title, icon, description) =
             if let Some(why) = self.status.strip_prefix("Listing incomplete — ") {
-                ("Can't Show This Folder", "circle-alert", why)
+                ("Can't show this folder", "circle-alert", why)
             } else if self.status.is_empty() && !self.here().query.is_empty() {
                 (
                     "No matches",
@@ -123,10 +123,17 @@ impl Browser {
         let accept_external = (self.surface.is_none()
             || matches!(self.surface, Some(Surface::Search)))
             && !self.viewing_trash();
+        // Once a frame, not once an item: what's still arriving here.
+        let (incoming, replacing) = match results {
+            true => Default::default(),
+            false => self.arriving(),
+        };
+        self.replacing = replacing;
+        let incoming: std::rc::Rc<[crate::progress::Item]> = incoming.into();
         let n = if results {
             self.search_hits.len()
         } else {
-            self.order.len() + self.incoming().len()
+            self.order.len() + incoming.len()
         };
         let no_view = results && n == 0;
         let mut content = div()
@@ -175,11 +182,7 @@ impl Browser {
                     s.cancel_file_drop(w, cx);
                     return;
                 }
-                s.dispatch(
-                    Cmd::ImportFiles(paths.paths().iter().take(1025).cloned().collect(), None),
-                    w,
-                    cx,
-                );
+                s.dispatch(Cmd::ImportFiles(paths.paths().to_vec(), None), w, cx);
             }))
             .debug_selector(|| "directory-content".into())
             .capture_scroll_wheel(cx.listener(Self::wheel_capture))
@@ -225,7 +228,7 @@ impl Browser {
                 false,
                 lane,
                 directory_focused,
-                0,
+                (0, incoming),
                 w,
                 cx,
             ));
@@ -288,7 +291,7 @@ impl Browser {
             // their scrollbar in the margin beside them.
             let header = (list && !results)
                 .then(|| self.list_header((self.here().sort, self.here().reversed), cx));
-            let view = self.file_view(results, lane, directory_focused, n, w, cx);
+            let view = self.file_view(results, lane, directory_focused, (n, incoming), w, cx);
             let scrollbar = self
                 .file_scrollbar(results)
                 .map(|bar| bar.right(px(-MARGIN)));
@@ -348,8 +351,9 @@ impl Browser {
             )
     }
 
-    /// The folder's items (or the search results), `n` of them, as Skaera's
-    /// windowed grid or list: only the rows in view are built, and only
+    /// The folder's items (or the search results), `n` of them with those
+    /// still `incoming`, as Skaera's windowed grid or list: only the rows in
+    /// view are built, and only
     /// their pictures are kept and asked for. The views place and fill each
     /// item (grey when it's chosen), tell screen readers what it is and
     /// which one the keyboard is on, draw the rubber band (reaching into
@@ -363,7 +367,7 @@ impl Browser {
         results: bool,
         lane: f32,
         directory_focused: bool,
-        n: usize,
+        (n, incoming): (usize, std::rc::Rc<[crate::progress::Item]>),
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -378,12 +382,6 @@ impl Browser {
             "search-directory"
         } else {
             "directory"
-        };
-        // Once a frame, not once an item: what's still arriving here.
-        let incoming: std::rc::Rc<[crate::progress::Item]> = if results {
-            std::rc::Rc::from([])
-        } else {
-            self.incoming().into()
         };
         let this = cx.weak_entity();
         let item = {

@@ -193,7 +193,9 @@ pub(crate) fn follow(path: &std::path::Path) -> Result<PathBuf, &'static str> {
 }
 impl PartialEq for Item {
     fn eq(&self, other: &Self) -> bool {
-        self.path == other.path && self.entry.inode == other.entry.inode
+        self.path == other.path
+            && self.entry.inode == other.entry.inode
+            && self.entry.version == other.entry.version
     }
 }
 
@@ -246,6 +248,8 @@ struct Page {
     drive: Drive,
     /// Where it was when it was left, in seconds.
     left: Option<f64>,
+    /// How it was set to play then.
+    set: Option<playing::Set>,
     /// The frame there, to show until it's open again and has come to it.
     still: Option<Rc<Still>>,
     /// Whether it can be trimmed or turned, once that's known.
@@ -402,6 +406,14 @@ impl QuickView {
     pub(crate) fn seeking(&self) -> Option<(f64, bool)> {
         match &self.page.content {
             Content::Playing(playing) => Some((playing.scrub.at(), playing.scrub.held())),
+            _ => None,
+        }
+    }
+    /// Whether it plays, or will once it's let go.
+    #[cfg(test)]
+    pub(crate) fn plays(&self) -> Option<bool> {
+        match &self.page.content {
+            Content::Playing(playing) => Some(playing.plays()),
             _ => None,
         }
     }
@@ -633,6 +645,39 @@ impl QuickView {
             self.load_beside(cx);
         }
     }
+    /// The files beside it are others now: some came or went, in the folder.
+    pub(crate) fn neighbours(&mut self, beside: [Option<Item>; 2], cx: &mut Context<Self>) {
+        let now = self
+            .beside
+            .iter()
+            .map(|page| page.as_ref().map(|p| &p.item));
+        if now.eq(beside.iter().map(Option::as_ref)) {
+            return;
+        }
+        let mut had: Vec<Page> = std::mem::take(&mut self.beside)
+            .into_iter()
+            .flatten()
+            .collect();
+        self.beside = beside.map(|item| {
+            let item = item?;
+            let at = had.iter().position(|page| page.item == item);
+            Some(at.map_or_else(|| Page::waiting(item), |at| had.swap_remove(at)))
+        });
+        for page in had {
+            page.let_go(cx);
+        }
+        self.ask_if_edits(cx);
+        self.load_beside_once_here(cx);
+        cx.notify();
+    }
+    #[cfg(test)]
+    pub(crate) fn has_next(&self) -> bool {
+        self.beside[1].is_some()
+    }
+    /// One's being swiped to, or on its way.
+    pub(crate) fn is_turning(&self) -> bool {
+        self.swiping || self.pager.is_moving()
+    }
     /// Finds out which files can be trimmed or turned, and saved: those beside
     /// too, so Edit stays as one goes to another.
     fn ask_if_edits(&mut self, cx: &mut Context<Self>) {
@@ -721,7 +766,7 @@ impl QuickView {
             .find(|page| page.item == *item);
         if let Some(Content::Leaves(leaves)) = page.map(|page| &mut page.content) {
             for old in leaves.turn_up(leaf, wide, picture) {
-                cx.drop_image(old, None);
+                crate::design::let_go_of(old, cx);
             }
             cx.notify();
         }
@@ -749,10 +794,18 @@ impl QuickView {
                 .await;
             let found = opened.is_ok();
             let _ = this.update(cx, |view, cx| {
+                // Gone on from meanwhile, or closed, it isn't heard.
+                let shows = view.page.item == item && !view.is_closing();
                 view.set(&item, cx, |page, _| {
                     page.content = match opened {
                         Ok(opened) => {
                             let mut playing = Playing::new(opened);
+                            if !shows {
+                                playing.player.pause();
+                            }
+                            if let Some(set) = page.set.take() {
+                                playing.set(set);
+                            }
                             if let Some(left) = page.left.take() {
                                 playing.go(left);
                             }
@@ -764,9 +817,13 @@ impl QuickView {
             });
             if let Some(cover) = still.await.flatten() {
                 let _ = this.update(cx, |view, cx| {
-                    view.set(&item, cx, |page, _| {
+                    view.set(&item, cx, |page, cx| {
                         let frame = image::Frame::new(cover);
-                        page.cover = Some(Arc::new(RenderImage::new([frame])));
+                        let cover = Arc::new(RenderImage::new([frame]));
+                        // From when it was open before.
+                        if let Some(old) = page.cover.replace(cover) {
+                            crate::design::let_go_of(old, cx);
+                        }
                     });
                 });
             }
@@ -782,7 +839,9 @@ impl QuickView {
                     }
                     let file = std::fs::File::open(&path).ok()?;
                     let left = || still.strong_count() == 0;
-                    jellyfiche_player::sound::shape(file, SHAPE, left)
+                    // Only its shape is lost if what decodes it gives way.
+                    let shape = || jellyfiche_player::sound::shape(file, SHAPE, left);
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(shape)).ok()?
                 });
                 let this = this.clone();
                 cx.spawn(async move |cx| {
@@ -934,7 +993,14 @@ impl QuickView {
     }
 
     /// A key, before the window's own; whether it was one of this view's.
-    pub(crate) fn key(&mut self, k: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// `held`, it's one that repeats itself.
+    pub(crate) fn key(
+        &mut self,
+        k: &str,
+        held: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         self.wake(w, cx);
         if k == "escape" && self.settings {
             self.toggle_settings(w, cx);
@@ -943,10 +1009,18 @@ impl QuickView {
         }
         if self.edits() {
             match k {
-                "escape" => self.stop_edit(cx),
-                "space" => _ = self.play_part(),
+                "escape" => self.cancel_edit(cx),
                 "tab" => return false,
+                "enter" | "space" if self.on_a_button(w) => return false,
+                "space" if held => {}
+                "space" => {
+                    self.focus.focus(w);
+                    self.play_part();
+                }
                 // No other file, nor its app, until it's done.
+                "left" | "right" | "up" | "down" | "pageup" | "pagedown" | "home" | "end"
+                | "enter"
+                    if !self.focus.is_focused(w) => {}
                 _ if !self.focus.is_focused(w) => return false,
                 "left" | "right" | "," | "." => {
                     let by = if matches!(k, "left" | ",") { -1 } else { 1 };
@@ -959,17 +1033,30 @@ impl QuickView {
             cx.notify();
             return true;
         }
+        let on_a_button = self.on_a_button(w);
         let Some(playing) = self.playing() else {
             return false;
         };
         match k {
-            "space" => playing.toggle(),
+            // One of its buttons hears it itself, as it's let go.
+            "space" if on_a_button => return false,
+            // The one that opened it may be down still.
+            "space" if held => return true,
+            "space" => {
+                playing.toggle();
+                self.focus.focus(w);
+            }
             "," => playing.step(-1),
             "." => playing.step(1),
             _ => return false,
         }
         cx.notify();
         true
+    }
+    /// The keyboard was moved to one of its controls. One that was only
+    /// pressed with the pointer has it too, but it isn't to be pressed again.
+    fn on_a_button(&self, w: &Window) -> bool {
+        !self.focus.is_focused(w) && w.focus_was_visible()
     }
     fn send(&self, cmd: Cmd, w: &mut Window, cx: &mut Context<Self>) {
         let browser = self.browser.clone();
@@ -1439,6 +1526,10 @@ impl QuickView {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // Nothing goes on behind a menu.
+        if self.menu_open(cx) {
+            return false;
+        }
         if self.finger_edits(event, w, cx) {
             return true;
         }
@@ -1666,7 +1757,10 @@ impl QuickView {
             Content::Text(text) => {
                 self.lines(text, std::ptr::eq(page, &self.page), &page.scroll, &style)
             }
-            Content::Locked(lock) => self.lock(lock, place, &style, w, cx),
+            Content::Locked(lock) => {
+                let shows = std::ptr::eq(page, &self.page);
+                self.lock(lock, shows, place, &style, w, cx)
+            }
             Content::Leaves(leaves) => self.leaves(leaves, small, &page.scroll, &style, cx),
             Content::Playing(playing) if playing.picture().is_some() => {
                 let (view, item) = (cx.entity().downgrade(), page.item.clone());
@@ -1792,7 +1886,9 @@ impl QuickView {
     ) -> AnyElement {
         let entry = &page.item.entry;
         let opens = !entry.directory && !matches!(page.item.kind(), "video" | "music" | "image");
-        let opens = opens.then(|| self.does("Open with", Cmd::Launch(entry.clone(), true), cx));
+        let shows = std::ptr::eq(page, &self.page);
+        let open = Cmd::Launch(entry.clone(), true);
+        let opens = opens.then(|| self.does("Open with", open, shows, cx));
         place
             .flex_col()
             .gap(px(20.))
@@ -1960,22 +2056,33 @@ impl QuickView {
         self.page.open_leaves(cx);
         cx.notify();
     }
+    /// The ring a file's own controls have. Those of the files beside the one
+    /// shown are called the same, so the focus would be on them too: they
+    /// have one that's never drawn.
+    fn ring_for(&self, shows: bool) -> skaera::widgets::focus::Ring {
+        match shows {
+            true => self.ring.clone(),
+            false => skaera::widgets::focus::Ring::default(),
+        }
+    }
     /// A PDF's password, asked for in its place.
     fn lock(
         &self,
         lock: &Lock,
+        shows: bool,
         place: Div,
         style: &Style,
         w: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ring = self.ring_for(shows);
         let field = PasswordEntry::new("quick-password", lock.field.clone())
             .error(
                 lock.wrong
                     .then_some("That password isn't right. Try again."),
             )
             .touch(self.touch)
-            .focus_ring(&self.ring)
+            .focus_ring(&ring)
             .build(style, w, cx);
         let empty = lock.field.read(cx).text().is_empty();
         let open = Button::new("quick-unlock")
@@ -1986,10 +2093,12 @@ impl QuickView {
             .on_click(cx.listener(|view, _, _, cx| view.unlock(cx)))
             .build(style)
             .debug_selector(|| "quick-unlock".into());
-        let open = self.ring.control(open, "quick-unlock".into(), 10., cx);
-        let button = self.ring.handle("quick-unlock".into(), cx);
+        let open = ring.control(open, "quick-unlock".into(), 10., cx);
+        let button = ring.handle("quick-unlock".into(), cx);
         let typed = lock.field.read(cx).focus_handle(cx);
-        self.holding.borrow_mut().extend([button, typed]);
+        if shows {
+            self.holding.borrow_mut().extend([button, typed]);
+        }
         let form = div()
             .w(px((self.room.width - 2. * MARGIN).min(300.)))
             .flex()
@@ -2016,7 +2125,7 @@ impl QuickView {
             // Stretched while it zooms, and drawn afresh once that's done.
             if !self.zoom.is_moving() {
                 for gone in leaves.look(down(&self.page.scroll) - HEADER) {
-                    cx.drop_image(gone, None);
+                    crate::design::let_go_of(gone, cx);
                 }
             }
         }
@@ -2025,7 +2134,7 @@ impl QuickView {
                 leaves.fit(room, 1.);
                 leaves.aside = 0.;
                 for gone in leaves.look(down(&page.scroll) - HEADER) {
-                    cx.drop_image(gone, None);
+                    crate::design::let_go_of(gone, cx);
                 }
             }
         }
@@ -2476,7 +2585,7 @@ impl QuickView {
             .child(self.round(
                 "quick-close",
                 "window-close",
-                if self.finds() { "Close Find" } else { "Close" },
+                if self.finds() { "Close find" } else { "Close" },
                 cx,
                 |view, w, cx| match view.finds() {
                     true => view.stop_find(w, cx),
@@ -2524,7 +2633,7 @@ impl Page {
     fn drop_finer(&mut self, cx: &mut App) {
         self._finer = None;
         if let Some(image) = self.finer.take() {
-            cx.drop_image(image, None);
+            crate::design::let_go_of(image, cx);
         }
     }
     fn ask_if_edits(&mut self, cx: &mut Context<QuickView>) {
@@ -2548,7 +2657,9 @@ impl Page {
                     let kind = match video {
                         true => std::fs::File::open(&path)
                             .is_ok_and(|file| jellyfiche_player::trim::can(&file)),
-                        false => path.file_name().is_some_and(edited::turns),
+                        false => {
+                            path.file_name().is_some_and(edited::turns) && !edited::moves(&path)
+                        }
                     };
                     kind && edited::may_save(&path)
                 })
@@ -2633,6 +2744,7 @@ impl Page {
             scroll: Default::default(),
             drive: Drive::default(),
             left: None,
+            set: None,
             still: None,
             edits: None,
             app: None,
@@ -2725,7 +2837,7 @@ impl Page {
                         if let Content::Picture(still) =
                             std::mem::replace(&mut page.content, Content::Picture(moving))
                         {
-                            cx.drop_image(still, None);
+                            crate::design::let_go_of(still, cx);
                         }
                     });
                 });
@@ -2851,6 +2963,7 @@ impl Page {
                     }
                 });
             });
+            let mut told = std::collections::HashSet::new();
             loop {
                 while asked.is_empty() {
                     let next = this.update(cx, |view, _| {
@@ -2890,6 +3003,20 @@ impl Page {
                 let Ok(wanted) = asked.recv().await else {
                     return;
                 };
+                // Something's looked for: in scans gone by unread too. Asked
+                // each time, as word of it may have been overtaken.
+                let sought = this.update(cx, |view, _| {
+                    view.leaves_of(&item).map(|leaves| leaves.sought_scans())
+                });
+                let sought = sought.ok().flatten().unwrap_or_default();
+                if sought.is_empty() {
+                    told.clear();
+                }
+                for page in sought {
+                    if told.insert(page) {
+                        let _ = scans.try_send(page);
+                    }
+                }
                 for (page, wide) in wanted {
                     let drawing = cx.background_executor().spawn(async move {
                         let picture = leaves::draw(&mut pdf, page, wide);
@@ -2949,12 +3076,13 @@ impl Page {
         {
             self._task = None;
             for gone in leaves.rest(down(&self.scroll) - HEADER) {
-                cx.drop_image(gone, None);
+                crate::design::let_go_of(gone, cx);
             }
         }
         let playing = matches!(self.content, Content::Playing(_));
         if let Content::Playing(playing) = &self.content {
             let at = playing.scrub.at();
+            self.set = Some(playing.as_set());
             // At its end, it starts over.
             self.left = (at < playing.length - 2. * playing.frame()).then_some(at);
             // One that never came to it is still at the last.
@@ -2969,7 +3097,7 @@ impl Page {
         self.drop_finer(cx);
         self.content.let_go(cx);
         if let Some(cover) = self.cover {
-            cx.drop_image(cover, None);
+            crate::design::let_go_of(cover, cx);
         }
     }
 }
@@ -2977,10 +3105,10 @@ impl Page {
 impl Content {
     fn let_go(self, cx: &mut App) {
         if let Content::Picture(image) = self {
-            cx.drop_image(image, None);
+            crate::design::let_go_of(image, cx);
         } else if let Content::Leaves(leaves) = self {
             for strip in leaves.drawn.into_values().flat_map(|(_, strips)| strips) {
-                cx.drop_image(strip, None);
+                crate::design::let_go_of(strip, cx);
             }
         }
     }

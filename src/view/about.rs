@@ -33,7 +33,6 @@ const PROJECT_CREDITS: &[(&str, &str)] = &[
         "image, png, resvg, heic-rs, rav1d, rust_h264 and rusty_vp9",
     ),
     ("Archives", "zip, tar, sevenz-rust2 and unrar-rs"),
-    ("Folder monitoring", "notify"),
     ("Preview sandbox", "seccompiler"),
 ];
 

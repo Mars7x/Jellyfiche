@@ -165,7 +165,10 @@ pub fn path() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::other("No user configuration directory"))
 }
 fn invalid() -> io::Error {
-    io::Error::other("Unrecognized Jellyfiche settings")
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "Unrecognized Jellyfiche settings",
+    )
 }
 fn key(sort: Sort) -> &'static str {
     match sort {
@@ -315,10 +318,9 @@ pub fn load(path: &Path) -> io::Result<Preferences> {
             let (width, height) = value.split_once(',').ok_or_else(invalid)?;
             let width: u32 = width.parse().map_err(|_| invalid())?;
             let height: u32 = height.parse().map_err(|_| invalid())?;
-            if !(320..=32768).contains(&width) || !(320..=32768).contains(&height) {
-                return Err(invalid());
-            }
-            Some((width, height))
+            // A size no window should open at is no reason to lose the rest.
+            let fits = |side| (320..=32768).contains(&side);
+            (fits(width) && fits(height)).then_some((width, height))
         }
     } else {
         None
@@ -487,6 +489,9 @@ pub fn save(path: &Path, preferences: &Preferences) -> io::Result<()> {
     if bytes.len() as u64 > MAX_BYTES {
         return Err(io::Error::other("Settings size limit reached"));
     }
+    // A link to settings kept elsewhere stays one.
+    let linked = fs::canonicalize(path);
+    let path = linked.as_deref().unwrap_or(path);
     let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     fs::create_dir_all(parent)?;
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
@@ -494,6 +499,66 @@ pub fn save(path: &Path, preferences: &Preferences) -> io::Result<()> {
     temp.as_file().sync_all()?;
     temp.persist(path)?;
     File::open(parent)?.sync_all()
+}
+/// Saves what a window changed, from `before` to `after`, and gives what the
+/// settings now are: another window may have changed others since this one
+/// read them. Settings that can't be read are kept beside, as `.bak`.
+pub fn change(path: &Path, before: &Preferences, after: &Preferences) -> io::Result<Preferences> {
+    let mut now = match load(path) {
+        Ok(now) => now,
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+            fs::copy(path, path.with_extension("bak"))?;
+            before.clone()
+        }
+        Err(error) => return Err(error),
+    };
+    macro_rules! take {
+        ($($field:ident),*) => {$(
+            if before.$field != after.$field {
+                now.$field = after.$field.clone();
+            }
+        )*};
+    }
+    take!(
+        show_extensions,
+        show_hidden,
+        hide_thumbnails,
+        window_size,
+        default_sort,
+        custom_default,
+        grid_zoom,
+        double_click,
+        taps_open,
+        clicks_preview
+    );
+    let changed = before.places_changed ^ after.places_changed;
+    now.places_changed = now.places_changed & !changed | after.places_changed & changed;
+    for folder in before.directories.keys().chain(after.directories.keys()) {
+        let sorted = after.directories.get(folder);
+        if before.directories.get(folder) != sorted {
+            match sorted {
+                // Two windows' together may be more than are kept; what's
+                // saved must be what can be read again.
+                Some(order) => {
+                    let _ = now.set_directory(folder.clone(), *order);
+                }
+                None => {
+                    now.directories.remove(folder);
+                }
+            }
+        }
+    }
+    for hidden in before
+        .recent_hidden
+        .symmetric_difference(&after.recent_hidden)
+    {
+        match after.recent_hidden.contains(hidden) {
+            true => now.recent_hidden.insert(hidden.clone()),
+            false => now.recent_hidden.remove(hidden),
+        };
+    }
+    save(path, &now)?;
+    Ok(now)
 }
 /// Keeps the window's size beside the settings already in the file. Nothing is
 /// written when it's the size there; settings that can't be read are left as
@@ -533,6 +598,80 @@ mod tests {
         fs::write(&path, "not settings").unwrap();
         assert!(save_window_size(&path, (900, 700)).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "not settings");
+    }
+    #[test]
+    fn an_odd_window_size_loses_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings");
+        let mut prefs = Preferences {
+            show_hidden: true,
+            window_size: Some((900, 200)),
+            ..Preferences::default()
+        };
+        save(&path, &prefs).unwrap();
+        prefs.window_size = None;
+        assert_eq!(load(&path).unwrap(), prefs);
+    }
+    #[test]
+    fn linked_settings_stay_linked() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, kept) = (dir.path().join("settings"), dir.path().join("kept"));
+        fs::write(&kept, "").unwrap();
+        std::os::unix::fs::symlink(&kept, &path).unwrap();
+        save(&path, &Preferences::default()).unwrap();
+        assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
+        assert_eq!(load(&kept).unwrap(), Preferences::default());
+    }
+    #[test]
+    fn two_windows_never_save_more_than_can_be_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings");
+        let start = Preferences::default();
+        for window in ["a", "b"] {
+            let mut own = start.clone();
+            for at in 0..MAX_DIRECTORIES - 1 {
+                let folder = format!("/{window}/{at}").into();
+                own.set_directory(folder, SortOrder::default()).unwrap();
+            }
+            change(&path, &start, &own).unwrap();
+        }
+        assert_eq!(load(&path).unwrap().folder_orders(), MAX_DIRECTORIES);
+    }
+    #[test]
+    fn two_windows_keep_each_others_settings() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("settings");
+        let start = Preferences::default();
+        let mut one = start.clone();
+        one.show_hidden = true;
+        one.places_changed = 0b1;
+        one.set_directory("/a".into(), SortOrder::default())
+            .unwrap();
+        one.set_hidden_from_recent("/a".into(), true);
+        let one = change(&path, &start, &one).unwrap();
+        // The other window read them before that.
+        let mut two = start.clone();
+        two.double_click = true;
+        two.places_changed = 0b10;
+        two.set_directory("/b".into(), SortOrder::default())
+            .unwrap();
+        let both = change(&path, &start, &two).unwrap();
+        assert!(both.show_hidden && both.double_click);
+        assert_eq!((both.places_changed, both.folder_orders()), (0b11, 2));
+        assert!(both.hidden_from_recent(Path::new("/a/x")));
+        assert_eq!(load(&path).unwrap(), both);
+        // What was taken away goes, and nothing else.
+        let mut none = one.clone();
+        none.clear_folder_orders();
+        none.set_hidden_from_recent("/a".into(), false);
+        let left = change(&path, &one, &none).unwrap();
+        assert!(left.double_click && !left.hidden_from_recent(Path::new("/a/x")));
+        assert_eq!(left.folder_orders(), 1);
+        // What can't be read is kept.
+        fs::write(&path, "version=99\nnew=thing\n").unwrap();
+        assert!(change(&path, &start, &two).unwrap().double_click);
+        let kept = fs::read_to_string(path.with_extension("bak")).unwrap();
+        assert_eq!(kept, "version=99\nnew=thing\n");
     }
     #[test]
     fn legacy_folder_preferences_are_read_and_omitted_on_save() {
@@ -705,9 +844,17 @@ mod tests {
         save(&path, &prefs).unwrap();
         assert_eq!(load(&path).unwrap(), prefs);
         let valid = fs::read_to_string(&path).unwrap();
-        for dimensions in ["0,777", "1333,0", "999999,777", "NaN,777", "1333"] {
+        let mut without = prefs.clone();
+        without.window_size = None;
+        for (dimensions, readable) in [
+            ("0,777", true),
+            ("1333,0", true),
+            ("999999,777", true),
+            ("NaN,777", false),
+            ("1333", false),
+        ] {
             fs::write(&path, valid.replace("1333,777", dimensions)).unwrap();
-            assert!(load(&path).is_err());
+            assert_eq!(load(&path).ok(), readable.then(|| without.clone()));
         }
     }
     #[test]

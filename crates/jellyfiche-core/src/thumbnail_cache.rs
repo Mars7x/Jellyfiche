@@ -1,5 +1,4 @@
 //! Private PNGs are parsed only in a contained worker. Publication is best effort.
-use md5::{Digest, Md5};
 use std::{
     fs::{self, File},
     io::{self, Write},
@@ -42,7 +41,7 @@ impl Source {
             return None;
         }
         let uri = url::Url::from_file_path(path).ok()?.to_string();
-        let name = format!("{:x}.png", Md5::digest(uri.as_bytes()));
+        let name = format!("{}.png", crate::md5::hex(uri.as_bytes()));
         Some(Self {
             uri,
             mtime: m.mtime().to_string(),

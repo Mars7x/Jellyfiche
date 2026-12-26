@@ -170,8 +170,14 @@ pub fn apply(
         .map(|(item, name)| (item.name.clone(), item.inode, name.clone()))
         .collect();
     let mut spare = 0;
+    // What stepped aside, and what it was called: the first of those pending,
+    // until it has its new name.
+    let mut aside: Option<(OsString, OsString)> = None;
+    // Those renamed since, whose places it may need back.
+    let mut since: Vec<(OsString, u64, OsString)> = Vec::new();
     while !pending.is_empty() {
-        if cancelled() {
+        // Not with one out of its place: a swap is finished first.
+        if aside.is_none() && cancelled() {
             return Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled"));
         }
         // One whose new name no other pending item holds can go now.
@@ -184,20 +190,43 @@ pub fn apply(
         match free {
             Some(i) => {
                 let (current, inode, name) = pending.remove(i);
-                crate::operations::rename(parent, &current, inode, &name)?;
+                let is_aside = aside.as_ref().is_some_and(|(at, _)| *at == current);
+                if let Err(error) = crate::operations::rename(parent, &current, inode, &name) {
+                    // None's left under a name nobody gave it.
+                    for (was, inode, name) in since.iter().rev() {
+                        let _ = crate::operations::rename(parent, name, *inode, was);
+                    }
+                    if let Some((at, was)) = &aside {
+                        let inode = match is_aside {
+                            true => inode,
+                            false => pending
+                                .iter()
+                                .find(|(current, ..)| current == at)
+                                .map_or(0, |(_, inode, _)| *inode),
+                        };
+                        let _ = crate::operations::rename(parent, at, inode, was);
+                    }
+                    return Err(error);
+                }
+                if is_aside {
+                    aside = None;
+                    since.clear();
+                } else if aside.is_some() {
+                    since.push((current, inode, name));
+                }
             }
             None => {
                 // Every one waits on another: a swap. One steps aside.
                 let (current, inode, _) = &mut pending[0];
-                let aside = loop {
+                let place = loop {
                     spare += 1;
                     let candidate = OsString::from(format!(".jellyfiche-renaming-{spare}"));
                     if !parent.join(&candidate).exists() {
                         break candidate;
                     }
                 };
-                crate::operations::rename(parent, current, *inode, &aside)?;
-                *current = aside;
+                crate::operations::rename(parent, current, *inode, &place)?;
+                aside = Some((place.clone(), std::mem::replace(current, place)));
             }
         }
     }
@@ -349,6 +378,18 @@ mod tests {
             std::fs::read_dir(d.path()).unwrap().count(),
             3,
             "no names left aside"
+        );
+        // One that's been replaced can't be renamed: those already renamed go
+        // back, and none is left under a name nobody gave it.
+        let mut stale = list.clone();
+        for item in &mut stale {
+            item.inode = inode(item.name.to_str().unwrap());
+        }
+        stale[1].inode += 1;
+        assert!(apply(d.path(), &stale, &names, || false).is_err());
+        assert_eq!(
+            (read("a.txt"), read("b.txt"), read("c.txt")),
+            ("C".into(), "A".into(), "B".into())
         );
         // Undone as one batch, every name returns.
         let history = crate::undo::History::default();

@@ -3,8 +3,8 @@
 //! The view is live, with nothing to refresh by hand: a folder on a network
 //! filesystem, where inotify hears only this machine's own changes, is
 //! polled instead.
+use crate::folder_watch::Watch;
 use async_channel::{Receiver, Sender};
-use notify::{Event, EventKind, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher};
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -28,38 +28,25 @@ impl Watches {
         let queue = pending.clone();
         let current = epoch.clone();
         thread::spawn(move || {
-            let mut active: Option<Box<dyn Watcher + Send>> = None;
+            let mut active: Option<Watch> = None;
             while let Ok((id, path)) = queue.recv_blocking() {
                 drop(active.take());
                 let events_for_attach = changed.clone();
                 let changed = changed.clone();
                 let dirty = dirty_watch.clone();
                 let generation = current.clone();
-                let handler = move |result: notify::Result<Event>| {
-                    if result.is_ok_and(|ev| matches!(ev.kind, EventKind::Access(_))) {
-                        return;
-                    }
+                let heard = move || {
                     if generation.load(Ordering::Acquire) == id {
                         dirty.store(true, Ordering::Release);
                         let _ = changed.try_send(());
                     }
                 };
-                let watcher: Option<Box<dyn Watcher + Send>> = if remote(&path) {
-                    PollWatcher::new(
-                        handler,
-                        notify::Config::default().with_poll_interval(POLL_INTERVAL),
-                    )
-                    .ok()
-                    .map(|w| Box::new(w) as _)
-                } else {
-                    notify::recommended_watcher(handler)
-                        .ok()
-                        .map(|w: RecommendedWatcher| Box::new(w) as _)
+                let watch = match remote(&path) {
+                    true => Watch::looking(path, POLL_INTERVAL, heard),
+                    false => Watch::begin([path], move |_, _| heard()),
                 };
-                if let Some(mut watcher) = watcher
-                    && watcher.watch(&path, RecursiveMode::NonRecursive).is_ok()
-                {
-                    active = Some(watcher);
+                if let Ok(watch) = watch {
+                    active = Some(watch);
                     current.store(id, Ordering::Release);
                     // Close the initial enumeration/watch registration race.
                     let _ = events_for_attach.try_send(());

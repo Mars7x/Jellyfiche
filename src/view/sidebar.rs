@@ -452,7 +452,7 @@ impl Browser {
                     let properties = place_menu.iter().flatten();
                     if let Some((_, cmd)) = properties
                         .into_iter()
-                        .find(|(_, cmd)| matches!(cmd, Cmd::Inspect(_)))
+                        .find(|(_, cmd)| matches!(cmd, Cmd::InspectPlace(_)))
                         && !e.is_held
                     {
                         this.dispatch(cmd.clone(), w, cx);
@@ -539,9 +539,7 @@ impl Browser {
             "Open terminal here".to_string(),
             Cmd::OpenTerminal(path.to_path_buf()),
         ));
-        if let Some(entry) = properties_entry(path) {
-            rows.push(("Properties".into(), Cmd::Inspect(entry)));
-        }
+        rows.push(("Properties".into(), Cmd::InspectPlace(path.to_path_buf())));
         if self.places.iter().any(|p| p.bookmark && p.path == path) {
             rows.push(("Unpin from sidebar".into(), Cmd::Unpin(path.to_path_buf())));
         }
@@ -560,9 +558,7 @@ impl Browser {
                 "Open terminal here".into(),
                 Cmd::OpenTerminal(mount.clone()),
             ));
-            if let Some(entry) = properties_entry(mount) {
-                rows.push(("Properties".into(), Cmd::Inspect(entry)));
-            }
+            rows.push(("Properties".into(), Cmd::InspectPlace(mount.clone())));
             // An internal disk's volume unmounts; the disk stays put.
             let leave = if d.internal { "Unmount" } else { "Eject" };
             rows.push((leave.into(), Cmd::Eject(d.id.clone())));
@@ -572,17 +568,4 @@ impl Browser {
         }
         rows
     }
-}
-/// An entry Properties can open for a sidebar folder. It is named by its full
-/// path, which Properties joins onto the current folder unchanged.
-fn properties_entry(path: &Path) -> Option<Entry> {
-    use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::symlink_metadata(path).ok()?;
-    Some(Entry {
-        name: path.as_os_str().to_os_string(),
-        inode: meta.ino(),
-        directory: meta.is_dir(),
-        link: meta.is_symlink(),
-        version: None,
-    })
 }
