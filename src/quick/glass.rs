@@ -1,5 +1,6 @@
 //! The glass the quick view's controls are made of: the picture behind them,
-//! blurred. It's the only blur in Jellyfiche (docs/design.md).
+//! blurred. With the panels opened from them, which are Skaera's, it's the only blur in
+//! Jellyfiche (docs/design.md).
 use skaera::{Div, Rgba, div, prelude::*, px, rgba};
 
 pub(super) const RIM: u32 = 0xffffff1c;

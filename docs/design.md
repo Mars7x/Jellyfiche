@@ -115,7 +115,8 @@ named one, a dot between words, or an icon that doesn't ship.
 ## Quick look
 
 - The file is all there is: edge to edge, on plain black, in the light theme too.
-- Its controls are on blurred glass, so they can be read over any picture. This is
+- Its controls, and the panel and menus they open, are on blurred glass, so they can
+  be read over any picture. This is
   the only blur in Jellyfiche. They fade a moment after the last move, and once a
   video plays, unless one is in use.
 - Pixel art is enlarged with its squares sharp.

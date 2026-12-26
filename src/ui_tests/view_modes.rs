@@ -240,8 +240,7 @@ fn the_view_follows_the_selection_into_a_new_sort(cx: &mut TestAppContext) {
     );
 }
 
-/// On the very line between two rows, the pointer is over both: the first
-/// has it. (Each taking it from the other, the window never stopped drawing.)
+/// On the very line between two rows, the pointer is on the second alone. (Each taking it from the other, the window never stopped drawing.)
 #[skaera::test]
 fn the_pointer_between_two_rows_is_on_one(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
@@ -264,11 +263,11 @@ fn the_pointer_between_two_rows_is_on_one(cx: &mut TestAppContext) {
     let line = skaera::point(row.center().x, row.bottom());
     w.simulate_mouse_move(line, None, Default::default());
     w.run_until_parked();
-    assert_eq!(on(w).as_deref(), Some("a.txt".as_ref()));
-    w.simulate_mouse_move(next.center(), None, Default::default());
-    w.run_until_parked();
     assert_eq!(on(w).as_deref(), Some("b.txt".as_ref()));
+    w.simulate_mouse_move(row.center(), None, Default::default());
+    w.run_until_parked();
+    assert_eq!(on(w).as_deref(), Some("a.txt".as_ref()));
     w.simulate_mouse_move(line, None, Default::default());
     w.run_until_parked();
-    assert_eq!(on(w).as_deref(), Some("a.txt".as_ref()));
+    assert_eq!(on(w).as_deref(), Some("b.txt".as_ref()));
 }

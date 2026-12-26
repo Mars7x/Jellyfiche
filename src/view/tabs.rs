@@ -68,6 +68,36 @@ impl FolderTabs {
     }
 }
 
+/// What a window has from the one its tab came out of.
+struct Like {
+    preferences: preferences::Preferences,
+    settings_path: Option<PathBuf>,
+    gio: Option<String>,
+    recent: (Option<PathBuf>, Vec<PathBuf>, Option<PathBuf>),
+    /// Until it has found them itself.
+    places: (Vec<drives::Volume>, Vec<crate::network::Share>),
+    trash_home: Option<PathBuf>,
+    ui_font: SharedString,
+}
+
+impl Like {
+    fn give(self, browser: &mut Browser) {
+        browser.set_saved_preferences(self.preferences.clone());
+        browser.show_extensions = self.preferences.show_extensions;
+        browser.preferences = self.preferences;
+        browser.settings_path = self.settings_path;
+        browser.gio = self.gio;
+        (
+            browser.recent_file,
+            browser.recent_sandboxes,
+            browser.recent_downloads,
+        ) = self.recent;
+        (browser.drives, browser.shares) = self.places;
+        browser.trash_home = self.trash_home;
+        browser.ui_font = self.ui_font;
+    }
+}
+
 impl KeptTab {
     fn new(path: PathBuf, like: &Browsing) -> Self {
         let mut here = Browsing::new(path);
@@ -305,6 +335,64 @@ impl Browser {
         }
     }
 
+    /// Finds the phones and shares there are, and what the desktop keeps a
+    /// record of, as every window does for itself.
+    pub(crate) fn look_about(&mut self, cx: &mut Context<Self>) {
+        self.refresh_shares(cx);
+        self.watch_devices(cx);
+        self.check_file_history(cx);
+    }
+
+    fn like(&self) -> Like {
+        Like {
+            preferences: self.preferences.clone(),
+            settings_path: self.settings_path.clone(),
+            gio: self.gio.clone(),
+            recent: (
+                self.recent_file.clone(),
+                self.recent_sandboxes.clone(),
+                self.recent_downloads.clone(),
+            ),
+            places: (self.drives.clone(), self.shares.clone()),
+            trash_home: self.trash_home.clone(),
+            ui_font: self.ui_font.clone(),
+        }
+    }
+
+    /// Gives the tab numbered `id` a window of its own: `own`, which was
+    /// opened for it. It has its own settings and Undo from then on, as one
+    /// Jellyfiche beside another has.
+    pub(crate) fn move_out(
+        browser: &WeakEntity<Browser>,
+        from: AnyWindowHandle,
+        id: u64,
+        own: &mut Window,
+        cx: &mut App,
+    ) {
+        let taken = from.update(cx, |_, w, cx| {
+            browser.update(cx, |s, cx| {
+                let tab = s.take_tab(id, w, cx)?;
+                Some((tab, s.like()))
+            })
+        });
+        // Closed as it was let go: there's nothing to show.
+        let Ok(Ok(Some((tab, like)))) = taken else {
+            return own.remove_window();
+        };
+        own.replace_root(cx, |w, cx| {
+            let path = tab.here.path.clone();
+            let order = like.preferences.for_directory(&path);
+            let initial = jobs::InitialScan::configured(&path, order, tab.here.hidden);
+            let mut browser = Browser::with_scan(path, initial, w, cx);
+            like.give(&mut browser);
+            browser.look_about(cx);
+            let first = browser.tabs.id(0);
+            browser.put_tab(id, tab, 1, w, cx);
+            browser.take_tab(first, w, cx);
+            browser
+        });
+    }
+
     /// Takes over the tabs of a side that's closing, after its own, if it
     /// had several; a lone folder goes with its side. The number of the one
     /// it showed.
@@ -388,9 +476,15 @@ impl Browser {
         }
     }
 
-    /// The strip under the header, `width` points wide.
-    pub(super) fn tab_strip(&mut self, width: f32, cx: &mut Context<Self>) -> Option<Div> {
-        if !self.tabs_shown() {
+    /// The strip under the header, `width` points wide. It opens and closes by
+    /// itself with the second tab.
+    pub(super) fn tab_strip(
+        &mut self,
+        width: f32,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        if self.phone {
             return None;
         }
         let style = cx.global::<skaera::widgets::Style>().clone();
@@ -407,6 +501,7 @@ impl Browser {
             )
             .active(self.tabs.shown)
             .touch(self.touch)
+            .below(SPACE_S)
             .label("Folders")
             .list_open(self.menu_button_open(LIST))
             .on_activate(cx.listener(move |s, index: &usize, w, cx| {
@@ -424,6 +519,24 @@ impl Browser {
                     s.adopt_tab(id, *index, w, cx);
                 }
             }))
+            .on_detach(
+                {
+                    let browser = cx.entity().downgrade();
+                    move |_, cx| {
+                        let size = browser.read_with(cx, |s, _| s.preferences.window_size);
+                        let size = size.ok().flatten().unwrap_or(crate::WINDOW_SIZE);
+                        crate::window_options(size, cx)
+                    }
+                },
+                {
+                    let (browser, from) = (cx.entity().downgrade(), w.window_handle());
+                    move |tab: &DraggedTab, own, cx| {
+                        if let Some(id) = tab_number(tab) {
+                            Browser::move_out(&browser, from, id, own, cx);
+                        }
+                    }
+                },
+            )
             .on_list({
                 let browser = cx.entity().downgrade();
                 move |w, cx| {
@@ -454,13 +567,7 @@ impl Browser {
             });
         // The side not in use dims its tabs, as its location.
         let opacity = if self.pane_in_use(cx) { 1. } else { 0.5 };
-        Some(
-            div()
-                .flex_none()
-                .pb(px(SPACE_S))
-                .opacity(opacity)
-                .child(bar),
-        )
+        Some(div().flex_none().opacity(opacity).child(bar))
     }
 
     /// While a tab is dragged: where letting it go puts it on the other

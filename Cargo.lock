@@ -253,7 +253,7 @@ dependencies = [
  "polling",
  "rustix",
  "slab",
- "windows-sys 0.61.2",
+ "windows-sys",
 ]
 
 [[package]]
@@ -322,7 +322,7 @@ dependencies = [
  "rustix",
  "signal-hook-registry",
  "slab",
- "windows-sys 0.61.2",
+ "windows-sys",
 ]
 
 [[package]]
@@ -433,6 +433,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
+name = "base64"
+version = "0.23.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+
+[[package]]
 name = "bit-set"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -462,19 +468,17 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 [[package]]
 name = "blade-graphics"
 version = "0.7.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.25#6d10ad9ce0115ec8b8c7db547aeb3c07764bab93"
+source = "git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190#d32defcc541315ac1581317ae6f269f53a4df190"
 dependencies = [
  "ash",
  "ash-window",
  "bitflags 2.13.2",
  "bytemuck",
- "codespan-reporting",
  "gpu-alloc",
  "gpu-alloc-ash",
+ "libloading",
  "log",
  "mint",
- "naga",
- "once_cell",
  "raw-window-handle",
  "slab",
 ]
@@ -482,7 +486,7 @@ dependencies = [
 [[package]]
 name = "blade-macros"
 version = "0.3.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.25#6d10ad9ce0115ec8b8c7db547aeb3c07764bab93"
+source = "git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190#d32defcc541315ac1581317ae6f269f53a4df190"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -492,11 +496,10 @@ dependencies = [
 [[package]]
 name = "blade-util"
 version = "0.3.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.25#6d10ad9ce0115ec8b8c7db547aeb3c07764bab93"
+source = "git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190#d32defcc541315ac1581317ae6f269f53a4df190"
 dependencies = [
  "blade-graphics",
  "bytemuck",
- "profiling",
 ]
 
 [[package]]
@@ -852,18 +855,17 @@ dependencies = [
 [[package]]
 name = "cosmic-text"
 version = "0.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
+source = "git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190#d32defcc541315ac1581317ae6f269f53a4df190"
 dependencies = [
  "bitflags 2.13.2",
- "fontdb",
+ "fontdb 0.24.0",
  "harfrust",
  "linebender_resource_handle",
  "log",
  "rangemap",
  "rustc-hash 2.1.5",
  "self_cell",
- "skrifa 0.40.0",
+ "skrifa 0.44.0",
  "smol_str",
  "swash",
  "sys-locale",
@@ -1105,17 +1107,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.60.2",
-]
-
-[[package]]
-name = "etagere"
-version = "0.2.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc89bf99e5dc15954a60f707c1e09d7540e5cd9af85fa75caa0b510bc08c5342"
-dependencies = [
- "euclid",
- "svg_fmt",
+ "windows-sys",
 ]
 
 [[package]]
@@ -1285,15 +1277,6 @@ dependencies = [
 
 [[package]]
 name = "font-types"
-version = "0.11.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b38ad915f6dadd993ced50848a8291a543bd41ca62bc10740d5e64e2ab4cfd7"
-dependencies = [
- "bytemuck",
-]
-
-[[package]]
-name = "font-types"
 version = "0.12.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d"
@@ -1303,11 +1286,11 @@ dependencies = [
 
 [[package]]
 name = "fontconfig-parser"
-version = "0.5.8"
+version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bbc773e24e02d4ddd8395fd30dc147524273a83e54e0f312d986ea30de5f5646"
+checksum = "371ed091fc542446597d799cc6fe2839f763edd49b89208b4cad2973674452dd"
 dependencies = [
- "roxmltree",
+ "roxmltree 0.21.3",
 ]
 
 [[package]]
@@ -1322,6 +1305,19 @@ dependencies = [
  "slotmap",
  "tinyvec",
  "ttf-parser",
+]
+
+[[package]]
+name = "fontdb"
+version = "0.24.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2660c5e9157bf76d2db1294e4a9feba604ef610819a3b591088d0d8392a3290f"
+dependencies = [
+ "fontconfig-parser",
+ "log",
+ "memmap2",
+ "slotmap",
+ "tinyvec",
 ]
 
 [[package]]
@@ -1536,9 +1532,9 @@ dependencies = [
 
 [[package]]
 name = "grid"
-version = "0.18.0"
+version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12101ecc8225ea6d675bc70263074eab6169079621c2186fe0c66590b2df9681"
+checksum = "b40ca9252762c466af32d0b1002e91e4e1bc5398f77455e55474deb466355ff5"
 
 [[package]]
 name = "guillotiere"
@@ -1563,14 +1559,13 @@ dependencies = [
 
 [[package]]
 name = "harfrust"
-version = "0.5.2"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9da2e5ae821f6e96664977bf974d6d6a2d6682f9ccee23e62ec1d134246845f9"
+checksum = "c03d949a14aa089bbb282f7dd76a498a7f684428e4257202efc119ec010376f9"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
- "core_maths",
- "read-fonts 0.37.0",
+ "read-fonts 0.41.0",
  "smallvec",
 ]
 
@@ -1909,6 +1904,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edcd27d72f2f071c64249075f42e205ff93c9a4c5f6c6da53e79ed9f9832c285"
 
 [[package]]
+name = "imagesize"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a"
+
+[[package]]
 name = "indexmap"
 version = "2.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1971,7 +1972,7 @@ dependencies = [
  "jellyfiche-player",
  "libc",
  "png 0.18.1",
- "resvg",
+ "resvg 0.45.1",
  "rustix",
  "skaera",
  "tempfile",
@@ -1999,7 +2000,7 @@ dependencies = [
  "quick-xml 0.36.2",
  "rav1d",
  "rayon",
- "resvg",
+ "resvg 0.45.1",
  "rten",
  "rten-tensor",
  "rust_h264",
@@ -2008,7 +2009,7 @@ dependencies = [
  "ruzstd",
  "seccompiler",
  "sevenz-rust2",
- "skaera-decode",
+ "skaera-decode 2026.12.25 (git+https://github.com/Mars7x/Skaera?tag=v2026.12.25)",
  "tar",
  "tempfile",
  "time",
@@ -2141,7 +2142,7 @@ dependencies = [
 [[package]]
 name = "kbvm"
 version = "0.2.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.25#6d10ad9ce0115ec8b8c7db547aeb3c07764bab93"
+source = "git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190#d32defcc541315ac1581317ae6f269f53a4df190"
 dependencies = [
  "arrayvec",
  "bstr",
@@ -2790,7 +2791,7 @@ dependencies = [
  "hermit-abi",
  "pin-project-lite",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys",
 ]
 
 [[package]]
@@ -2878,25 +2879,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "profiling"
-version = "1.0.17"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3eb8486b569e12e2c32ad3e204dbaba5e4b5b216e9367044f25f1dba42341773"
-dependencies = [
- "profiling-procmacros",
-]
-
-[[package]]
-name = "profiling-procmacros"
-version = "1.0.17"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52717f9a02b6965224f95ca2a81e2e0c5c43baacd28ca057577988930b6c3d5b"
-dependencies = [
- "quote",
- "syn 2.0.106",
 ]
 
 [[package]]
@@ -3069,13 +3051,13 @@ dependencies = [
 
 [[package]]
 name = "read-fonts"
-version = "0.37.0"
+version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b634fabf032fab15307ffd272149b622260f55974d9fad689292a5d33df02e5"
+checksum = "046a7d674daf459825b32f5062056d6882db0d2f5a479fbd76ccfc870ac18709"
 dependencies = [
  "bytemuck",
- "core_maths",
- "font-types 0.11.3",
+ "font-types 0.12.7",
+ "once_cell",
 ]
 
 [[package]]
@@ -3140,9 +3122,24 @@ dependencies = [
  "log",
  "pico-args",
  "rgb",
- "svgtypes",
- "tiny-skia",
- "usvg",
+ "svgtypes 0.15.3",
+ "tiny-skia 0.11.4",
+ "usvg 0.45.1",
+]
+
+[[package]]
+name = "resvg"
+version = "0.49.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1572844b6727a1bf842190e9947641a68ac44bed83f50afb4bd1407a2564bee8"
+dependencies = [
+ "bytemuck",
+ "log",
+ "pico-args",
+ "rgb",
+ "svgtypes 0.16.2",
+ "tiny-skia 0.12.0",
+ "usvg 0.49.0",
 ]
 
 [[package]]
@@ -3178,6 +3175,15 @@ name = "roxmltree"
 version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
+
+[[package]]
+name = "roxmltree"
+version = "0.21.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "rten"
@@ -3329,7 +3335,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.60.2",
+ "windows-sys",
 ]
 
 [[package]]
@@ -3542,9 +3548,10 @@ checksum = "56199f7ddabf13fe5074ce809e7d3f42b42ae711800501b5b16ea82ad029c39d"
 [[package]]
 name = "skaera"
 version = "2026.12.25"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.25#6d10ad9ce0115ec8b8c7db547aeb3c07764bab93"
+source = "git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190#d32defcc541315ac1581317ae6f269f53a4df190"
 dependencies = [
  "skaera-core",
+ "skaera-portal",
  "skaera-wayland",
  "skaera-widgets",
 ]
@@ -3552,41 +3559,42 @@ dependencies = [
 [[package]]
 name = "skaera-core"
 version = "2026.12.25"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.25#6d10ad9ce0115ec8b8c7db547aeb3c07764bab93"
+source = "git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190#d32defcc541315ac1581317ae6f269f53a4df190"
 dependencies = [
  "accesskit",
  "anyhow",
  "arrayvec",
  "async-channel",
+ "async-io",
  "async-task",
  "backtrace",
  "cosmic-text",
- "etagere",
+ "fontconfig-parser",
  "futures",
+ "futures-lite",
  "image",
  "inventory",
  "log",
  "lyon",
+ "memmap2",
  "parking",
  "parking_lot",
- "profiling",
  "rand",
  "raw-window-handle",
- "resvg",
+ "resvg 0.49.0",
  "rustc-hash 2.1.5",
  "serde",
  "serde_json",
- "skaera-decode",
+ "skaera-decode 2026.12.25 (git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190)",
  "skaera-macros",
  "slotmap",
  "smallvec",
- "smol",
  "sys-locale",
  "taffy",
  "thiserror",
  "unicode-linebreak",
  "unicode-segmentation",
- "usvg",
+ "usvg 0.49.0",
 ]
 
 [[package]]
@@ -3604,19 +3612,42 @@ dependencies = [
  "moxcms 0.7.7",
  "parking_lot",
  "png 0.18.1",
- "resvg",
+ "resvg 0.45.1",
  "rustc-hash 2.1.5",
  "rustix",
  "seccompiler",
  "smallvec",
  "thiserror",
- "usvg",
+ "usvg 0.45.1",
+]
+
+[[package]]
+name = "skaera-decode"
+version = "2026.12.25"
+source = "git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190#d32defcc541315ac1581317ae6f269f53a4df190"
+dependencies = [
+ "bytemuck",
+ "half",
+ "image",
+ "jxl",
+ "libc",
+ "log",
+ "moxcms 0.7.7",
+ "parking_lot",
+ "png 0.18.1",
+ "resvg 0.49.0",
+ "rustc-hash 2.1.5",
+ "rustix",
+ "seccompiler",
+ "smallvec",
+ "thiserror",
+ "usvg 0.49.0",
 ]
 
 [[package]]
 name = "skaera-macros"
 version = "2026.12.25"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.25#6d10ad9ce0115ec8b8c7db547aeb3c07764bab93"
+source = "git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190#d32defcc541315ac1581317ae6f269f53a4df190"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3624,38 +3655,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "skaera-portal"
+version = "2026.12.25"
+source = "git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190#d32defcc541315ac1581317ae6f269f53a4df190"
+dependencies = [
+ "futures-lite",
+ "zbus",
+]
+
+[[package]]
 name = "skaera-render"
 version = "2026.12.25"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.25#6d10ad9ce0115ec8b8c7db547aeb3c07764bab93"
+source = "git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190#d32defcc541315ac1581317ae6f269f53a4df190"
 dependencies = [
  "anyhow",
  "blade-graphics",
  "blade-macros",
  "blade-util",
  "bytemuck",
- "etagere",
  "libc",
  "log",
  "naga",
  "parking_lot",
- "profiling",
  "skaera-core",
 ]
 
 [[package]]
 name = "skaera-wayland"
 version = "2026.12.25"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.25#6d10ad9ce0115ec8b8c7db547aeb3c07764bab93"
+source = "git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190#d32defcc541315ac1581317ae6f269f53a4df190"
 dependencies = [
  "accesskit",
  "accesskit_unix",
  "anyhow",
- "ashpd",
  "async-channel",
+ "async-io",
  "async-task",
  "calloop",
  "calloop-wayland-source",
  "futures",
+ "futures-lite",
  "kbvm",
  "libc",
  "log",
@@ -3663,9 +3702,8 @@ dependencies = [
  "raw-window-handle",
  "rustix",
  "skaera-core",
+ "skaera-portal",
  "skaera-render",
- "smol",
- "url",
  "wayland-backend",
  "wayland-client",
  "wayland-cursor",
@@ -3676,12 +3714,12 @@ dependencies = [
 [[package]]
 name = "skaera-widgets"
 version = "2026.12.25"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.25#6d10ad9ce0115ec8b8c7db547aeb3c07764bab93"
+source = "git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190#d32defcc541315ac1581317ae6f269f53a4df190"
 dependencies = [
- "ashpd",
  "futures-lite",
  "jiff",
  "skaera-core",
+ "skaera-portal",
  "unicode-segmentation",
 ]
 
@@ -3697,12 +3735,12 @@ dependencies = [
 
 [[package]]
 name = "skrifa"
-version = "0.40.0"
+version = "0.44.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7fbdfe3d2475fbd7ddd1f3e5cf8288a30eb3e5f95832829570cd88115a7434ac"
+checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
 dependencies = [
  "bytemuck",
- "read-fonts 0.37.0",
+ "read-fonts 0.41.0",
 ]
 
 [[package]]
@@ -3751,23 +3789,6 @@ name = "smallvec"
 version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
-
-[[package]]
-name = "smol"
-version = "2.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a33bd3e260892199c3ccfc487c88b2da2265080acb316cd920da72fdfd7c599f"
-dependencies = [
- "async-channel",
- "async-executor",
- "async-fs",
- "async-io",
- "async-lock",
- "async-net",
- "async-process",
- "blocking",
- "futures-lite",
-]
 
 [[package]]
 name = "smol_str"
@@ -3846,18 +3867,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
-name = "svg_fmt"
-version = "0.4.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0193cc4331cfd2f3d2011ef287590868599a2f33c3e69bc22c1a3d3acf9e02fb"
-
-[[package]]
 name = "svgtypes"
 version = "0.15.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68c7541fff44b35860c1a7a47a7cadf3e4a304c457b58f9870d9706ece028afc"
 dependencies = [
  "kurbo 0.11.3",
+ "siphasher",
+]
+
+[[package]]
+name = "svgtypes"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9f12b12995e3638c70618c1facb1ce65302f6a6f706b675f07c58a5d7391120e"
+dependencies = [
+ "kurbo 0.13.2",
  "siphasher",
 ]
 
@@ -4115,7 +4140,7 @@ dependencies = [
 [[package]]
 name = "taffy"
 version = "0.9.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v2026.12.25#6d10ad9ce0115ec8b8c7db547aeb3c07764bab93"
+source = "git+https://github.com/Mars7x/Skaera?rev=d32defcc541315ac1581317ae6f269f53a4df190#d32defcc541315ac1581317ae6f269f53a4df190"
 dependencies = [
  "arrayvec",
  "grid",
@@ -4143,7 +4168,7 @@ dependencies = [
  "getrandom",
  "once_cell",
  "rustix",
- "windows-sys 0.60.2",
+ "windows-sys",
 ]
 
 [[package]]
@@ -4206,7 +4231,22 @@ dependencies = [
  "cfg-if",
  "log",
  "png 0.17.16",
- "tiny-skia-path",
+ "tiny-skia-path 0.11.4",
+]
+
+[[package]]
+name = "tiny-skia"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47ffee5eaaf5527f630fb0e356b90ebdec84d5d18d937c5e440350f88c5a91ea"
+dependencies = [
+ "arrayref",
+ "arrayvec",
+ "bytemuck",
+ "cfg-if",
+ "log",
+ "png 0.18.1",
+ "tiny-skia-path 0.12.0",
 ]
 
 [[package]]
@@ -4214,6 +4254,17 @@ name = "tiny-skia-path"
 version = "0.11.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c9e7fc0c2e86a30b117d0462aa261b72b7a99b7ebd7deb3a14ceda95c5bdc93"
+dependencies = [
+ "arrayref",
+ "bytemuck",
+ "strict-num",
+]
+
+[[package]]
+name = "tiny-skia-path"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "edca365c3faccca67d06593c5980fa6c57687de727a03131735bb85f01fdeeb9"
 dependencies = [
  "arrayref",
  "bytemuck",
@@ -4449,7 +4500,7 @@ dependencies = [
  "thiserror",
  "tracing",
  "unicode-normalization",
- "windows-sys 0.61.2",
+ "windows-sys",
  "zeroize",
 ]
 
@@ -4471,21 +4522,48 @@ version = "0.45.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "80be9b06fbae3b8b303400ab20778c80bbaf338f563afe567cf3c9eea17b47ef"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "data-url",
  "flate2",
- "fontdb",
- "imagesize",
+ "fontdb 0.23.0",
+ "imagesize 0.13.0",
  "kurbo 0.11.3",
  "log",
  "pico-args",
- "roxmltree",
+ "roxmltree 0.20.0",
  "rustybuzz",
  "simplecss",
  "siphasher",
  "strict-num",
- "svgtypes",
- "tiny-skia-path",
+ "svgtypes 0.15.3",
+ "tiny-skia-path 0.11.4",
+ "unicode-bidi",
+ "unicode-script",
+ "unicode-vo",
+ "xmlwriter",
+]
+
+[[package]]
+name = "usvg"
+version = "0.49.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d09b73ee83641d390ad7ffd9000f347b16eb128e437675b6ff277ea5c7fcf22c"
+dependencies = [
+ "base64 0.23.1",
+ "data-url",
+ "fontdb 0.24.0",
+ "harfrust",
+ "imagesize 0.15.0",
+ "kurbo 0.13.2",
+ "log",
+ "pico-args",
+ "roxmltree 0.21.3",
+ "simplecss",
+ "siphasher",
+ "skrifa 0.44.0",
+ "strict-num",
+ "svgtypes 0.16.2",
+ "tiny-skia-path 0.12.0",
  "unicode-bidi",
  "unicode-script",
  "unicode-vo",
@@ -4716,7 +4794,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.60.2",
+ "windows-sys",
 ]
 
 [[package]]
@@ -4733,86 +4811,12 @@ checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
 
 [[package]]
 name = "windows-sys"
-version = "0.60.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2f500e4d28234f72040990ec9d39e3a6b950f9f22d3dba18416c35882612bcb"
-dependencies = [
- "windows-targets",
-]
-
-[[package]]
-name = "windows-sys"
 version = "0.61.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
  "windows-link",
 ]
-
-[[package]]
-name = "windows-targets"
-version = "0.53.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4945f9f551b88e0d65f3db0bc25c33b8acea4d9e41163edf90dcd0b19f9069f3"
-dependencies = [
- "windows-link",
- "windows_aarch64_gnullvm",
- "windows_aarch64_msvc",
- "windows_i686_gnu",
- "windows_i686_gnullvm",
- "windows_i686_msvc",
- "windows_x86_64_gnu",
- "windows_x86_64_gnullvm",
- "windows_x86_64_msvc",
-]
-
-[[package]]
-name = "windows_aarch64_gnullvm"
-version = "0.53.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a9d8416fa8b42f5c947f8482c43e7d89e73a173cead56d044f6a56104a6d1b53"
-
-[[package]]
-name = "windows_aarch64_msvc"
-version = "0.53.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9d782e804c2f632e395708e99a94275910eb9100b2114651e04744e9b125006"
-
-[[package]]
-name = "windows_i686_gnu"
-version = "0.53.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "960e6da069d81e09becb0ca57a65220ddff016ff2d6af6a223cf372a506593a3"
-
-[[package]]
-name = "windows_i686_gnullvm"
-version = "0.53.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fa7359d10048f68ab8b09fa71c3daccfb0e9b559aed648a8f95469c27057180c"
-
-[[package]]
-name = "windows_i686_msvc"
-version = "0.53.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e7ac75179f18232fe9c285163565a57ef8d3c89254a30685b57d83a38d326c2"
-
-[[package]]
-name = "windows_x86_64_gnu"
-version = "0.53.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c3842cdd74a865a8066ab39c8a7a473c0778a3f29370b5fd6b4b9aa7df4a499"
-
-[[package]]
-name = "windows_x86_64_gnullvm"
-version = "0.53.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ffa179e2d07eee8ad8f57493436566c7cc30ac536a3379fdf008f47f6bb7ae1"
-
-[[package]]
-name = "windows_x86_64_msvc"
-version = "0.53.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
 
 [[package]]
 name = "winnow"
@@ -4910,7 +4914,7 @@ dependencies = [
  "tracing",
  "uds_windows",
  "uuid",
- "windows-sys 0.61.2",
+ "windows-sys",
  "winnow 0.7.13",
  "zbus_macros",
  "zbus_names",

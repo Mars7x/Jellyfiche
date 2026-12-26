@@ -3,7 +3,7 @@ use super::browser::{menu_choices, until};
 use crate::{Browser, Cmd, Surface};
 use skaera::{
     Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point,
-    TestAppContext, VisualTestContext, point, px, size,
+    TestAppContext, VisualTestContext, point, prelude::*, px, size,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,6 +28,7 @@ fn two_folders(
     let handle = w.cx.windows()[0];
     w.cx.simulate_window_resize(handle, size(px(1200.), px(700.)));
     w.update(|window, c| {
+        c.set_animations_enabled(false);
         browser.update(c, |s, _| {
             s.animations = false;
             s.home = home;
@@ -55,10 +56,19 @@ fn tabs(browser: &Entity<Browser>, w: &mut VisualTestContext) -> (usize, usize) 
     })
 }
 
+/// The strip takes some room: with one tab it's there, but closed.
+fn has_strip(w: &mut VisualTestContext) -> bool {
+    w.debug_bounds("folder-tabs")
+        .is_some_and(|strip| strip.size.height > px(0.))
+}
+
 /// Where the tab at `index` is.
 fn tab_at(browser: &Entity<Browser>, w: &mut VisualTestContext, index: usize) -> Point<Pixels> {
     let id = w.update(|_, c| browser.read(c).tabs.id(index));
     let name: &'static str = Box::leak(format!("tab-{id}").into_boxed_str());
+    // It says where it is a frame after it's put there.
+    w.update(|window, _| window.refresh());
+    w.run_until_parked();
     w.debug_bounds(name).expect("a tab").center()
 }
 
@@ -85,18 +95,19 @@ fn middle_click(w: &mut VisualTestContext, name: &'static str) {
 #[skaera::test]
 fn a_tab_opens_on_home_and_each_keeps_its_place(cx: &mut TestAppContext) {
     let (root, browser, w) = two_folders(cx);
-    assert!(
-        w.debug_bounds("folder-tabs").is_none(),
-        "one needs no strip"
-    );
+    assert!(!has_strip(w), "one needs none");
     let before = w.debug_bounds("entry-in-left.txt").unwrap();
     w.simulate_keystrokes("ctrl-t");
     until(w, |w| w.debug_bounds("entry-right").is_some());
     assert_eq!(path(&browser, w), root.path());
     assert_eq!(tabs(&browser, w), (2, 1));
+    w.update(|window, _| window.refresh());
+    w.run_until_parked();
     let strip = w.debug_bounds("folder-tabs").expect("two have one");
     assert!(strip.top() <= before.top());
-    assert!(w.debug_bounds("entry-right").unwrap().top() > strip.bottom());
+    w.run_until_parked();
+    // Its box has the room under it.
+    assert_eq!(w.debug_bounds("entry-right").unwrap().top(), strip.bottom());
     // Down a long folder, with something picked, and back again.
     run(&browser, w, Cmd::Go(root.path().join("right")));
     until(w, |w| w.debug_bounds("entry-n000.txt").is_some());
@@ -192,7 +203,7 @@ fn ctrl_w_closes_a_tab_before_the_window(cx: &mut TestAppContext) {
     w.simulate_keystrokes("ctrl-tab ctrl-w");
     until(w, |w| w.debug_bounds("entry-in-right.txt").is_some());
     assert_eq!(tabs(&browser, w), (1, 0));
-    assert!(w.debug_bounds("folder-tabs").is_none());
+    assert!(!has_strip(w));
     // Files typed for stay in the folder left: the next has no search.
     w.simulate_keystrokes("n 0");
     w.update(|_, c| assert!(matches!(browser.read(c).surface, Some(Surface::Search))));
@@ -292,12 +303,12 @@ fn a_phones_window_has_no_strip_and_keeps_its_tabs(cx: &mut TestAppContext) {
     let handle = w.cx.windows()[0];
     w.cx.simulate_window_resize(handle, size(px(390.), px(700.)));
     w.run_until_parked();
-    assert!(w.debug_bounds("folder-tabs").is_none());
+    assert!(!has_strip(w));
     run(&browser, w, Cmd::NewTab);
     assert_eq!(tabs(&browser, w), (2, 0), "none to reach there");
     w.cx.simulate_window_resize(handle, size(px(1200.), px(700.)));
     w.run_until_parked();
-    assert!(w.debug_bounds("folder-tabs").is_some());
+    assert!(has_strip(w));
 }
 
 /// It has files to show from its first frame on, before they're listed.
@@ -368,4 +379,44 @@ fn a_drive_thats_ejected_is_left_in_every_tab(cx: &mut TestAppContext) {
     open.sort();
     let home = root.path().to_path_buf();
     assert_eq!(open, [home.clone(), home, left]);
+}
+
+/// Let go outside the window, a tab has a window of its own, as it was left.
+#[skaera::test]
+fn a_tab_moves_out_to_a_window_of_its_own(cx: &mut TestAppContext) {
+    let (root, browser, w) = two_folders(cx);
+    run(&browser, w, Cmd::OpenTab(root.path().join("right")));
+    run(&browser, w, Cmd::StepTab(1));
+    until(w, |w| w.debug_bounds("entry-in-right.txt").is_some());
+    run(&browser, w, Cmd::Go(root.path().join("right/deeper")));
+    let id = w.update(|_, c| browser.read(c).tabs.id(1));
+    let from = w.cx.windows()[0];
+    let weak = browser.downgrade();
+    let own = w.update(|_, c| {
+        let options = crate::window_options(crate::WINDOW_SIZE, c);
+        c.open_window(options, |_, c| c.new(|_| skaera::Empty))
+            .unwrap()
+    });
+    let own = skaera::AnyWindowHandle::from(own);
+    w.cx.update(|c| {
+        own.update(c, |_, own, c| Browser::move_out(&weak, from, id, own, c))
+            .unwrap()
+    });
+    w.run_until_parked();
+    // The first window goes on with what's left.
+    assert_eq!(tabs(&browser, w), (1, 0));
+    assert_eq!(path(&browser, w), root.path().join("left"));
+    let moved = w.cx.update(|c| {
+        own.update(c, |_, own, _| own.root::<Browser>().flatten().unwrap())
+            .unwrap()
+    });
+    assert_eq!(tabs(&moved, w), (1, 0));
+    assert_eq!(path(&moved, w), root.path().join("right/deeper"));
+    // With its way back, and nothing of the first window's.
+    w.update(|_, c| {
+        let (moved, first) = (moved.read(c), browser.read(c));
+        let back = moved.here().history.previous().unwrap();
+        assert_eq!(back.location.path, root.path().join("right"));
+        assert!(moved.pane.is_none() && first.pane.is_none());
+    });
 }

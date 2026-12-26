@@ -509,7 +509,7 @@ impl QuickView {
                 let id = format!("quick-sheet-{at}");
                 let named = id.clone();
                 let toggle = toggle.debug_selector(move || named.clone());
-                ring.control(toggle, SharedString::from(id).into(), 14., cx)
+                ring.toggle(toggle, SharedString::from(id).into(), cx)
             });
         div()
             .id("quick-sheets-room")

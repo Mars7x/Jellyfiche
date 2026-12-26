@@ -1359,7 +1359,7 @@ impl Browser {
             };
             let mut events = std::pin::pin!(events);
             while let Some(colour) = events.next().await {
-                let Some(colour) = skaera::widgets::desktop::rgb(&colour) else {
+                let Some(colour) = accent_of(&colour) else {
                     continue;
                 };
                 if this.update(cx, |s, cx| s.set_accent(colour, cx)).is_err() {
@@ -3887,7 +3887,7 @@ fn startup_appearance() -> (ColorScheme, Option<u32>) {
                         .accent_color()
                         .await
                         .ok()
-                        .and_then(|c| skaera::widgets::desktop::rgb(&c)),
+                        .and_then(|c| accent_of(&c)),
                 ),
                 Err(_) => fallback,
             }
@@ -3897,6 +3897,11 @@ fn startup_appearance() -> (ColorScheme, Option<u32>) {
             fallback
         },
     ))
+}
+
+/// The desktop's accent, unless it's one that can't be.
+fn accent_of(colour: &ashpd::desktop::Color) -> Option<u32> {
+    skaera::widgets::desktop::rgb((colour.red(), colour.green(), colour.blue()))
 }
 
 /// Settings on their way to the disk, the newest last.
@@ -4065,7 +4070,7 @@ fn main() {
         .ok()
         .and_then(|p| p.as_ref())
         .and_then(|p| p.window_size)
-        .unwrap_or((1024, 720));
+        .unwrap_or(WINDOW_SIZE);
     let initial = jobs::InitialScan::configured(&path, order, hidden);
     // Read the colour scheme before the first frame, so a light desktop never
     // sees a dark flash; changes after this arrive through the portal.
@@ -4102,56 +4107,59 @@ fn main() {
             }
         })
         .detach();
-        cx.open_window(
-            WindowOptions {
-                app_id: Some("jellyfiche".into()),
-                window_decorations: Some(WindowDecorations::Client),
-                window_background: WindowBackgroundAppearance::Transparent,
-                window_min_size: Some(size(px(320.), px(320.))),
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(width as f32), px(height as f32)),
-                    cx,
-                ))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Jellyfiche".into()),
-                }),
-                ..Default::default()
-            },
-            move |w, cx| {
-                cx.new(|cx| {
-                    let mut browser = Browser::with_scan(path, initial, w, cx);
-                    browser.recent_file = recent::file();
-                    browser.recent_sandboxes = recent::histories(&browser.home)
-                        .into_iter()
-                        .skip(1)
-                        .collect();
-                    browser.recent_downloads = jellyfiche_core::dirs::download_dir();
-                    browser.gio = Some("gio".into());
-                    browser.refresh_shares(cx);
-                    browser.watch_devices(cx);
-                    browser.check_file_history(cx);
-                    browser.settings_path = settings_path;
-                    match preferences {
-                        Ok(value) => {
-                            browser.preferences = value.unwrap_or_default();
-                            browser.set_saved_preferences(browser.preferences.clone());
-                            browser.show_extensions = browser.preferences.show_extensions;
-                        }
-                        Err(err) => browser.open(
-                            Surface::Notice(format!("Could not read settings — {err}")),
-                            w,
-                            cx,
-                        ),
+        cx.open_window(window_options((width, height), cx), move |w, cx| {
+            cx.new(|cx| {
+                let mut browser = Browser::with_scan(path, initial, w, cx);
+                browser.recent_file = recent::file();
+                browser.recent_sandboxes = recent::histories(&browser.home)
+                    .into_iter()
+                    .skip(1)
+                    .collect();
+                browser.recent_downloads = jellyfiche_core::dirs::download_dir();
+                browser.gio = Some("gio".into());
+                browser.look_about(cx);
+                browser.settings_path = settings_path;
+                match preferences {
+                    Ok(value) => {
+                        browser.preferences = value.unwrap_or_default();
+                        browser.set_saved_preferences(browser.preferences.clone());
+                        browser.show_extensions = browser.preferences.show_extensions;
                     }
-                    browser.ui_font = ui_font;
-                    browser
-                })
-            },
-        )
+                    Err(err) => browser.open(
+                        Surface::Notice(format!("Could not read settings — {err}")),
+                        w,
+                        cx,
+                    ),
+                }
+                browser.ui_font = ui_font;
+                browser
+            })
+        })
         .expect("open native Wayland window");
     });
     finish_saving();
+}
+
+/// How large a window is before it has been made another size.
+pub(crate) const WINDOW_SIZE: (u32, u32) = (1024, 720);
+
+/// What a window of Jellyfiche is opened with, this large.
+pub(crate) fn window_options((width, height): (u32, u32), cx: &App) -> WindowOptions {
+    WindowOptions {
+        app_id: Some("jellyfiche".into()),
+        window_decorations: Some(WindowDecorations::Client),
+        window_background: WindowBackgroundAppearance::Transparent,
+        window_min_size: Some(size(px(320.), px(320.))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(width as f32), px(height as f32)),
+            cx,
+        ))),
+        titlebar: Some(TitlebarOptions {
+            title: Some("Jellyfiche".into()),
+        }),
+        ..Default::default()
+    }
 }
 
 #[cfg(all(test, feature = "ui-tests"))]

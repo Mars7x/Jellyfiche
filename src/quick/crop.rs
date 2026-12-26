@@ -427,7 +427,7 @@ impl QuickView {
                 let id = format!("quick-shape-{at}");
                 let named = id.clone();
                 let toggle = toggle.debug_selector(move || named.clone());
-                ring.control(toggle, skaera::SharedString::from(id).into(), 14., cx)
+                ring.toggle(toggle, skaera::SharedString::from(id).into(), cx)
             });
         Some(group.into_any_element())
     }

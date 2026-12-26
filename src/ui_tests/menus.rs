@@ -639,7 +639,7 @@ fn about_opens_from_menu_and_copies_displayed_details(cx: &mut TestAppContext) {
     w.run_until_parked();
     assert!(w.debug_bounds("about-version").is_some());
     click(w, "about-new");
-    assert!(w.debug_bounds("about-page-What's new").is_some());
+    assert!(w.debug_bounds("about-page-What’s new").is_some());
     w.simulate_keystrokes("enter");
     w.simulate_keystrokes("tab");
     w.simulate_keystrokes("enter");

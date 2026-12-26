@@ -57,6 +57,8 @@ Changes that someone using Jellyfiche would notice, newest first.
 - The bar no longer runs ahead and jumps back as a video starts.
 - Skipping or dragging to the end of a short video goes all the way to it, and the bar
   is full there.
+- The panel for speed, language and subtitles, and the file name's menu, are blurred
+  glass, as the controls they open from.
 - A click or a tap hides the controls over a picture or a video, and another shows them.
 - What's been played no longer comes away from the start of the bar in a video's first
   moments.
@@ -130,6 +132,8 @@ Changes that someone using Jellyfiche would notice, newest first.
   right of the files to open split view with it.
 - With too many to fit, the strip scrolls and a button lists them all.
 - A new tab shows its files from the start, with no blank page first.
+- A dragged tab is on a spring and can be thrown. Let go outside the window, it gets a
+  window of its own, with its folder and its way back.
 - Ctrl+W closes a tab first, then the split view or the window.
 
 ### Scrolling

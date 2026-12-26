@@ -497,7 +497,7 @@ impl QuickView {
         let Content::Playing(playing) = &self.page.content else {
             return None;
         };
-        let style = dark(cx).raised();
+        let style = dark(cx).on_glass();
         let group = |id: &'static str,
                      label: &'static str,
                      words: Vec<String>,
@@ -525,7 +525,7 @@ impl QuickView {
                         .debug_selector(move || named.clone())
                         .flex_1()
                         .min_w_0();
-                    ring.control(toggle, skaera::SharedString::from(id).into(), 14., cx)
+                    ring.toggle(toggle, skaera::SharedString::from(id).into(), cx)
                 })
                 .w_full()
                 .into_any_element()
@@ -628,6 +628,7 @@ impl QuickView {
                 .open(self.settings)
                 .palette(&dark(cx))
                 .label("Playback")
+                .glass(true)
                 .on_close(move |w, cx| {
                     let _ = view.update(cx, |view, cx| {
                         if view.settings {

@@ -74,7 +74,7 @@ than one.
 - Click a folder with the middle button to open it in a tab behind this one. Open in
   new tab, in its menu, does the same. Both work on the sidebar's places.
 - Press Ctrl+Tab for the next tab, and Ctrl+Shift+Tab for the one before.
-- Drag a tab along the strip to move it.
+- Drag a tab along the strip to move it, or out of the window to give it its own.
 - Close a tab with its ×, the middle button or Ctrl+W.
 
 When there are too many to fit, the strip scrolls. The number beside it lists them all.

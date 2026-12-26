@@ -704,9 +704,7 @@ impl Browser {
                     true => el.flex_1().min_w_0(),
                     false => el.flex_none().w(px(segment)),
                 });
-                // Concentric with the toggle group's track, inside its 3
-                // points.
-                ring.control(el, id.into(), RADIUS_BUTTON - 3., cx)
+                ring.toggle(el, id.into(), cx)
             })
             .map(|group| {
                 if fill {

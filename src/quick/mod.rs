@@ -1332,6 +1332,7 @@ impl QuickView {
             offset: by,
             clip: Some(clip),
             clip_corners: px(round),
+            within: None,
             // It's what clips it where it ends up, and not where it's from.
             moving: true,
         };
