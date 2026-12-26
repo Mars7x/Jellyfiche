@@ -127,6 +127,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 - In split view each side has its own tabs. Drag one from side to side, or to the
   right of the files to open split view with it.
 - With too many to fit, the strip scrolls and a button lists them all.
+- A new tab shows its files from the start, with no blank page first.
 - Ctrl+W closes a tab first, then the split view or the window.
 
 ### Scrolling

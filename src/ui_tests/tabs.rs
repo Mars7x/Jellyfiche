@@ -300,6 +300,43 @@ fn a_phones_window_has_no_strip_and_keeps_its_tabs(cx: &mut TestAppContext) {
     assert!(w.debug_bounds("folder-tabs").is_some());
 }
 
+/// It has files to show from its first frame on, before they're listed.
+#[skaera::test]
+fn a_new_tab_is_never_blank(cx: &mut TestAppContext) {
+    let (root, browser, w) = two_folders(cx);
+    // What's there right as a tab opens on home: whose files, how many, and
+    // how far down.
+    let held = |w: &mut VisualTestContext, times: usize| {
+        w.update(|w, c| {
+            browser.update(c, |s, c| {
+                for _ in 0..times {
+                    s.dispatch(Cmd::NewTab, w, c);
+                }
+                assert!(s.entries.is_empty(), "not listed yet");
+                let page = s.arriving.as_ref().expect("something is held");
+                (page.path.clone(), page.entries.len(), page.depth)
+            })
+        })
+    };
+    let left = root.path().join("left");
+    assert_eq!(held(w, 1), (left, 2, 0.), "from another folder");
+    until(w, |w| w.debug_bounds("entry-right").is_some());
+    let home = root.path().to_path_buf();
+    assert_eq!(held(w, 1), (home.clone(), 2, 0.), "from the same one");
+    until(w, |w| w.debug_bounds("entry-right").is_some());
+    assert_eq!(held(w, 3), (home, 2, 0.), "one after another");
+    until(w, |w| w.debug_bounds("entry-right").is_some());
+    // Scrolled down, a new one on the same folder starts at its top.
+    let right = root.path().join("right");
+    run(&browser, w, Cmd::Go(right.clone()));
+    until(w, |w| w.debug_bounds("entry-n000.txt").is_some());
+    w.simulate_keystrokes("end");
+    until(w, |w| w.debug_bounds("entry-n199.txt").is_some());
+    w.update(|_, c| browser.update(c, |s, _| s.home = right.clone()));
+    let (path, count, depth) = held(w, 1);
+    assert!(path == right && count > 2 && depth == 0.);
+}
+
 /// The folder a tab came back to is the one watched and changed.
 #[skaera::test]
 fn a_tab_come_back_to_shows_what_changed_meanwhile(cx: &mut TestAppContext) {

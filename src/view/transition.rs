@@ -315,9 +315,15 @@ impl Browser {
     /// The files in view, without their pictures.
     fn directory_in_view(&self) -> DepartingDirectory {
         let scroll = self.here().scroll.0.borrow().base_handle.clone();
+        self.directory_from(f32::from(scroll.offset_now().y))
+    }
+
+    /// The files that would be in view scrolled to `offset`, without their
+    /// pictures.
+    pub(super) fn directory_from(&self, offset: f32) -> DepartingDirectory {
+        let scroll = self.here().scroll.0.borrow().base_handle.clone();
         let cols = self.cols.max(1);
         let pitch = self.row_pitch();
-        let offset = f32::from(scroll.offset_now().y);
         let first = ((-offset).max(0.) / pitch).floor() as usize;
         let count = ((f32::from(scroll.bounds().size.height) / pitch).ceil() as usize + 2) * cols;
         let entries: Vec<_> = self

@@ -106,7 +106,14 @@ impl Browser {
         if self.here().recent {
             self.stop_recent_updates();
         }
-        let page = self.page_left();
+        // Not listed yet, it's what it held until then, if that's its own.
+        let page = match self.is_awaited() {
+            true => self
+                .arriving
+                .take()
+                .filter(|page| page.path == self.here().path),
+            false => self.page_left(),
+        };
         let mut here = std::mem::replace(&mut self.here, Browsing::new(PathBuf::new()));
         let left = std::mem::take(&mut here.scroll);
         here.restore_offset
@@ -115,6 +122,28 @@ impl Browser {
             here,
             page,
             recent_over_list: self.recent_over_list,
+        }
+    }
+
+    /// Nothing of the folder shown has been listed yet.
+    fn is_awaited(&self) -> bool {
+        self.listing && self.entries.is_empty()
+    }
+
+    /// What a new tab on `path` shows until that's listed, rather than
+    /// nothing for a frame or two: the same folder from its top, or else what
+    /// was there before. A phone or a share takes too long for that.
+    fn held_for(&self, path: &Path) -> Option<Rc<DepartingDirectory>> {
+        if self.is_awaited() {
+            return self.arriving.clone();
+        }
+        let here = self.here();
+        if here.recent || jellyfiche_core::watch::gvfs(path) {
+            return None;
+        }
+        match here.path == path && here.query.is_empty() {
+            true => Some(Rc::new(self.directory_from(0.))),
+            false => self.page_left(),
         }
     }
 
@@ -154,7 +183,10 @@ impl Browser {
         let Some(index) = self.tabs.position(id) else {
             return;
         };
-        if let Some(tab) = self.tabs.all[index].kept.take() {
+        if let Some(mut tab) = self.tabs.all[index].kept.take() {
+            if tab.page.is_none() {
+                tab.page = self.held_for(&tab.here.path);
+            }
             let left = self.put_away(w);
             let shown = std::mem::replace(&mut self.tabs.shown, index);
             self.tabs.all[shown].kept = Some(left);
