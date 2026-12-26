@@ -25,6 +25,13 @@ const MAX_ENTRIES: usize = 65536;
 fn cache_root(base: &Path) -> PathBuf {
     base.join("jellyfiche/thumbnails/v2")
 }
+/// Seek bars had small pictures along them once, kept beside the thumbnails:
+/// those go.
+pub fn drop_strips() {
+    if let Some(base) = crate::dirs::cache_dir() {
+        let _ = fs::remove_dir_all(cache_root(&base).join("strips"));
+    }
+}
 impl Source {
     pub fn new(path: &Path, m: &fs::Metadata) -> Option<Self> {
         if std::env::var_os("JELLYFICHE_PRIVATE").is_some() {

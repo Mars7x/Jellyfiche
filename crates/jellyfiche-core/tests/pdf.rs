@@ -1,5 +1,9 @@
 //! PDFs through the worker, as the app has them drawn.
-use jellyfiche_core::pdf::{Closed, Pdf};
+use jellyfiche_core::{
+    media::{Decoder, Rendition},
+    pdf::{Closed, Pdf},
+    pdf_links::Leads,
+};
 use std::path::{Path, PathBuf};
 
 fn worker() -> PathBuf {
@@ -37,6 +41,10 @@ fn drawn(pages: &[(u32, u32, String)]) -> Vec<u8> {
             drawing.len()
         ));
     }
+    file(&objects)
+}
+/// A PDF of these objects, the first of them its root.
+fn file(objects: &[String]) -> Vec<u8> {
     let mut file = "%PDF-1.4\n".to_owned();
     let mut index = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
     for (n, object) in objects.iter().enumerate() {
@@ -54,7 +62,7 @@ fn drawn(pages: &[(u32, u32, String)]) -> Vec<u8> {
 fn open(folder: &Path, bytes: &[u8]) -> Result<Pdf, Closed> {
     let path = folder.join("a.pdf");
     std::fs::write(&path, bytes).unwrap();
-    Pdf::open(worker(), &path)
+    Pdf::open(worker(), &path, "".into())
 }
 
 #[test]
@@ -74,6 +82,22 @@ fn pages_are_drawn_at_the_width_asked_for_in_any_order() {
         let middle = ((height / 2 * width + width / 2) * 4) as usize;
         assert_eq!(frame.bgra8()[middle..middle + 4], colour);
     }
+}
+#[test]
+fn a_pdfs_picture_is_its_first_page() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("a.pdf");
+    std::fs::write(&path, pdf(&[(200, 400, "1 0 0"), (400, 100, "0 0 1")])).unwrap();
+    let decoder = Decoder::new(worker());
+    // Large previews bypass the user's thumbnail cache.
+    let page = decoder.decode(&path, Rendition::LargePreview, || false);
+    let page = page.unwrap();
+    let (width, height) = page.dimensions();
+    assert_eq!(height, width * 2);
+    assert_eq!(page.bgra8()[..4], [0, 0, 255, 255]);
+    std::fs::write(&path, "hello").unwrap();
+    let nothing = decoder.decode(&path, Rendition::LargePreview, || false);
+    assert!(nothing.is_err());
 }
 #[test]
 fn a_page_that_fails_costs_no_other() {
@@ -103,7 +127,7 @@ fn what_isnt_a_pdf_says_so() {
     }
     let nowhere = folder.path().join("none.pdf");
     assert_eq!(
-        Pdf::open(worker(), &nowhere).err(),
+        Pdf::open(worker(), &nowhere, "".into()).err(),
         Some(Closed::Unreadable)
     );
 }
@@ -119,6 +143,7 @@ fn a_damaged_pdf_never_hangs_or_brings_the_app_down() {
                 for page in 0..pdf.sizes().len() {
                     let _ = pdf.draw(page, 50);
                     let _ = pdf.words(page);
+                    let _ = pdf.links(page);
                 }
             }
         }
@@ -200,4 +225,72 @@ fn a_scans_text_is_read_where_its_seen() {
 
     let mut pdf = open(folder.path(), &scan(&blank, (300, 300))).unwrap();
     assert!(pdf.scanned(0).unwrap().is_empty());
+}
+
+#[test]
+fn links_lead_to_the_web_and_to_other_pages() {
+    let page =
+        |more: &str| format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] {more} >>");
+    let link = |at: u32, leads: &str| {
+        format!(
+            "<< /Subtype /Link /Rect [20 {} 80 {at}] {leads} >>",
+            at - 20
+        )
+    };
+    let links = [
+        link(290, "/A << /S /URI /URI (https://example.com/a) >>"),
+        link(260, "/Dest [4 0 R /XYZ 0 100 0]"),
+        link(230, "/A << /S /GoTo /D (chapter) >>"),
+        link(200, "/Dest /old"),
+        // None of these is followed.
+        link(170, "/A << /S /Launch /F (/bin/sh) >>"),
+        link(140, "/A << /S /URI /URI (file:///etc/passwd) >>"),
+        link(
+            110,
+            "/F 2 /A << /S /URI /URI (https://example.com/hidden) >>",
+        ),
+        link(80, "/Dest (nowhere)"),
+    ];
+    let bytes = file(&[
+        "<< /Type /Catalog /Pages 2 0 R /Dests << /old [0 /Fit] >> \
+         /Names << /Dests << /Kids [5 0 R] >> >> >>"
+            .to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_owned(),
+        page(&format!("/Annots [{}]", links.join(" "))),
+        page("/Rotate 90"),
+        // It's in itself too, which mustn't go on for ever.
+        "<< /Kids [5 0 R] /Names [(chapter) << /D [4 0 R /FitH 40] >>] >>".to_owned(),
+    ]);
+    let folder = tempfile::tempdir().unwrap();
+    let mut pdf = open(folder.path(), &bytes).unwrap();
+    let links = pdf.links(0).unwrap();
+    let leads: Vec<_> = links.iter().map(|link| link.leads.clone()).collect();
+    let Leads::Page(1, Some(down)) = leads[1] else {
+        panic!("{leads:?}");
+    };
+    // On a page that's turned, its left is what's at the top.
+    assert!(down.abs() < 1., "{down}");
+    assert_eq!(leads[0], Leads::Web("https://example.com/a".into()));
+    assert!(matches!(leads[2], Leads::Page(1, Some(_))), "{leads:?}");
+    assert_eq!(leads[3], Leads::Page(0, None));
+    assert_eq!(leads.len(), 4, "{leads:?}");
+    let area = links[0].area;
+    assert_eq!((area.left, area.right), (20., 80.));
+    assert_eq!((area.top, area.bottom), (10., 30.));
+    assert!(pdf.links(1).unwrap().is_empty());
+    assert!(pdf.links(2).is_err());
+    // Drawing goes on as before.
+    assert!(pdf.draw(0, 100).is_ok());
+}
+#[test]
+fn a_locked_pdf_opens_with_its_password_only() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/locked.pdf");
+    let open = |password: &str| Pdf::open(worker(), &path, password.into());
+    for wrong in ["", "Open sesame", &"long".repeat(1000)] {
+        assert_eq!(open(wrong).err(), Some(Closed::Locked), "{wrong}");
+    }
+    let mut pdf = open("open sesame").unwrap();
+    assert!(pdf.draw(5, 100).is_err());
+    let words = pdf.words(0).unwrap();
+    assert_eq!(words.text(0..words.len()), "Hello there");
 }

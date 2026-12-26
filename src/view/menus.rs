@@ -171,13 +171,19 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         let at = MenuAt::Button("quick-name");
-        match hit {
-            Some(hit) => {
-                let rows = self.label_rows(self.search_choices(&hit), true);
-                self.show_menu(of, at, rows, cx);
-            }
-            None => self.open_menu(of, at, cx),
+        self.paste_available = false;
+        let mut rows = match hit {
+            Some(hit) => self.search_choices(&hit),
+            None => self.choices(&of),
+        };
+        if let Some(crate::Surface::QuickLook(entry)) = &self.surface {
+            let app = self.quick.as_ref();
+            let app = app.and_then(|quick| quick.read(cx).app().map(str::to_owned));
+            let name = app.map_or("Open".into(), |app| format!("Open in {app}"));
+            rows.insert(0, (name, Cmd::QuickOpen(entry.clone())));
         }
+        let rows = self.label_rows(rows, true);
+        self.show_menu(of, at, rows, cx);
     }
 
     /// Under the quick view's Save button.
@@ -236,7 +242,10 @@ impl Browser {
                 }
                 _ => ItemKind::Plain,
             };
-            let default = matches!(cmd, Cmd::Activate(_) | Cmd::OpenMatch(_));
+            let default = matches!(
+                cmd,
+                Cmd::Activate(_) | Cmd::OpenMatch(_) | Cmd::QuickOpen(_)
+            );
             let destructive = matches!(
                 cmd,
                 Cmd::TrashItems(_) | Cmd::TrashPaths(_) | Cmd::EmptyTrash
@@ -397,6 +406,7 @@ impl Browser {
             .map(|(name, cmd)| {
                 let (symbol, shortcut, group) = match &cmd {
                     Cmd::Activate(_) => ("arrow-right", "Enter", 0),
+                    Cmd::QuickOpen(_) => ("external-link", "Enter", 0),
                     Cmd::Launch(..) => ("list", "", 0),
                     Cmd::QuickLook(_) => ("eye", "Space", 0),
                     Cmd::OpenMatch(_) => ("arrow-right", "Enter", 0),
@@ -406,7 +416,7 @@ impl Browser {
                     Cmd::Select(_) => ("circle-check", "", 1),
                     Cmd::QuickSave { copy: true } => ("copy", "", 0),
                     Cmd::QuickSave { copy: false } => ("swap", "", 1),
-                    Cmd::Copy(_) | Cmd::CopyChosen(_) => ("copy", "Ctrl+C", 1),
+                    Cmd::Copy(_) | Cmd::CopyChosen => ("copy", "Ctrl+C", 1),
                     Cmd::Cut(_) => ("scissors", "Ctrl+X", 1),
                     Cmd::Rename(_) => ("pencil", "Ctrl+R", 1),
                     Cmd::Compress(_) => ("file-archive", "", 1),

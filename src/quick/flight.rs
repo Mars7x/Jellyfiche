@@ -9,6 +9,8 @@ const OPENS: f32 = 13.;
 const CLOSES: f32 = 15.;
 /// How quickly it goes back to its place, let go of.
 const RETURNS: f32 = 15.;
+/// The share of the way after which it's as good as there.
+const THERE: f32 = 0.97;
 /// The share of the way over which it takes the place of the file's own
 /// picture, and hands it back.
 const HANDS: f32 = 0.012;
@@ -45,6 +47,8 @@ enum Swipe {
     Down,
     /// Sideways, past the first or the last file.
     Past,
+    /// Sideways, going through a video.
+    Along,
     /// For the pages, or what they show.
     Theirs,
 }
@@ -55,15 +59,20 @@ pub(super) struct Free {
     /// There's no file before it, and none after.
     pub(super) first: bool,
     pub(super) last: bool,
+    /// There's a video to go through, sideways.
+    pub(super) along: bool,
 }
 
 pub(super) struct Flight {
     /// 0 in the folder, 1 filling the window.
     shown: f32,
     closing: bool,
+    landed: bool,
     pub(super) from: Option<Origin>,
     /// How far from its place it's been pulled.
     pull: Point<f32>,
+    /// How far down it still is from its place, which has changed.
+    nudge: f32,
     swipe: Swipe,
     /// A finger on the screen, whose lifting is always told.
     fingered: bool,
@@ -76,8 +85,10 @@ impl Flight {
         Flight {
             shown: 0.,
             closing: false,
+            landed: false,
             from,
             pull: Point::default(),
+            nudge: 0.,
             swipe: Swipe::None,
             fingered: false,
             heard: None,
@@ -99,12 +110,30 @@ impl Flight {
     pub(super) fn is_opening(&self) -> bool {
         !self.closing && self.shown < 1.
     }
+    /// What's left of the way can hardly be seen.
+    pub(super) fn is_about_there(&self) -> bool {
+        self.shown > THERE
+    }
+    /// Said once, as it gets about there, or turns back before.
+    pub(super) fn has_landed(&mut self) -> bool {
+        let there = self.closing || self.shown > THERE;
+        !std::mem::replace(&mut self.landed, there) && there
+    }
     pub(super) fn is_gone(&self) -> bool {
         self.closing && self.shown == 0.
     }
     /// Another file has come: the pull was the last one's.
     pub(super) fn arrive(&mut self) {
         (self.pull, self.swipe) = (Point::default(), Swipe::Theirs);
+    }
+
+    /// Its place has moved, by `by` up: it goes there rather than jumps.
+    pub(super) fn nudge(&mut self, by: f32) {
+        self.nudge += by;
+    }
+    /// It's in its place, and nothing takes it from there.
+    pub(super) fn is_at_rest(&self) -> bool {
+        self.shown == 1. && self.pull == Point::default() && self.nudge == 0.
     }
 
     /// Where it is on its way, and out of what.
@@ -129,7 +158,7 @@ impl Flight {
     /// How large it is and how far off its place, by the fingers alone.
     pub(super) fn pulled(&self, tall: f32) -> (f32, Point<Pixels>) {
         let scale = 1. - SMALLER * self.down(tall);
-        (scale, point(px(self.pull.x), px(self.pull.y)))
+        (scale, point(px(self.pull.x), px(self.pull.y + self.nudge)))
     }
     /// The same, with it a little smaller where it only fades in.
     pub(super) fn placed(&self, tall: f32) -> (f32, Point<Pixels>) {
@@ -148,7 +177,11 @@ impl Flight {
         (self.shown * 2. - 1.).clamp(0., 1.) * (1. - 6. * self.down(tall)).max(0.)
     }
     pub(super) fn is_held(&self) -> bool {
-        matches!(self.swipe, Swipe::Down | Swipe::Past)
+        matches!(self.swipe, Swipe::Down | Swipe::Past | Swipe::Along)
+    }
+    /// They're going through a video.
+    pub(super) fn is_along(&self) -> bool {
+        self.swipe == Swipe::Along
     }
 
     /// These fingers are for something else, until they lift.
@@ -173,7 +206,7 @@ impl Flight {
         self.heard = Some(at);
         let by = match self.swipe {
             Swipe::Theirs => return false,
-            Swipe::Down | Swipe::Past => by,
+            Swipe::Down | Swipe::Past | Swipe::Along => by,
             Swipe::None | Swipe::Undecided(_) => {
                 let mut total = by;
                 if let Swipe::Undecided(before) = self.swipe {
@@ -187,6 +220,7 @@ impl Flight {
                 let sideways = total.x.abs() >= total.y.abs();
                 self.samples.clear();
                 self.swipe = match sideways {
+                    true if free.along => Swipe::Along,
                     true if past => Swipe::Past,
                     false if free.down && total.y > 0. => Swipe::Down,
                     _ => Swipe::Theirs,
@@ -202,6 +236,8 @@ impl Flight {
                 self.pull = point(self.pull.x + by.x, self.pull.y + by.y);
                 self.samples.push((at, by.y));
             }
+            // It stays in its place.
+            Swipe::Along => {}
             _ => {
                 let x = self.pull.x + by.x * RESISTS;
                 self.pull.x = x.clamp(
@@ -263,6 +299,13 @@ impl Flight {
                 self.pull = Point::default();
             }
         }
+        if self.nudge != 0. {
+            moving = true;
+            self.nudge *= (-RETURNS * since).exp();
+            if !animate || self.nudge.abs() < 0.3 {
+                self.nudge = 0.;
+            }
+        }
         if !moving {
             self.last = None;
         }
@@ -296,6 +339,7 @@ mod tests {
         down: true,
         first: false,
         last: false,
+        along: false,
     };
     fn open() -> Flight {
         freeze_clock(Some(Instant::now()));
@@ -362,6 +406,21 @@ mod tests {
         assert!(!flight.lifted(TALL));
     }
     #[test]
+    fn a_place_that_moves_is_gone_to_and_not_jumped_to() {
+        let mut flight = open();
+        flight.nudge(80.);
+        assert_eq!(flight.pulled(TALL), (1., point(px(0.), px(80.))));
+        assert!(!flight.is_at_rest() && flight.dark(TALL) == 1.);
+        let mut last = 80.;
+        while flight.step(true).0 {
+            let now = f32::from(flight.pulled(TALL).1.y);
+            assert!(now <= last);
+            last = now;
+            advance(Duration::from_millis(8));
+        }
+        assert!(flight.is_at_rest());
+    }
+    #[test]
     fn only_a_pull_down_or_past_the_end_is_its_own() {
         for (each, free, taken) in [
             ((0., -5.), ANY, false),
@@ -383,6 +442,22 @@ mod tests {
         assert!((flight.pull.x + 35.).abs() < 0.1);
         pull(&mut flight, (10., 0.), 30, last);
         assert_eq!(flight.pull.x, 0.);
+    }
+    #[test]
+    fn a_video_is_gone_through_sideways_and_still_pulled_down() {
+        let video = Free {
+            along: true,
+            last: true,
+            ..ANY
+        };
+        let mut flight = open();
+        flight.touched();
+        assert!(pull(&mut flight, (-8., 3.), 10, video) && flight.is_along());
+        // Whichever way they go from then on.
+        assert!(pull(&mut flight, (0., 20.), 10, video) && flight.is_along());
+        assert_eq!(flight.pull, Point::default());
+        assert!(!flight.lifted(TALL) && !flight.is_along());
+        assert!(pull(&mut flight, (3., 8.), 10, video) && !flight.is_along());
     }
     #[test]
     fn a_pull_whose_end_isnt_told_ends_by_itself() {

@@ -156,15 +156,20 @@ impl Browser {
     }
 
     /// What a tap or a click that opens item `entry` does.
-    fn open_item_cmd(&self, source: Source, entry: &Entry) -> Option<Cmd> {
+    pub(crate) fn open_item_cmd(&self, source: Source, entry: &Entry) -> Option<Cmd> {
         // What can be seen here is, by a tap or a click as the settings say.
         let previews = match self.fingered {
             true => !self.preferences.taps_open,
             false => self.preferences.clicks_preview,
         };
-        if previews && !entry.directory && !entry.link && quick::shows(entry) {
-            return Some(Cmd::QuickLook(entry.clone()));
-        }
+        let opens = self.launch_item_cmd(source, entry)?;
+        Some(match previews {
+            true if entry.link => Cmd::QuickLink(entry.clone(), Box::new(opens)),
+            true if quick::shows(entry) => Cmd::QuickLook(entry.clone()),
+            _ => opens,
+        })
+    }
+    fn launch_item_cmd(&self, source: Source, entry: &Entry) -> Option<Cmd> {
         match source {
             Source::Folder if matches!(self.surface, Some(Surface::Search)) => {
                 Some(Cmd::OpenMatch(search::Hit {
@@ -318,7 +323,9 @@ impl Browser {
                     s.toggle_pick(source, &clicked);
                 } else if let Some(cmd) = s.open_item_cmd(source, &clicked) {
                     // The quick view goes on from the result it's opened on.
-                    if let (Cmd::QuickLook(_), Source::Search(at)) = (&cmd, source) {
+                    if let (Cmd::QuickLook(_) | Cmd::QuickLink(..), Source::Search(at)) =
+                        (&cmd, source)
+                    {
                         s.result_index = Some(at);
                     }
                     // Recent opens on a double click when that's the choice,

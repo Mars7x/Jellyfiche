@@ -22,10 +22,8 @@ pub enum Codec {
     // Those below no chip decodes now: the processor does.
     Vp8,
     Mpeg2,
-    /// MPEG-4's own, as in DivX and Xvid.
+    /// As in DivX and Xvid.
     Mpeg4,
-    /// Microsoft's before it, as in DivX 3.
-    MsMpeg4,
     ProRes,
     /// Every frame a JPEG.
     Jpeg,
@@ -242,7 +240,6 @@ impl Source {
                     "V_VP8" => Codec::Vp8,
                     "V_MPEG1" | "V_MPEG2" => Codec::Mpeg2,
                     "V_MPEG4/ISO/SP" | "V_MPEG4/ISO/ASP" | "V_MPEG4/ISO/AP" => Codec::Mpeg4,
-                    "V_MPEG4/MS/V3" => Codec::MsMpeg4,
                     "V_PRORES" => Codec::ProRes,
                     "V_MJPEG" => Codec::Jpeg,
                     // As AVI has it: its header, whole.
@@ -449,7 +446,6 @@ pub(crate) fn stands_alone(codec: Codec, bytes: &[u8]) -> bool {
         // The picture's header: its kind is after ten bits of number.
         Codec::Mpeg2 => header(bytes, 0).is_some_and(|h| h.get(1).is_some_and(|b| b >> 3 & 7 == 1)),
         Codec::Mpeg4 => header(bytes, 0xb6).is_some_and(|h| h.first().is_some_and(|b| b >> 6 == 0)),
-        Codec::MsMpeg4 => bytes.first().is_some_and(|first| first >> 6 == 0),
         Codec::ProRes | Codec::Jpeg => true,
     }
 }

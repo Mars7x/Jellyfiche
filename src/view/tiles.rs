@@ -114,7 +114,7 @@ impl Browser {
         let eligible = e.directory
             || !self.preferences.hide_thumbnails
                 && !e.link
-                && crate::file_types::has_thumbnail(&key)
+                && crate::file_types::may_have_thumbnail(&key)
                 && (!self.on_gvfs || gvfs_preview(e, &key));
         if !eligible {
             return;
@@ -717,23 +717,23 @@ impl Browser {
                         .child(artwork),
                 );
             }
+            // A `.ts` that has a picture is a recording.
+            let key = crate::file_types::type_key(&e.name);
+            let film = !e.link && (kind(e) == "video" || key == "TS");
             frame
                 .relative()
-                .when(
-                    kind(e) == "video" && matches!(preview, Some(Preview::Image(_))),
-                    |el| {
-                        el.child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .opacity(opacity)
-                                .child(video_marker(if list { 16. * scale } else { 40. * scale })),
-                        )
-                    },
-                )
+                .when(film && matches!(preview, Some(Preview::Image(_))), |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .opacity(opacity)
+                            .child(video_marker(if list { 16. * scale } else { 40. * scale })),
+                    )
+                })
                 .when(!list && show_badge, |el| {
                     el.child(
                         frame_tag(extension)

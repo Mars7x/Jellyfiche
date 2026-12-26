@@ -26,7 +26,7 @@ mod window;
 /// The text the quick view shows.
 fn quick_text(browser: &skaera::Entity<crate::Browser>, cx: &skaera::App) -> Option<String> {
     match browser.read(cx).quick.as_ref()?.read(cx).content() {
-        crate::quick::Content::Text(text) => Some(text.to_string()),
+        crate::quick::Content::Text(text) => Some(text.text()),
         _ => None,
     }
 }

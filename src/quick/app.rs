@@ -1,19 +1,12 @@
-//! The app a file opens in: its name and icon, as the desktop has them.
+//! The app a file opens in: its name, as the desktop has it.
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct App {
-    pub(super) name: String,
-    /// An SVG or PNG picture.
-    pub(super) icon: Option<PathBuf>,
-}
-
-/// The default app for the file at `path`. None when there's none, or tests
+/// The name of the default app for the file at `path`. None when there's none, or tests
 /// are running, which ask nothing of the desktop.
-pub(super) fn default_for(path: &Path) -> Option<App> {
+pub(super) fn default_for(path: &Path) -> Option<String> {
     if cfg!(test) {
         return None;
     }
@@ -31,11 +24,7 @@ pub(super) fn default_for(path: &Path) -> Option<App> {
     let entry = dirs
         .iter()
         .find_map(|dir| std::fs::read_to_string(dir.join("applications").join(id)).ok())?;
-    let (name, icon) = named(&entry)?;
-    Some(App {
-        name,
-        icon: icon.and_then(|icon| find_icon(&dirs, &icon)),
-    })
+    named(&entry)
 }
 fn said(command: &mut Command) -> Option<String> {
     let out = command
@@ -56,22 +45,16 @@ fn handler(said: &str) -> Option<&str> {
     // A name alone, never a path to somewhere else.
     (id.ends_with(".desktop") && !id.contains('/')).then_some(id)
 }
-/// A desktop entry's name and icon.
-fn named(entry: &str) -> Option<(String, Option<String>)> {
-    let own = entry
+/// A desktop entry's name.
+fn named(entry: &str) -> Option<String> {
+    entry
         .lines()
         .skip_while(|line| line.trim() != "[Desktop Entry]")
         .skip(1)
-        .take_while(|line| !line.starts_with('['));
-    let (mut name, mut icon) = (None, None);
-    for line in own {
-        match line.split_once('=') {
-            Some((key, value)) if key.trim() == "Name" => name = Some(value.trim().to_owned()),
-            Some((key, value)) if key.trim() == "Icon" => icon = Some(value.trim().to_owned()),
-            _ => {}
-        }
-    }
-    Some((name?, icon))
+        .take_while(|line| !line.starts_with('['))
+        .filter_map(|line| line.split_once('='))
+        .find(|(key, _)| key.trim() == "Name")
+        .map(|(_, name)| name.trim().to_owned())
 }
 fn data_dirs() -> Vec<PathBuf> {
     let shared = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
@@ -94,33 +77,6 @@ fn data_dirs() -> Vec<PathBuf> {
     }
     dirs
 }
-/// An app icon by its name, drawn or large enough to be sharp.
-fn find_icon(dirs: &[PathBuf], icon: &str) -> Option<PathBuf> {
-    if icon.starts_with('/') {
-        return Some(icon.into()).filter(|path: &PathBuf| path.is_file());
-    }
-    if icon.contains('/') {
-        return None;
-    }
-    let sizes = [
-        "scalable", "128x128", "256x256", "512x512", "64x64", "48x48",
-    ];
-    let places = dirs.iter().flat_map(|dir| {
-        sizes.iter().flat_map(move |size| {
-            ["svg", "png"].map(|kind| {
-                dir.join("icons/hicolor")
-                    .join(size)
-                    .join("apps")
-                    .join(format!("{icon}.{kind}"))
-            })
-        })
-    });
-    let plain = dirs
-        .iter()
-        .flat_map(|dir| ["svg", "png"].map(|kind| dir.join(format!("pixmaps/{icon}.{kind}"))));
-    places.chain(plain).find(|path| path.is_file())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,17 +93,7 @@ mod tests {
     fn an_entry_is_named_by_itself_and_not_by_its_actions() {
         let entry = "# made\n[Desktop Entry]\nName[fr]=Vidéos\nName=Videos\nIcon=videos\n\
                      [Desktop Action new]\nName=New window\nIcon=other\n";
-        assert_eq!(named(entry), Some(("Videos".into(), Some("videos".into()))));
+        assert_eq!(named(entry).as_deref(), Some("Videos"));
         assert_eq!(named("[Desktop Entry]\nIcon=x\n"), None);
-    }
-    #[test]
-    fn an_icon_is_found_by_name_and_never_outside_the_themes() {
-        let dir = tempfile::tempdir().unwrap();
-        let apps = dir.path().join("icons/hicolor/scalable/apps");
-        std::fs::create_dir_all(&apps).unwrap();
-        std::fs::write(apps.join("videos.svg"), "<svg/>").unwrap();
-        let dirs = [dir.path().to_owned()];
-        assert_eq!(find_icon(&dirs, "videos"), Some(apps.join("videos.svg")));
-        assert_eq!(find_icon(&dirs, "../apps/videos"), None);
     }
 }

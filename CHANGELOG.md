@@ -17,7 +17,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ### Quick look
 
-- Quick look fills the window, with its buttons on glass over the picture. Swipe or
+- Quick look fills the window, with its round buttons on glass over the picture. Swipe or
   use the arrows for the next file. A tap on a file opens it there, and a click opens it in its
   app. Settings, Behaviour can change either.
 - It shows PDFs, page after page, drawn as you scroll to them. Their text can be
@@ -25,13 +25,21 @@ Changes that someone using Jellyfiche would notice, newest first.
 - Zoom into anything with a pinch, Ctrl and the wheel, two clicks, or Ctrl+Plus. Only the
   picture stays on screen until you tap.
 - It grows out of the file, and goes back into it when you close it. Swipe down to close.
+- A link shows the file it leads to, and says if that's missing.
 - Pictures are there at once, and sharpen. A file's name goes with it as you swipe.
 - It plays videos and music, with subtitles and a choice of speed, and shows moving
   pictures. [What it plays](docs/usage.md#quick-look).
-- Drag along the bar to find a place. Hold still and it opens up to single frames.
-  The picture keeps up however fast you go, in films of any length, also in 4K.
-- The seek bar's pictures are there from the start in a video you've opened before, or
-  come to from the one beside it. Otherwise they fade in.
+- Links in a PDF work, and Ctrl+A selects all its text. Hold a finger on a word to
+  select it, and drag to take in more.
+- A PDF with a password asks for it.
+- Long texts are shown to their end, up to 16 MB.
+- PDFs and long videos have thumbnails. So do HDR WebMs, HEVC in MKVs, films that were
+  cut short, and `.ts` recordings.
+- Click anywhere on the bar and the video goes exactly there, and carries on.
+- Drag along the bar to find a place, and pull up from it to go finer, down to single
+  frames. Push past the end of the bar to keep going. The picture keeps up however
+  fast you go, in films of any length, also in 4K, and stays sharp.
+- A song's bar shows how loud it is along the way.
 - A video you come back to is on the frame you left it at, with no flash of its first.
 - Recordings that don't say how long they are, and MKVs that were cut short, play and
   can be dragged through.
@@ -93,10 +101,13 @@ Changes that someone using Jellyfiche would notice, newest first.
 - Tab reaches the buttons on messages, such as Undo and Cancel.
 - In a split view, the side you use with the keyboard is the one in use.
 - Page Up, Page Down, Up, Down, Home and End scroll a text or PDF in Quick look.
+- Enter and Space press the button you're on in Quick look, rather than opening the
+  file or closing the preview.
 - Keyboard shortcuts lists more of the keys.
 
 ### Menus and dialogs
 
+- The window closes at once, even when the disk is busy.
 - Right-click menus are shorter. Open, Quick look, Copy path, Hide from Recent and
   Pin to sidebar are gone from them.
 - To pin a folder, drag it onto the sidebar between or below the places.

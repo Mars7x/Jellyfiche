@@ -81,6 +81,8 @@ fn one(path: &str) -> io::Result<()> {
         let (mut seen, mut turned, mut off, mut count) = (player.shown().at, 0, 0., 0.);
         let (mut changed, mut longest) = (0., 0f64);
         let mut at_most = 0f64;
+        let film = player.about.picture.as_ref().map_or(0, |p| p.width);
+        let mut fine = 0.;
         while start.elapsed().as_secs_f64() < lasts {
             let now = start.elapsed().as_secs_f64();
             // The bar tells of whole points alone.
@@ -93,6 +95,12 @@ fn one(path: &str) -> io::Result<()> {
                 (seen, changed) = (at, now);
             }
             let by = (at as f64 - to).abs() / length * WIDE;
+            fine += f64::from(
+                player
+                    .shown()
+                    .frame
+                    .is_some_and(|frame| frame.shape.width >= film.min(1900)),
+            );
             off += by;
             at_most = at_most.max(by);
             count += 1.;
@@ -115,10 +123,11 @@ fn one(path: &str) -> io::Result<()> {
         let stopped = since.elapsed().as_secs_f64() * 1e3;
         player.go(to);
         println!(
-            "  {name:<14} {:>5.1} pictures a second, {:>4.0} ms the longest still, {:>5.1} points off, {at_most:>4.0} at most, within ten after {nigh:>4.0} ms, there after {stopped:>4.0} ms, sharp after {:.0} ms more",
+            "  {name:<14} {:>5.1} pictures a second, {:>4.0} ms the longest still, {:>5.1} points off, {at_most:>4.0} at most, {:>3.0} % of it sharp, within ten after {nigh:>4.0} ms, there after {stopped:>4.0} ms, sharp after {:.0} ms more",
             f64::from(turned) / lasts,
             longest * 1e3,
             off / count,
+            fine / count * 100.,
             settle(5.)
         );
     }
@@ -134,7 +143,7 @@ fn one(path: &str) -> io::Result<()> {
             std::thread::sleep(STEP);
         }
         let to = ((to + 0.04) * length) as i64;
-        player.settle(to, (length / WIDE) as i64, i % 2 == 0);
+        player.go(to);
         took.push(settle(5.));
         off = off.max((player.shown().at - to).abs() as f64 / length * WIDE);
     }
@@ -156,7 +165,7 @@ fn one(path: &str) -> io::Result<()> {
         first.push(since.elapsed().as_secs_f64() * 1e3);
         let up = Duration::from_millis(80);
         std::thread::sleep(up.saturating_sub(since.elapsed()));
-        player.settle(to, (length / WIDE) as i64, i % 2 == 0);
+        player.go(to);
         settle(5.);
         took.push(since.elapsed().as_secs_f64() * 1e3);
     }

@@ -147,10 +147,7 @@ impl QuickView {
         self.edit = Some(Editing::new(playing, animate));
         self.zoom = Default::default();
         self.bare.head_for(0., animate);
-        self.settings.head_for(0., animate);
-        if let Some(playing) = self.playing() {
-            playing.trimmed = true;
-        }
+        self.settings = false;
         self.focus.focus(w);
         self.wake(w, cx);
         cx.notify();
@@ -178,11 +175,10 @@ impl QuickView {
                 cx.drop_image(image, None);
             }
         }
-        if let Some(playing) = self.playing() {
-            playing.trimmed = false;
-            if let Some(strip) = &playing.strip {
-                strip.want(Vec::new());
-            }
+        if let Some(playing) = self.playing()
+            && let Some(strip) = &playing.strip
+        {
+            strip.want(Vec::new());
         }
     }
     /// Before it's drawn: what moves by itself goes on.
@@ -540,16 +536,9 @@ impl QuickView {
             .build(&style)
             .h(px(INSIDE))
             .debug_selector(|| "quick-reset".into());
-        let turn = self.round(
-            "quick-turn",
-            "rotate",
-            "Rotate",
-            false,
-            cx,
-            |view, _, cx| {
-                view.turn(cx);
-            },
-        );
+        let turn = self.round("quick-turn", "rotate", "Rotate", cx, |view, _, cx| {
+            view.turn(cx);
+        });
         div()
             .absolute()
             .bottom_0()

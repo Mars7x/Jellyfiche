@@ -1,3 +1,4 @@
+use jellyfiche_core::media::{Decoder, Rendition};
 use std::{
     fs::File,
     path::Path,
@@ -22,6 +23,8 @@ fn fixtures_decode_in_real_containment() {
         ("red-avc.mkv", "--poster-worker-v1"),
         ("red-avc.ts", "--poster-worker-v1"),
         ("red-vp9.webm", "--poster-worker-v1"),
+        ("red-vp9-10bit.webm", "--poster-worker-v1"),
+        ("red-hevc.mkv", "--poster-worker-v1"),
         ("white.heic", "--image-worker-v1"),
         ("red-vp8.webm", "--poster-worker-v1"),
         ("red-vp8-padded-codec-id.webm", "--poster-worker-v1"),
@@ -331,6 +334,36 @@ fn posters_skip_a_black_opening_in_every_container() {
             "{name}: not the grid {b} {g} {r}"
         );
     }
+}
+
+#[test]
+fn a_film_cut_short_still_has_a_poster() {
+    // Its list of what's where names an index past where it ends.
+    let whole = std::fs::read("tests/fixtures/poster-black-start.mkv").unwrap();
+    let cut = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(cut.path(), &whole[..whole.len() * 3 / 4]).unwrap();
+    let [b, g, r] = poster_average(cut.path().to_str().unwrap());
+    assert!(b > 120. && g > 30. && r > 30., "{b} {g} {r}");
+}
+
+#[test]
+fn hdr_vp9_has_a_poster() {
+    let [b, g, r] = poster_average("red-vp9-pq.webm");
+    assert!(r > 150. && g < 60. && b < 60., "{b} {g} {r}");
+}
+
+#[test]
+fn a_recording_is_told_from_typescript() {
+    let folder = tempfile::tempdir().unwrap();
+    let decoder = Decoder::new(env!("CARGO_BIN_EXE_jellyfiche").into());
+    // The larger sizes aren't kept in the thumbnail cache.
+    let decode =
+        |name: &str| decoder.decode(&folder.path().join(name), Rendition::LargePreview, || false);
+    std::fs::copy("tests/fixtures/red-avc.ts", folder.path().join("film.ts")).unwrap();
+    std::fs::write(folder.path().join("code.ts"), "export const a = 1;\n").unwrap();
+    assert!(decode("film.ts").is_ok());
+    let error = decode("code.ts").err().unwrap();
+    assert_eq!(error.kind(), std::io::ErrorKind::Unsupported);
 }
 
 #[test]

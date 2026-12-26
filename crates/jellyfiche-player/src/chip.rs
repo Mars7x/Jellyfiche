@@ -312,6 +312,10 @@ impl Chip {
     /// H.264 and H.265 no more frames. A new one has its first in 15 to 30 ms.
     pub fn flush(&mut self) -> io::Result<()> {
         if self.number > 0 {
+            // Closed first, with the memory shared with it: Snapdragon's has
+            // four at once at 4K, and refuses one more.
+            self.input.clear();
+            self.device = File::open("/dev/null")?;
             *self = Chip::open(&self.picture)?;
         }
         Ok(())

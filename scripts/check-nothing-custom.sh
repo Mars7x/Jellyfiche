@@ -38,13 +38,14 @@ src/design.rs:play_glyph	The play mark on a video thumbnail: part of the picture
 src/view/directory.rs:loading_frame	An empty picture frame where the first tiles of a loading folder will be
 src/view/drag.rs:drag_frame_from	A dragged file picture on the backing its thumbnail sits on
 src/view/tabs.rs:tab_drop	The wash over the side a dragged tab would land on: a place, not a control
-src/quick/glass.rs:tinted	Quick look: controls are blurred glass over the picture: no widget is, and nothing else here
+src/quick/glass.rs:seen	Quick look: controls are blurred glass over the picture: no widget is, and nothing else here
 src/quick/mod.rs:sheet	The page of a PDF, painted strip by strip: file content
 src/quick/mod.rs:whole	A picture, painted as large as the view: file content
 src/quick/mod.rs:render	The subtitles of a video on their backing, and the plain black behind it all
-src/quick/mod.rs:settings_panel	Quick look: settings on glass: the speed chosen on the dial
-src/quick/mod.rs:large	Quick look: settings on glass: Subtitles and Sound
-src/quick/seek.rs:paint	The seek bar: small pictures of the film, and the playhead over them
+src/quick/mod.rs:leaf_pill	Which page of a PDF shows, on a backing over its pages: words, not a control
+src/quick/foot.rs:foot_shown	The large time over a video on its backing, and the shade its bar is read on
+src/quick/seek.rs:paint	The seek bar: a line and its handle, or the shape of a sound
+src/quick/seek.rs:paint_pull	The marks and dots over the seek bar while pulled up
 src/quick/seek.rs:framed	The picture over an end of the trimming bar, in its rim
 src/quick/edit.rs:paint_strip	The trimming bar: small pictures, and the part kept
 src/quick/edit.rs:trim_bar	The trimming bar, over glass

@@ -231,7 +231,7 @@ enum Cmd {
     /// Puts text, such as a network address, on the clipboard.
     CopyText(String),
     /// The text chosen in the quick view.
-    CopyChosen(String),
+    CopyChosen,
     /// Shows a second folder beside the first, or closes it.
     SplitView,
     /// Opens Home in a tab of its own.
@@ -265,6 +265,9 @@ enum Cmd {
     /// Grid zoom: steps up (positive) or down; 0 resets to 100%.
     Zoom(i32),
     QuickLook(Entry),
+    /// Quick look at what a link leads to, or if there's no view of that, the
+    /// other.
+    QuickLink(Entry, Box<Cmd>),
     /// Quick look at the previous (negative) or next item.
     QuickStep(i32),
     /// A swipe has turned to another file.
@@ -2372,11 +2375,21 @@ impl Browser {
         }
     }
 
+    /// Keeps the window's size as it closes. The disk can take seconds when
+    /// it's busy, so the window doesn't wait for it: `finish_saving` does, once
+    /// the window is gone.
     fn persist_window_size(&self) {
-        if let Some(path) = &self.settings_path
-            && let Err(error) = preferences::save(path, &self.preferences)
-        {
-            eprintln!("Could not save window size: {error}");
+        let (Some(path), Some(size)) = (self.settings_path.clone(), self.preferences.window_size)
+        else {
+            return;
+        };
+        let saving = std::thread::spawn(move || {
+            if let Err(error) = preferences::save_window_size(&path, size) {
+                eprintln!("Could not save window size: {error}");
+            }
+        });
+        if let Ok(mut held) = SAVING.lock() {
+            *held = Some(saving);
         }
     }
     fn save_preferences(
@@ -3080,6 +3093,7 @@ impl Browser {
             path,
             fixed: self.viewing_trash(),
             small,
+            leads: None,
         }
     }
     /// Where the picture of the file called `name` is, for the quick view to
@@ -3631,18 +3645,30 @@ fn lower_first(text: &str) -> String {
         None => String::new(),
     }
 }
-/// The start of a text file for quick look: up to 64 kB, refused if it
-/// looks binary.
-fn quick_text(path: &Path) -> std::io::Result<SharedString> {
+/// A text file for Quick look, and whether there's more of it than that.
+/// Refused if it looks binary.
+fn quick_text(path: &Path) -> std::io::Result<(String, bool)> {
     use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
     let mut bytes = Vec::new();
-    std::fs::File::open(path)?
-        .take(64 << 10)
-        .read_to_end(&mut bytes)?;
-    if bytes.contains(&0) {
-        return Err(std::io::Error::other("This file isn't text"));
+    // The start says what it is, without reading all of a large file.
+    for part in [64 << 10, quick::TEXT_MOST - (64 << 10)] {
+        let from = bytes.len();
+        file.by_ref().take(part as u64).read_to_end(&mut bytes)?;
+        if bytes[from..].contains(&0) {
+            return Err(std::io::Error::other("This file isn't text"));
+        }
     }
-    Ok(String::from_utf8_lossy(&bytes).into_owned().into())
+    let cut = file.read(&mut [0])? > 0;
+    if cut {
+        // Not half a letter at the end.
+        let half = std::str::from_utf8(&bytes[bytes.len() - 4..]);
+        let whole = half.err().filter(|e| e.error_len().is_none());
+        if let Some(e) = whole {
+            bytes.truncate(bytes.len() - 4 + e.valid_up_to());
+        }
+    }
+    Ok((String::from_utf8_lossy(&bytes).into_owned(), cut))
 }
 use ashpd::desktop::settings::ColorScheme;
 /// The desktop's colour scheme and accent colour, waiting at most half a
@@ -3672,6 +3698,18 @@ fn startup_appearance() -> (ColorScheme, Option<u32>) {
         },
     ))
 }
+
+/// The window's size on its way to the disk, begun as the window closed.
+static SAVING: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
+
+/// Waits for what was being saved as the window closed.
+fn finish_saving() {
+    let saving = SAVING.lock().ok().and_then(|mut held| held.take());
+    if let Some(saving) = saving {
+        let _ = saving.join();
+    }
+}
+
 fn main() {
     // First, before anything starts a thread: when Jellyfiche runs as one of
     // Skaera's sandboxed image decoders, this decodes and never returns.
@@ -3817,7 +3855,10 @@ fn main() {
     // partway goes, off the main thread.
     if let Some(state) = jellyfiche_core::dirs::state_dir() {
         let _ = leftovers::set_record_path(state.join("jellyfiche/staging"));
-        std::thread::spawn(leftovers::clear);
+        std::thread::spawn(|| {
+            leftovers::clear();
+            jellyfiche_core::drop_strips();
+        });
     }
     // Screen readers reach Jellyfiche through AccessKit; SKAERA_NO_A11Y turns that
     // off, should it ever misbehave.
@@ -3890,6 +3931,7 @@ fn main() {
         )
         .expect("open native Wayland window");
     });
+    finish_saving();
 }
 
 #[cfg(all(test, feature = "ui-tests"))]

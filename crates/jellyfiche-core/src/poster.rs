@@ -12,6 +12,9 @@ use std::{
 /// reading one candidate frame. Every attempt starts with a full allowance,
 /// so a failed attempt never starves the first-keyframe fallback.
 const BUDGET: u64 = 8 << 20;
+/// The same once it's been sent somewhere, from where the next keyframe can be
+/// seconds of 4K away.
+const SEEKING: u64 = 40 << 20;
 /// Read allowance for parsing a movie's header: its index plus room for the
 /// boxes around it. A phone's hour-long recording indexes in about 5 MB.
 fn header_budget(moov: Option<(u64, u64)>) -> u64 {
@@ -37,6 +40,93 @@ impl Seek for Input {
         crate::media::Stdin.seek(offset)
     }
 }
+/// Reads ahead, and only goes where it's sent once something's read there, so
+/// what it has is kept if that's near. `BufReader` reads afresh after every
+/// seek, and a film's index is gone through with three for each of its places,
+/// one to the file's end: a long film's took the whole allowance.
+struct Ahead<R> {
+    input: io::BufReader<R>,
+    /// Where the input is, and where it's been sent.
+    here: u64,
+    at: u64,
+    end: u64,
+    /// A byte that's read changed, by its place.
+    changed: Option<u64>,
+}
+impl<R: Read + Seek> Ahead<R> {
+    fn new(mut input: io::BufReader<R>) -> io::Result<Self> {
+        let at = input.stream_position()?;
+        let end = input.seek(SeekFrom::End(0))?;
+        Ok(Ahead {
+            input,
+            here: end,
+            at,
+            end,
+            changed: None,
+        })
+    }
+    /// The film without its list of what's where, whose name is read as one
+    /// that means nothing. Cut short, a film's list points past its end;
+    /// without one, what's there is looked for.
+    fn unlisted(mut self) -> io::Result<Self> {
+        const LIST: [u8; 4] = [0x11, 0x4d, 0x9b, 0x74];
+        let mut head = Vec::new();
+        self.by_ref().take(4096).read_to_end(&mut head)?;
+        self.rewind()?;
+        let list = head.windows(4).position(|name| name == LIST);
+        self.changed = Some(list.ok_or(io::ErrorKind::InvalidData)? as u64 + 3);
+        Ok(self)
+    }
+}
+/// A Matroska or WebM film, whole or cut short.
+fn matroska(budget: &Rc<Cell<u64>>) -> io::Result<matroska_demuxer::MatroskaFile<Ahead<Input>>> {
+    let open = || {
+        let mut input = io::BufReader::new(Input {
+            remaining: budget.clone(),
+        });
+        input.rewind()?;
+        Ahead::new(input)
+    };
+    budget.set(BUDGET);
+    matroska_demuxer::MatroskaFile::open(open()?).or_else(|_| {
+        budget.set(SEEKING);
+        matroska_demuxer::MatroskaFile::open(open()?.unlisted()?).map_err(io::Error::other)
+    })
+}
+impl<R: Read + Seek> Read for Ahead<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.here != self.at {
+            self.input
+                .seek_relative(self.at.wrapping_sub(self.here) as i64)?;
+            self.here = self.at;
+        }
+        let read = self.input.read(buf)?;
+        if let Some(byte) = self
+            .changed
+            .and_then(|at| at.checked_sub(self.here))
+            .and_then(|at| buf[..read].get_mut(at as usize))
+        {
+            *byte ^= 1;
+        }
+        self.here += read as u64;
+        self.at = self.here;
+        Ok(read)
+    }
+}
+impl<R> Seek for Ahead<R> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let at = match to {
+            SeekFrom::Start(to) => Some(to),
+            SeekFrom::Current(by) => self.at.checked_add_signed(by),
+            SeekFrom::End(by) => self.end.checked_add_signed(by),
+        };
+        // As far as a file can be long.
+        self.at = at
+            .filter(|at| i64::try_from(*at).is_ok())
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        Ok(self.at)
+    }
+}
 pub fn frame() -> io::Result<image::DynamicImage> {
     let budget = Rc::new(Cell::new(BUDGET));
     let mut input = std::io::BufReader::new(Input {
@@ -51,13 +141,17 @@ pub fn frame() -> io::Result<image::DynamicImage> {
     if sig[..4] != [0x1a, 0x45, 0xdf, 0xa3] {
         return mp4_frame(input, &budget);
     }
-    let mut movie = matroska_demuxer::MatroskaFile::open(input).map_err(io::Error::other)?;
+    drop(input);
+    let mut movie = matroska(&budget)?;
     let t = movie
         .tracks()
         .iter()
         .find(|t| {
             t.flag_enabled()
-                && matches!(codec_id(t), "V_VP8" | "V_VP9" | "V_AV1" | "V_MPEG4/ISO/AVC")
+                && matches!(
+                    codec_id(t),
+                    "V_VP8" | "V_VP9" | "V_AV1" | "V_MPEG4/ISO/AVC" | "V_MPEGH/ISO/HEVC"
+                )
                 && t.video().is_some()
         })
         .ok_or(io::ErrorKind::Unsupported)?;
@@ -82,6 +176,7 @@ pub fn frame() -> io::Result<image::DynamicImage> {
     {
         return Err(io::ErrorKind::Unsupported.into());
     }
+    let colour = video.colour().map(colour).unwrap_or_default();
     let codec = codec_id(t).to_owned();
     let private = t.codec_private().unwrap_or_default().to_vec();
     let track = t.track_number().get();
@@ -96,18 +191,15 @@ pub fn frame() -> io::Result<image::DynamicImage> {
         let Some(target) = target else {
             // The fallback reads from a fresh demuxer exactly as before seeking
             // existed: a seek resumes after its timestamp and could skip frame 0.
-            let mut input = std::io::BufReader::new(Input {
-                remaining: budget.clone(),
-            });
-            input.rewind()?;
-            let mut first =
-                matroska_demuxer::MatroskaFile::open(input).map_err(io::Error::other)?;
-            return matroska_keyframe(&mut first, track, &codec, &private, false);
+            let mut first = matroska(&budget)?;
+            budget.set(BUDGET);
+            return matroska_keyframe(&mut first, track, &codec, &private, &colour, false);
         };
         // Seeking uses the Cues index when present; without it the demuxer
         // walks clusters, bounded by the read allowance.
+        budget.set(SEEKING);
         movie.seek(target).map_err(io::Error::other)?;
-        matroska_keyframe(&mut movie, track, &codec, &private, true)
+        matroska_keyframe(&mut movie, track, &codec, &private, &colour, true)
     }))
 }
 
@@ -117,13 +209,37 @@ fn codec_id(track: &matroska_demuxer::TrackEntry) -> &str {
     track.codec_id().trim_end_matches('\0')
 }
 
+/// The colours a film says it has, by their numbers in H.273; as most have
+/// them where it doesn't.
+fn colour(said: &matroska_demuxer::Colour) -> heic_rs::Nclx {
+    use matroska_demuxer::{MatrixCoefficients as M, Range, TransferCharacteristics as T};
+    let mut colour = heic_rs::Nclx::default();
+    colour.transfer = match said.transfer_characteristics() {
+        Some(T::Bt2100) => 16,
+        Some(T::Hlg) => 18,
+        _ => colour.transfer,
+    };
+    colour.matrix_code = match said.matrix_coefficients() {
+        Some(M::Bt470bg) => 5,
+        Some(M::Smpte170) => 6,
+        Some(M::Bt2020Ncl) => 9,
+        _ => colour.matrix_code,
+    };
+    colour.matrix = heic_rs::MatrixCoefficients::from_code(colour.matrix_code);
+    if said.range() == Some(Range::Full) {
+        colour.range = heic_rs::Range::Full;
+    }
+    colour
+}
+
 /// Decodes the next displayed keyframe of `track`. After a seek the demuxer
 /// resumes just past the cue point, so the next keyframe may be a GOP away.
 fn matroska_keyframe(
-    movie: &mut matroska_demuxer::MatroskaFile<io::BufReader<Input>>,
+    movie: &mut matroska_demuxer::MatroskaFile<Ahead<Input>>,
     track: u64,
     codec: &str,
     private: &[u8],
+    colour: &heic_rs::Nclx,
     seeking: bool,
 ) -> io::Result<image::DynamicImage> {
     let mut frame = matroska_demuxer::Frame::default();
@@ -140,7 +256,10 @@ fn matroska_keyframe(
             return Err(io::Error::other("Keyframe exceeds budget"));
         }
         if codec == "V_VP9" {
-            return vp9(data);
+            return vp9(data, colour);
+        }
+        if codec == "V_MPEGH/ISO/HEVC" {
+            return crate::poster_mov::Codec::Hevc(private.to_vec(), *colour).decode(data);
         }
         if codec == "V_AV1" {
             // CodecPrivate is an `av1C` record: 4 header bytes, then OBUs.
@@ -463,13 +582,13 @@ pub(crate) fn avc_nals<'a>(
         matrix == 1,
     )
 }
-fn vp9(data: &[u8]) -> io::Result<image::DynamicImage> {
+fn vp9(data: &[u8], colour: &heic_rs::Nclx) -> io::Result<image::DynamicImage> {
     let header =
         rusty_vp9::parse_uncompressed_header(&mut rusty_vp9::BitReader::new(data), &[(0, 0); 8])
             .map_err(io::Error::other)?;
     if !header.key_frame
         || !header.show_frame
-        || header.profile != 0
+        || !matches!(header.profile, 0 | 2)
         || header.width.saturating_mul(header.height) > 16_777_216
     {
         return Err(io::ErrorKind::Unsupported.into());
@@ -477,6 +596,26 @@ fn vp9(data: &[u8]) -> io::Result<image::DynamicImage> {
     let mut d = rusty_vp9::Vp9Decoder::new();
     d.push(data, None).map_err(io::Error::other)?;
     let f = d.next_frame().map_err(io::Error::other)?;
+    let full_range = colour.range == heic_rs::Range::Full;
+    if f.bit_depth > 8 {
+        let chroma = Chroma {
+            planes: [&f.planes[1], &f.planes[2]],
+            stride: [f.strides[1], f.strides[2]],
+            shift: (1, 1),
+        };
+        let deep = Deep {
+            bits: f.bit_depth,
+            full_range,
+            bt709: header.color_space == 2,
+            transfer: colour.transfer,
+        };
+        return deep.picture(
+            f.width,
+            f.height,
+            (&f.planes[0], f.strides[0]),
+            Some(chroma),
+        );
+    }
     yuv420(
         f.width,
         f.height,
@@ -484,7 +623,7 @@ fn vp9(data: &[u8]) -> io::Result<image::DynamicImage> {
         f.strides
             .try_into()
             .map_err(|_| io::ErrorKind::InvalidData)?,
-        false,
+        full_range,
         header.color_space == 2,
     )
 }
@@ -518,6 +657,119 @@ pub(crate) struct Chroma<'a> {
     pub planes: [&'a [u8]; 2],
     pub stride: [usize; 2],
     pub shift: (u32, u32),
+}
+
+/// How samples of more than 8 bits are to be read, each two bytes, the lesser
+/// first.
+pub(crate) struct Deep {
+    pub bits: u32,
+    pub full_range: bool,
+    pub bt709: bool,
+    /// Its number in H.273: 16 is PQ and 18 HLG, both HDR.
+    pub transfer: u16,
+}
+impl Deep {
+    /// The picture of planes whose strides are in bytes.
+    pub fn picture(
+        &self,
+        w: u32,
+        h: u32,
+        (luma, luma_stride): (&[u8], usize),
+        chroma: Option<Chroma>,
+    ) -> io::Result<image::DynamicImage> {
+        if !matches!(self.bits, 10 | 12) {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        if let Some(chroma) = &chroma
+            && matches!(self.transfer, 16 | 18)
+        {
+            return self.hdr(w, h, (luma, luma_stride), chroma);
+        }
+        let down = self.bits - 8;
+        let narrow = |plane: &[u8]| -> Vec<u8> {
+            let samples = plane.as_chunks::<2>().0.iter();
+            samples
+                .map(|&b| (u16::from_le_bytes(b) >> down).min(255) as u8)
+                .collect()
+        };
+        let luma = narrow(luma);
+        let planes = chroma.as_ref().map(|c| c.planes.map(narrow));
+        let chroma = chroma.zip(planes.as_ref()).map(|(c, [u, v])| Chroma {
+            planes: [u, v],
+            stride: c.stride.map(|stride| stride / 2),
+            shift: c.shift,
+        });
+        yuv(
+            w,
+            h,
+            (&luma, luma_stride / 2),
+            chroma,
+            self.full_range,
+            self.bt709,
+        )
+    }
+    /// BT.2100's, in BT.2020's colours. Sampled at about twice a poster's
+    /// size, as [`yuv`] is.
+    fn hdr(
+        &self,
+        w: u32,
+        h: u32,
+        (luma, luma_stride): (&[u8], usize),
+        chroma: &Chroma,
+    ) -> io::Result<image::DynamicImage> {
+        if w == 0 || h == 0 || w.saturating_mul(h) > 16_777_216 {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        let (sx, sy) = chroma.shift;
+        let fits = |plane: &[u8], stride: usize, w: u32, h: u32| {
+            stride >= w as usize * 2 && stride.saturating_mul(h as usize) <= plane.len()
+        };
+        if sx > 1
+            || sy > 1
+            || !fits(luma, luma_stride, w, h)
+            || !(0..2).all(|i| {
+                let (cw, ch) = ((w + sx) >> sx, (h + sy) >> sy);
+                fits(chroma.planes[i], chroma.stride[i], cw, ch)
+            })
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let sample = |plane: &[u8], stride: usize, x: usize, y: usize| {
+            let at = y * stride + x * 2;
+            f32::from(u16::from_le_bytes([plane[at], plane[at + 1]]))
+        };
+        let unit = (1 << (self.bits - 8)) as f32;
+        let most = ((1 << self.bits) - 1) as f32;
+        let (black, bright, colourful) = match self.full_range {
+            true => (0., most, most),
+            false => (16. * unit, 219. * unit, 224. * unit),
+        };
+        let step = (w.max(h) / (2 * crate::media::EDGE)).clamp(1, 8) as usize;
+        let (ow, oh) = ((w as usize / step).max(1), (h as usize / step).max(1));
+        let mut rgba = Vec::with_capacity(ow * oh * 8);
+        for y in (0..oh).map(|y| y * step) {
+            for x in (0..ow).map(|x| x * step) {
+                let block = (0..step).flat_map(|dy| (0..step).map(move |dx| (x + dx, y + dy)));
+                let sum: f32 = block.map(|(x, y)| sample(luma, luma_stride, x, y)).sum();
+                let light = (sum / (step * step) as f32 - black) / bright;
+                let (cx, cy) = ((x + step / 2) >> sx, (y + step / 2) >> sy);
+                let [u, v] = [0, 1].map(|i| {
+                    let had = sample(chroma.planes[i], chroma.stride[i], cx, cy);
+                    (had - 128. * unit) / colourful
+                });
+                for part in [
+                    light + 1.4746 * v,
+                    light - 0.164_55 * u - 0.571_35 * v,
+                    light + 1.8814 * u,
+                    1.,
+                ] {
+                    let part = (part.clamp(0., 1.) * 65535.).round() as u16;
+                    rgba.extend(part.to_ne_bytes());
+                }
+            }
+        }
+        crate::poster_color::hdr_poster(ow as u32, oh as u32, &rgba, self.transfer)
+    }
 }
 
 /// Planar 8-bit YUV to RGB. Without `chroma` the picture is monochrome;
@@ -592,6 +844,37 @@ pub(crate) fn yuv(
 #[cfg(test)]
 mod tests {
     use super::keyframe_at;
+    use std::io::{Read, Seek, SeekFrom};
+
+    /// Counts what's read of it.
+    struct Counted(std::io::Cursor<Vec<u8>>, usize);
+    impl Read for &mut Counted {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let read = self.0.read(buf)?;
+            self.1 += read;
+            Ok(read)
+        }
+    }
+    impl Seek for &mut Counted {
+        fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+            self.0.seek(to)
+        }
+    }
+    #[test]
+    fn an_index_gone_through_place_by_place_is_read_once() {
+        let bytes: Vec<u8> = (0..700_000u32).map(|n| (n / 70) as u8).collect();
+        let mut file = Counted(std::io::Cursor::new(bytes), 0);
+        let mut ahead = super::Ahead::new(std::io::BufReader::new(&mut file)).unwrap();
+        for place in 0..10_000 {
+            let mut one = [0];
+            ahead.seek(SeekFrom::Start(place * 70)).unwrap();
+            ahead.read_exact(&mut one).unwrap();
+            assert_eq!(one[0], place as u8);
+            assert_eq!(ahead.seek(SeekFrom::End(0)).unwrap(), 700_000);
+        }
+        assert_eq!(ahead.seek(SeekFrom::End(-1)).unwrap(), 699_999);
+        assert!(file.1 <= 710_000, "{} bytes read", file.1);
+    }
     #[test]
     fn a_long_recording_index_fits_its_budget() {
         // An hour of iPhone video: a 4.9 MB index, which once exceeded 2 MB.

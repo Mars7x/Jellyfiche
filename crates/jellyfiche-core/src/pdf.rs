@@ -4,19 +4,24 @@
 //! file as the preview worker is. It lives as long as the PDF is open, so what
 //! it has read, and its fonts, serve every page. It's asked for a page by
 //! number and width, and answers with the pixels, or for its text: what the
-//! file says, or what can be read in a picture of the page (`scan`).
+//! file says, or what can be read in a picture of the page (`scan`). It's asked
+//! for the page's links the same way.
+//!
+//! A password goes to it ahead of all that, down the same pipe: never where
+//! other programs could see it, as what a program is started with can be.
 //!
 //! If a page brings it down, or takes too long, only that page is lost: the
 //! next one asked for starts it again.
 use crate::{
     media::{Frame, confine},
+    pdf_links::{self, Finder, Link},
     pdf_text::{self, Words},
     scan,
 };
 use hayro::{
     PixmapSettings, RenderCache, RenderSettings,
     hayro_interpret::{InterpreterCache, InterpreterSettings},
-    hayro_syntax::{self, LoadPdfError},
+    hayro_syntax::{self, DecryptionError, LoadPdfError},
     vello_cpu::color::palette::css::WHITE,
 };
 use rustix::{
@@ -42,6 +47,8 @@ const WIDEST: u32 = 4096;
 const TEXT: u32 = 0;
 /// Or it's the text in a picture of the page.
 const SCAN: u32 = u32::MAX;
+/// Or its links.
+const LINKS: u32 = u32::MAX - 1;
 /// How long the longer side of that picture is.
 const SCANNED: f32 = 2400.;
 /// More pages than any real PDF has.
@@ -49,13 +56,15 @@ const PAGES: usize = 200_000;
 /// The largest file, which is mapped rather than read into memory.
 const LARGEST: u64 = 4 << 30;
 const PATIENCE: Duration = Duration::from_secs(12);
+/// Longer than any PDF's password.
+const PASSWORD: usize = 1024;
 /// Reading a scan takes a second or two on a fast computer.
 const READING: Duration = Duration::from_secs(60);
 
 /// Why a PDF can't be shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Closed {
-    /// It opens only with a password.
+    /// It opens only with a password, and not with the one given.
     Locked,
     Unreadable,
 }
@@ -87,6 +96,7 @@ fn sane((width, height): (f32, f32)) -> (f32, f32) {
 pub struct Pdf {
     executable: PathBuf,
     file: File,
+    password: Arc<str>,
     worker: Option<Worker>,
     sizes: Vec<(f32, f32)>,
 }
@@ -103,8 +113,9 @@ impl Drop for Worker {
 }
 
 impl Pdf {
-    /// `executable` as for [`crate::media::Decoder::new`].
-    pub fn open(executable: PathBuf, path: &Path) -> Result<Self, Closed> {
+    /// `executable` as for [`crate::media::Decoder::new`]. `password` is empty
+    /// until one's needed.
+    pub fn open(executable: PathBuf, path: &Path, password: Arc<str>) -> Result<Self, Closed> {
         assert!(executable.is_absolute(), "the worker needs a whole path");
         // Not a pipe or a device, which opening could wait on.
         let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
@@ -114,10 +125,11 @@ impl Pdf {
             return Err(Closed::Unreadable);
         }
         let file = File::open(crate::linux::fd_path(&pin))?;
-        let (worker, sizes) = Worker::start(&executable, &file)?;
+        let (worker, sizes) = Worker::start(&executable, &file, &password)?;
         Ok(Pdf {
             executable,
             file,
+            password,
             worker: Some(worker),
             sizes,
         })
@@ -143,11 +155,20 @@ impl Pdf {
         self.sizes.get(page).ok_or(io::ErrorKind::InvalidInput)?;
         self.ask(|worker| worker.words(page, SCAN, READING))
     }
+    /// A page's links to the web and to other pages.
+    pub fn links(&mut self, page: usize) -> io::Result<Vec<Link>> {
+        let pages = self.sizes.len();
+        self.sizes.get(page).ok_or(io::ErrorKind::InvalidInput)?;
+        self.ask(|worker| {
+            let bytes = worker.told(page, LINKS, pdf_links::MOST, PATIENCE)?;
+            pdf_links::from_bytes(&bytes, pages).ok_or_else(|| io::ErrorKind::InvalidData.into())
+        })
+    }
     fn ask<T>(&mut self, what: impl FnOnce(&mut Worker) -> io::Result<T>) -> io::Result<T> {
         let mut worker = match self.worker.take() {
             Some(worker) => worker,
             None => {
-                Worker::start(&self.executable, &self.file)
+                Worker::start(&self.executable, &self.file, &self.password)
                     .map_err(|_| io::Error::other("The PDF no longer opens"))?
                     .0
             }
@@ -160,7 +181,14 @@ impl Pdf {
 }
 
 impl Worker {
-    fn start(executable: &Path, file: &File) -> Result<(Self, Vec<(f32, f32)>), Closed> {
+    fn start(
+        executable: &Path,
+        file: &File,
+        password: &str,
+    ) -> Result<(Self, Vec<(f32, f32)>), Closed> {
+        if password.len() > PASSWORD {
+            return Err(Closed::Locked);
+        }
         let mut process = Command::new(executable)
             .arg(MODE)
             .env_clear()
@@ -175,6 +203,9 @@ impl Worker {
             answers: process.stdout.take().unwrap(),
             process,
         };
+        let length = (password.len() as u32).to_le_bytes();
+        worker.asks.write_all(&length)?;
+        worker.asks.write_all(password.as_bytes())?;
         let by = Instant::now() + PATIENCE;
         let mut head = [0; 8];
         worker.read(&mut head, by)?;
@@ -204,17 +235,28 @@ impl Worker {
             .ok_or_else(|| io::Error::other("Invalid page"))
     }
     fn words(&mut self, page: usize, kind: u32, patience: Duration) -> io::Result<Words> {
+        let bytes = self.told(page, kind, Words::MOST, patience)?;
+        Words::from_bytes(&bytes).ok_or_else(|| io::ErrorKind::InvalidData.into())
+    }
+    /// What the worker has to say of a page, `most` bytes of it.
+    fn told(
+        &mut self,
+        page: usize,
+        kind: u32,
+        most: usize,
+        patience: Duration,
+    ) -> io::Result<Vec<u8>> {
         self.ask(page, kind)?;
         let by = Instant::now() + patience;
         let mut length = [0; 4];
         self.read(&mut length, by)?;
         let length = u32::from_le_bytes(length) as usize;
-        if length > Words::MOST {
+        if length > most {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let mut bytes = vec![0; length];
         self.read(&mut bytes, by)?;
-        Words::from_bytes(&bytes).ok_or_else(|| io::ErrorKind::InvalidData.into())
+        Ok(bytes)
     }
     fn ask(&mut self, page: usize, width: u32) -> io::Result<()> {
         let mut ask = [0; 8];
@@ -294,13 +336,28 @@ pub(crate) fn worker() -> i32 {
         Err(_) => 71,
     }
 }
+/// The password it's to open the file with, which comes first.
+fn password() -> io::Result<String> {
+    let mut length = [0; 4];
+    io::stdin().read_exact(&mut length)?;
+    let length = u32::from_le_bytes(length) as usize;
+    if length > PASSWORD {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut password = vec![0; length];
+    io::stdin().read_exact(&mut password)?;
+    String::from_utf8(password).map_err(io::Error::other)
+}
 fn serve(file: Mapped) -> io::Result<()> {
     let mut answers = io::stdout().lock();
     let mut say = |bytes: &[u8]| answers.write_all(bytes).and_then(|()| answers.flush());
-    let pdf = match hayro_syntax::Pdf::new(Arc::new(file)) {
+    let password = password()?;
+    let pdf = match hayro_syntax::Pdf::new_with_password(Arc::new(file), &password) {
         Ok(pdf) => pdf,
-        Err(LoadPdfError::Decryption(_)) => return say(b"LOCK\0\0\0\0"),
-        Err(LoadPdfError::Invalid) => return say(b"NONE\0\0\0\0"),
+        Err(LoadPdfError::Decryption(DecryptionError::PasswordProtected)) => {
+            return say(b"LOCK\0\0\0\0");
+        }
+        Err(_) => return say(b"NONE\0\0\0\0"),
     };
     let pages = pdf.pages();
     let sizes: Vec<_> = pages
@@ -318,6 +375,7 @@ fn serve(file: Mapped) -> io::Result<()> {
     let fonts = InterpreterCache::new();
     let reading = InterpreterSettings::default();
     let mut reader = scan::Reader::default();
+    let mut finder = Finder::new(&pdf);
     let mut ask = [0; 8];
     while io::stdin().read_exact(&mut ask).is_ok() {
         let number = |at: usize| u32::from_le_bytes(ask[at..at + 4].try_into().unwrap());
@@ -325,14 +383,17 @@ fn serve(file: Mapped) -> io::Result<()> {
         let (Some(page), Some(size)) = (pages.get(index), sizes.get(index)) else {
             return Err(io::ErrorKind::InvalidInput.into());
         };
-        let mut tell = |words: Words| {
-            let bytes = words.to_bytes();
+        let mut tell = |bytes: &[u8]| {
             say(&(bytes.len() as u32).to_le_bytes())?;
-            say(&bytes)
+            say(bytes)
         };
         let wide = match number(4) {
             TEXT => {
-                tell(pdf_text::read(page, &fonts, &reading))?;
+                tell(&pdf_text::read(page, &fonts, &reading).to_bytes())?;
+                continue;
+            }
+            LINKS => {
+                tell(&pdf_links::to_bytes(&finder.links(page)))?;
                 continue;
             }
             SCAN => (size.0 * SCANNED / size.0.max(size.1)).ceil() as u32,
@@ -368,7 +429,7 @@ fn serve(file: Mapped) -> io::Result<()> {
                 pixels,
             };
             let words = reader.read(&picture, size.0 / f32::from(width));
-            tell(words.map_err(io::Error::other)?)?;
+            tell(&words.map_err(io::Error::other)?.to_bytes())?;
             continue;
         }
         say(pixels)?;

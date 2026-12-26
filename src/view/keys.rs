@@ -168,6 +168,28 @@ impl Browser {
         {
             return;
         }
+        // Into a PDF's password, all but what closes it or tries it. Typed over
+        // the preview, as over a folder, letters go there too.
+        if matches!(self.surface, Some(Surface::QuickLook(_)))
+            && let Some(quick) = self.quick.clone()
+        {
+            if quick.read(cx).password(w, cx) {
+                match k {
+                    "enter" if plain => {
+                        cx.stop_propagation();
+                        return quick.update(cx, |quick, cx| quick.unlock(cx));
+                    }
+                    "escape" => {}
+                    _ => return,
+                }
+            } else if let Some(typed) = skaera::widgets::input::search::typed(e, w)
+                && quick.update(cx, |quick, cx| quick.type_password(&typed, w, cx))
+            {
+                cx.stop_propagation();
+                w.prevent_default();
+                return;
+            }
+        }
         if matches!(self.surface, Some(Surface::QuickLook(_)))
             && plain
             && let Some(quick) = self.quick.clone()
@@ -179,6 +201,15 @@ impl Browser {
             });
             if taken {
                 cx.stop_propagation();
+                return;
+            }
+            // The keyboard's button hears them itself, as they're let go.
+            let focus = &quick.read(cx).focus;
+            if matches!(k, "enter" | "space")
+                && w.focus_visible()
+                && !focus.is_focused(w)
+                && focus.contains_focused(w, cx)
+            {
                 return;
             }
         }
@@ -246,13 +277,16 @@ impl Browser {
                         }
                     }
                     "c" if m.control && !m.shift && !m.alt => {
-                        let quick = self.quick.as_ref();
-                        let Some(text) = quick.and_then(|quick| quick.read(cx).chosen_text())
-                        else {
-                            return;
-                        };
                         cx.stop_propagation();
-                        Cmd::CopyChosen(text)
+                        Cmd::CopyChosen
+                    }
+                    "a" if m.control && !m.shift && !m.alt => {
+                        if let Some(quick) = self.quick.clone()
+                            && quick.update(cx, |quick, cx| quick.choose_all(cx))
+                        {
+                            cx.stop_propagation();
+                        }
+                        return;
                     }
                     "=" | "+" | "-" | "0" if m.control && !m.alt => {
                         cx.stop_propagation();

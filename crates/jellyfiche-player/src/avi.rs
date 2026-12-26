@@ -280,9 +280,6 @@ pub(crate) fn four(name: &[u8; 4]) -> Option<Codec> {
         b"XVID" | b"DIVX" | b"DX50" | b"FMP4" | b"MP4V" | b"MP4S" | b"M4S2" | b"3IV2" | b"RMP4" => {
             Codec::Mpeg4
         }
-        b"DIV3" | b"DIV4" | b"DIV5" | b"DIV6" | b"MP43" | b"MPG3" | b"AP41" | b"COL1" => {
-            Codec::MsMpeg4
-        }
         b"MJPG" | b"AVRN" | b"DMB1" | b"JPEG" | b"LJPG" => Codec::Jpeg,
         b"MPEG" | b"MPG1" | b"MPG2" | b"PIM1" | [0x01 | 0x02, 0, 0, 0x10] => Codec::Mpeg2,
         b"VP80" => Codec::Vp8,

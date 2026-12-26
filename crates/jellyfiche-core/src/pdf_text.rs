@@ -35,6 +35,15 @@ impl Area {
     fn height(&self) -> f32 {
         self.bottom - self.top
     }
+    /// The same area on a page shown `times` as large.
+    pub fn scaled(self, times: f32) -> Area {
+        Area {
+            left: self.left * times,
+            top: self.top * times,
+            right: self.right * times,
+            bottom: self.bottom * times,
+        }
+    }
     fn over(self, other: Area) -> Area {
         Area {
             left: self.left.min(other.left),
@@ -132,7 +141,10 @@ impl Words {
             (area.left - x).max(x - area.right).max(0.)
         };
         let of = |a: &usize, b: &usize| off(a).total_cmp(&off(b));
-        let at = line.clone().min_by(of).expect("a line has letters");
+        // Between two words, it's the nearer one.
+        let blank = |at: &usize| self.text_of(*at).trim().is_empty();
+        let printed = line.clone().filter(|at| !blank(at)).min_by(of);
+        let at = printed.unwrap_or(line.start);
         let wordy = |at: usize| self.text_of(at).chars().all(char::is_alphanumeric);
         let joined = |a: usize, b: usize| wordy(a) && wordy(b) && !self.apart(a, b);
         let mut word = at..at + 1;
@@ -238,7 +250,7 @@ impl Words {
     pub(crate) const MOST: usize = LETTERS * (17 + LONGEST);
 }
 /// An area that can be laid out and drawn.
-fn sound(area: Area) -> Option<Area> {
+pub(crate) fn sound(area: Area) -> Option<Area> {
     let edges = [area.left, area.top, area.right, area.bottom];
     let sane = edges
         .iter()
@@ -392,6 +404,12 @@ mod tests {
     #[test]
     fn a_word_and_a_line_are_whole() {
         let words = words(&[(0., 0., "Red_fox,"), (0., 25., "ran")]);
+        assert_eq!(
+            words.text(words.word(32., 10.)),
+            "Red",
+            "the gap's first half"
+        );
+        assert_eq!(words.text(words.word(38., 10.)), "fox");
         assert_eq!(words.text(words.word(55., 10.)), "fox");
         assert_eq!(words.text(words.word(75., 10.)), ",");
         assert_eq!(words.text(words.line(55., 10.)), "Red fox,");

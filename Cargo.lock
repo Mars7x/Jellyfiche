@@ -2076,7 +2076,6 @@ dependencies = [
  "oxideav-dts",
  "oxideav-mpeg12video",
  "oxideav-mpeg4video",
- "oxideav-msmpeg4",
  "pulseaudio",
  "rust_h264",
  "rust_h265",
@@ -2729,15 +2728,6 @@ name = "oxideav-mpeg4video"
 version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0bbd1e80eac50659e198e43f07040425902b3ea028b4a798b648d515b8e5a6cd"
-dependencies = [
- "oxideav-core",
-]
-
-[[package]]
-name = "oxideav-msmpeg4"
-version = "0.0.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1163869a797fda44be3f7720db2fa90ed2c77801f011cfd5f63464b2d93f065f"
 dependencies = [
  "oxideav-core",
 ]

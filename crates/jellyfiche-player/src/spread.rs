@@ -5,7 +5,7 @@
 use crate::{
     Time,
     chip::Frame,
-    decode::{Decoder, Turn},
+    decode::{Decoder, Turn, again_and_again},
     reel::{Mini, shape_of, shrunk},
     soft::Pool,
     source::Source,
@@ -22,10 +22,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Every few points of the bar. Those of a 16:9 film take about 25 MB.
+/// Every few points of the bar. Those of a 16:9 film take about 100 MB.
 const COUNT: Time = 128;
 /// The longer side of one is no more than this.
-const LONG: u32 = 480;
+const LONG: u32 = 960;
 /// With fewer keyframes than this share of them, frames between are made too.
 const FEW: usize = COUNT as usize * 3 / 4;
 /// How many pixels are decoded for those at the most: fifteen seconds' worth or
@@ -33,6 +33,8 @@ const FEW: usize = COUNT as usize * 3 / 4;
 const WORTH: u64 = 20_000_000_000;
 /// The film begins to play before any are made.
 const BEGINS: Duration = Duration::from_millis(600);
+/// Kept waiting for this long, it lets go of the chip, for others.
+const LETS_GO: Duration = Duration::from_millis(150);
 
 type Made = BTreeMap<Time, Arc<Mini>>;
 pub(crate) struct Spread {
@@ -65,7 +67,7 @@ impl Spread {
             .name("video spread".into())
             .spawn(move || {
                 // Those there are do.
-                let _ = make(file, &made, &over, &short);
+                let _ = again_and_again(|| make(&file, &made, &over, &short));
             })?;
         Ok(spread)
     }
@@ -101,30 +103,33 @@ fn wants(length: Time) -> impl Iterator<Item = Time> {
 }
 
 fn make(
-    file: Arc<File>,
+    file: &Arc<File>,
     made: &Mutex<Made>,
     over: &AtomicBool,
     short: &AtomicBool,
 ) -> io::Result<()> {
     let left = || over.load(Relaxed);
     let waits = || short.load(Relaxed) || Turn::Ahead.waits();
-    let rest = |long: Duration| {
+    let rest = |long: Duration, chip: &mut Option<Decoder>| {
         let since = Instant::now();
         while !left() && (since.elapsed() < long || waits()) {
+            if since.elapsed() > long + LETS_GO {
+                *chip = None;
+            }
             std::thread::sleep(Duration::from_millis(5));
         }
     };
-    rest(BEGINS);
+    let mut chip = None;
+    rest(BEGINS, &mut chip);
     if left() {
         return Ok(());
     }
-    let mut source = Source::open(file)?;
+    let mut source = Source::open(file.clone())?;
     let picture = source.picture.clone();
     let (_, shape) = shape_of(picture.width, picture.height, LONG);
     if shape.width == 0 || shape.height == 0 {
         return Ok(());
     }
-    let mut chip = Decoder::open(&picture)?;
     for want in wants(source.length) {
         if left() {
             return Ok(());
@@ -134,14 +139,18 @@ fn make(
         if lock(made).contains_key(&key) {
             continue;
         }
+        let by = match &mut chip {
+            Some(chip) => chip,
+            none => none.insert(Decoder::open(&picture)?),
+        };
         if let Some(packet) = source.next()?
-            && let Some(frame) = chip.alone(packet, LONGEST)?
+            && let Some(frame) = by.alone(packet, LONGEST)?
         {
             let mini = Arc::new(shrunk(&frame, LONG)?);
             lock(made).insert(key, mini);
         }
         // The film that plays has most of the chip.
-        rest(since.elapsed() * 2);
+        rest(since.elapsed() * 2, &mut chip);
     }
     let frames = source.length / picture.frame.max(1);
     let pixels = u64::from(picture.width) * u64::from(picture.height) * frames.max(0) as u64;
@@ -160,12 +169,19 @@ fn make(
     let mut walk = Walk::default();
     for want in all {
         let since = Instant::now();
-        let Some(frame) = walk.to(want, &mut source, &mut chip, &left)? else {
+        let by = match &mut chip {
+            Some(chip) => chip,
+            none => {
+                walk = Walk::default();
+                none.insert(Decoder::open(&picture)?)
+            }
+        };
+        let Some(frame) = walk.to(want, &mut source, by, &left)? else {
             return Ok(());
         };
         let (at, mini) = (frame.at, Arc::new(shrunk(frame, LONG)?));
         lock(made).insert(at, mini);
-        rest(since.elapsed());
+        rest(since.elapsed(), &mut chip);
     }
     Ok(())
 }

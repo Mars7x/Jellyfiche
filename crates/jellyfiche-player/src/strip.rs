@@ -8,7 +8,7 @@
 use crate::{
     Time,
     chip::{Frame, Shape},
-    decode::{Decoder, Turn},
+    decode::{Decoder, Turn, again_and_again},
     reel::Round,
     source::{Colour, Source},
 };
@@ -82,7 +82,8 @@ impl Strip {
             .name("video strip".into())
             .spawn(move || {
                 // Without one, the bar shows its middle alone.
-                let _ = make(file, &shared, &round, &woken);
+                let file = Arc::new(file);
+                let _ = again_and_again(|| make(&file, &shared, &round, &woken));
             })?;
         Ok(strip)
     }
@@ -108,11 +109,13 @@ impl Drop for Strip {
     }
 }
 
+/// Kept waiting for this long, it lets go of the chip.
+const LETS_GO: Duration = Duration::from_millis(150);
 /// A keyframe's time, the size it was asked for at, and its picture.
 type Made = (Time, (u32, u32), Option<Arc<Small>>);
 
-fn make(file: File, shared: &Shared, round: &Round, woken: &dyn Fn()) -> io::Result<()> {
-    let mut source = Source::open(Arc::new(file))?;
+fn make(file: &Arc<File>, shared: &Shared, round: &Round, woken: &dyn Fn()) -> io::Result<()> {
+    let mut source = Source::open(file.clone())?;
     let mut chip = None;
     // Times between two keyframes show the same one.
     let mut before: Option<Made> = None;
@@ -135,12 +138,6 @@ fn make(file: File, shared: &Shared, round: &Round, woken: &dyn Fn()) -> io::Res
                     .unwrap_or_else(|broken| broken.into_inner());
             }
         };
-        if chip.is_none() {
-            chip = Some(Decoder::open(&source.picture)?);
-        }
-        let Some(chip) = &mut chip else {
-            continue;
-        };
         let picture = source.picture.clone();
         let small =
             |frame: &Frame, size| shrink(frame, picture.colour, picture.turn, size).map(Arc::new);
@@ -156,8 +153,13 @@ fn make(file: File, shared: &Shared, round: &Round, woken: &dyn Fn()) -> io::Res
             };
             // While a finger's own frames are made, it's likely among them.
             let mut found = had(&want);
+            let since = Instant::now();
             while found.is_none() && Turn::Bar.waits() && !left() {
                 std::thread::sleep(Duration::from_millis(8));
+                if since.elapsed() > LETS_GO {
+                    // The chip is let go of, for the finger's.
+                    (walk, chip) = (Walk::default(), None);
+                }
                 found = had(&want);
             }
             if found.is_some() {
@@ -165,6 +167,10 @@ fn make(file: File, shared: &Shared, round: &Round, woken: &dyn Fn()) -> io::Res
                 woken();
                 continue;
             }
+            let chip = match &mut chip {
+                Some(chip) => chip,
+                none => none.insert(Decoder::open(&picture)?),
+            };
             let made = walk
                 .to(want.at, &mut source, chip, &left)?
                 .and_then(|frame| small(frame, want.size));
@@ -176,6 +182,10 @@ fn make(file: File, shared: &Shared, round: &Round, woken: &dyn Fn()) -> io::Res
             continue;
         }
         let _working = Turn::Bar.take();
+        let chip = match &mut chip {
+            Some(chip) => chip,
+            none => none.insert(Decoder::open(&picture)?),
+        };
         let (at, wide) = (want.at, want.size);
         walk = Walk::default();
         let key = source.seek(at)?;

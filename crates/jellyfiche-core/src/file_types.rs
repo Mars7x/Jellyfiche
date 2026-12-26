@@ -153,10 +153,15 @@ pub fn camera_raw(key: &str) -> bool {
 pub fn has_thumbnail(key: &str) -> bool {
     matches!(
         key,
-        "JPG" | "JPEG" | "PNG" | "WEBP" | "GIF" | "JXL" | "HEIC" | "HEIF" | "SVG" | "EXE"
+        "JPG" | "JPEG" | "PNG" | "WEBP" | "GIF" | "JXL" | "HEIC" | "HEIF" | "SVG" | "EXE" | "PDF"
     ) || camera_raw(key)
         || embedded_art(key)
         || crate::media::is_video(std::path::Path::new(&format!("x.{key}")))
+}
+/// Files worth asking for a thumbnail of: those that have one, and a `.ts`,
+/// which is a recording now and then.
+pub fn may_have_thumbnail(key: &str) -> bool {
+    has_thumbnail(key) || key == "TS"
 }
 /// Files whose picture is an application icon, drawn whole on the type tile
 /// rather than filling it.

@@ -236,7 +236,7 @@ enum Decoder {
     },
     Vp9(Box<rusty_vp9::Vp9Decoder>),
     Vp8(Box<vp8_decoder::Decoder>),
-    /// MPEG-1 and MPEG-2, or DivX 3's.
+    /// MPEG-1 and MPEG-2.
     Family(Box<dyn oxideav_core::Decoder>, Vec<u8>),
     Mpeg4(Box<oxideav_mpeg4video::decoder::Mpeg4VideoDecoder>, Vec<u8>),
     ProRes(Option<Box<filmcraft_prores::Frame>>),
@@ -281,19 +281,10 @@ impl Decoder {
                 decoder.set_threads(threads());
                 Decoder::Mpeg4(Box::new(decoder), picture.config.clone())
             }
-            Codec::Mpeg2 | Codec::MsMpeg4 => {
+            Codec::Mpeg2 => {
                 let mut codecs = oxideav_core::CodecRegistry::new();
-                let id = match picture.codec {
-                    Codec::Mpeg2 => {
-                        oxideav_mpeg12video::register_codecs(&mut codecs);
-                        oxideav_mpeg12video::MPEG2_CODEC_ID_STR
-                    }
-                    _ => {
-                        oxideav_msmpeg4::register_codecs(&mut codecs);
-                        oxideav_msmpeg4::CODEC_ID_V3
-                    }
-                };
-                let id = oxideav_core::CodecId::new(id);
+                oxideav_mpeg12video::register_codecs(&mut codecs);
+                let id = oxideav_core::CodecId::new(oxideav_mpeg12video::MPEG2_CODEC_ID_STR);
                 let mut about = oxideav_core::CodecParameters::video(id);
                 (about.width, about.height) = (Some(picture.width), Some(picture.height));
                 let decoder = codecs.first_decoder(&about).map_err(io::Error::other)?;

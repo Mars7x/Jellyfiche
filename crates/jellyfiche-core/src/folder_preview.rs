@@ -186,7 +186,7 @@ mod tests {
             "old.jpg",
             "new.png",
             "clip.mp4",
-            "report.pdf",
+            "report.odt",
             "a.md",
             "b.md",
             "c.md",

@@ -130,7 +130,11 @@ music and text. On a touchscreen, tap it. Left and Right, or a swipe, go to the 
 
 - Swipe down to close it, with a finger or two on a touchpad. In a PDF or a long text,
   go back to the top first.
-- The name at the top opens a menu for the file. The app at the foot opens it there.
+- The name at the top opens a menu for the file, with the app it opens in first.
+- Drag along the bar under a video or a song to go through it. Pull up from the bar as
+  you drag to go finer, down to single frames. To keep going, push past the end of the
+  bar. This works the same with a mouse and a finger. With two fingers on a touchpad,
+  over the bar, go slowly for single frames.
 - Up, Down, Page Up, Page Down, Home and End move through a PDF or a long text. The
   number at the foot is the PDF's page.
 - Pinch to zoom, on a touchscreen or a touchpad, or use Ctrl and the wheel, Ctrl+Plus
@@ -142,9 +146,17 @@ music and text. On a touchscreen, tap it. Left and Right, or a swipe, go to the 
   page shows. It's read on your computer, and nothing is sent anywhere. Letters of the
   Latin alphabet and Chinese are read, but not upright lines or handwriting that isn't
   clear.
+- With a finger, hold on a word in a PDF to select it, and drag to take in more. Copy
+  comes up as you let go.
+- Ctrl+A selects all of a PDF's text. In a scan, that's the pages you've seen.
+- Click or tap a link in a PDF to follow it, to the web or to another of its pages.
+  Resting the pointer on one shows its address. Tab goes from link to link.
+- A PDF that has a password asks for it. It isn't kept.
+- A text longer than 16 MB is shown up to there.
 - Space plays or pauses. Comma and full stop go back or on by one frame.
 - Drag along the bar at the foot to find a place, with the pointer, a finger, or two
-  fingers on a touchpad. Hold still and it opens up to single frames. Push on its end
+  fingers on a touchpad. Hold still and it opens up, and again after a
+  second, to single frames. Push on its end
   to go further. The mouse wheel goes frame by frame.
 - Tab goes round the preview's own buttons. Escape closes it, and leaves you on the
   last file you looked at.
@@ -155,11 +167,11 @@ music and text. On a touchscreen, tap it. Left and Right, or a swipe, go to the 
 
 | Plays | |
 | --- | --- |
-| Video | H.264, H.265, AV1, VP8, VP9, MPEG-1, 2 and 4 (DivX and Xvid), DivX 3, ProRes, Motion JPEG |
+| Video | H.264, H.265, AV1, VP8, VP9, MPEG-1, 2 and 4 (DivX and Xvid), ProRes, Motion JPEG |
 | Sound | AAC, MP3, Opus, Vorbis, FLAC, ALAC, WAV, Dolby Digital and Digital Plus, DTS |
 | Files | MP4, MOV, MKV, WebM, AVI, FLV, and MPEG recordings such as .ts, .m2ts and .mpg |
 
-It can't show a PDF that has a password. It can't play films with copy protection, Windows Media Video, or Dolby TrueHD
+It can't play films with copy protection, Windows Media Video, DivX 3, or Dolby TrueHD
 sound. MP4 and MOV videos can be trimmed, and others can't. High-range (HDR) video is
 shown as it is on a display that has it.
 

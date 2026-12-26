@@ -289,6 +289,22 @@ impl Browser {
             }
             Cmd::Shortcuts => self.open(Surface::Shortcuts, w, cx),
             Cmd::QuickLook(e) => self.open(Surface::QuickLook(e), w, cx),
+            Cmd::QuickLink(link, other) => {
+                let path = self.here().path.join(&link.name);
+                let epoch = self.epoch;
+                cx.spawn_in(w, async move |this, cx| {
+                    let seen = cx
+                        .background_executor()
+                        .spawn(async move { crate::quick::leads_to_a_view(&path) })
+                        .await;
+                    let _ = this.update_in(cx, |s, w, cx| {
+                        if s.epoch == epoch {
+                            s.dispatch(if seen { Cmd::QuickLook(link) } else { *other }, w, cx);
+                        }
+                    });
+                })
+                .detach();
+            }
             Cmd::OpenLocation(path, inode) => {
                 let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
                     return;
@@ -451,7 +467,11 @@ impl Browser {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                 self.flash("Address copied".into(), cx);
             }
-            Cmd::CopyChosen(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
+            Cmd::CopyChosen => {
+                if let Some(quick) = self.quick.clone() {
+                    quick.update(cx, |quick, cx| quick.copy_chosen(cx));
+                }
+            }
             Cmd::OpenTerminal(path) => {
                 if let Err(e) = platform::open_terminal(&path) {
                     self.open(Surface::Notice(e.to_string()), w, cx);

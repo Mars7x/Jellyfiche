@@ -1,317 +1,305 @@
-//! How the seek bar moves. A place on its strip is a time, and the whole
-//! video is there: the playhead stays under the finger, however fast it goes.
-//! Held still, the strip opens round the finger, until each frame is wide
-//! enough to stop on. Let go, it closes again, and the frame stays.
+//! How a video or a sound is gone through. Along the bar is all of it. Pulled
+//! up from the bar, each point is less and less of it, down to a tenth of a
+//! frame, and it runs on for as long as it's pushed past the bar's end. Two
+//! fingers on a touchpad can't be told up from along that well: there, slowly
+//! goes frame by frame, and faster goes further.
 use std::time::{Duration, Instant};
 
-/// How wide a frame is in the strip once it's all the way open, in points.
-const FRAME: f64 = 10.;
-/// How many times wider one opening makes it at the most.
-const MOST: f64 = 80.;
-/// A finger that goes no further than this rests, in points.
-const RESTS: f64 = 3.;
-/// How long it rests before the strip opens, and before it opens further.
-const RESTED: Duration = Duration::from_millis(280);
-const AGAIN: Duration = Duration::from_millis(500);
-const OPENS: Duration = Duration::from_millis(260);
-const CLOSES: Duration = Duration::from_millis(240);
-/// This near an end of an open strip, the strip runs on, by up to this many
-/// of its widths a second; but not before the finger has gone this far.
-const EDGE: f64 = 28.;
-const RUNS: f64 = 1.2;
-const ARMED: f64 = 6.;
+/// How far fingers go for each frame, slowly, in points.
+const POINTS: f64 = 7.;
+/// Up to this fast it's still slowly; from this fast on, it goes as far as it
+/// may. In points a second.
+const SLOW: f64 = 70.;
+const FAST: f64 = 2600.;
+/// How many times the view's width it takes to go through all of it, fast.
+const ACROSS: f64 = 2.5;
+/// How sharply it goes from the one to the other.
+const CURVE: f64 = 1.15;
+/// How long a speed takes to be believed: fingers tell of it unevenly.
+const STEADY: f64 = 0.045;
 
-/// The bar's movement. Times are seconds into the video, places are points
-/// along its strip.
+/// Pulled up this far it begins to go finer, and this far, a frame is `EXACT`
+/// points. In points.
+const PULL: (f64, f64) = (30., 190.);
+const EXACT: f64 = 10.;
+/// This near the bar's end it's pushed on, and this much further out it goes
+/// as fast as it does. In points, and in points a second.
+const EDGE: f64 = 24.;
+const PUSHED: f64 = 90.;
+const RUNS: (f64, f64) = (40., 900.);
+/// It's pushed only once it has gone this far along, pulled up.
+const MEANT: f64 = 6.;
+/// How long the handle takes to go back to where it is on the bar, let go.
+const BACK: Duration = Duration::from_millis(240);
+
+/// Where it is. Times are seconds into it, places are points along the bar.
 #[derive(Clone, Debug)]
 pub(crate) struct Scrub {
     at: f64,
     length: f64,
     frame: f64,
     width: f64,
-    /// Where the playhead is.
-    x: f64,
-    /// What the strip shows: from when, and how much.
-    start: f64,
-    span: f64,
     held: Option<Held>,
-    /// Since when it closes, and from which place and span.
-    closing: Option<(Instant, f64, f64)>,
+    /// The very time that shows for where it is, once it's known.
+    aimed: Option<f64>,
+    /// When the bar was let go, and where along it.
+    let_go: Option<(Instant, f64)>,
 }
-#[derive(Clone, Debug)]
-struct Held {
-    finger: f64,
-    /// From the finger to the playhead, which didn't jump to it.
+/// A pointer or a finger on the bar.
+#[derive(Clone, Copy, Debug)]
+struct Pull {
+    /// Where the handle is along it, and how far that is from the finger.
+    place: f64,
     off: f64,
-    pressed: f64,
-    moved: bool,
-    /// Where it last came to rest, and when; and how long until it opens.
-    rest: (f64, Instant),
-    wait: Duration,
-    /// How many times it has opened, and where the finger was then.
-    opened: u32,
-    from: f64,
-    armed: bool,
-    /// Since when it opens, and between which spans.
-    opening: Option<(Instant, f64, f64)>,
-    /// When it was last moved on.
-    last: Instant,
+    /// The finger itself, along the bar and up from it.
+    x: f64,
+    up: f64,
+    /// How fine it is: none of it on the bar, one all the way up.
+    fine: f64,
+    /// How far it has gone along since it was pulled up.
+    went: f64,
+    /// When it last ran on.
+    ran: Instant,
+}
+#[derive(Clone, Copy, Debug)]
+enum Held {
+    /// By the bar.
+    Bar(Pull),
+    /// By two fingers on a touchpad, at this many points a second.
+    Along {
+        speed: f64,
+        last: Instant,
+        room: f64,
+    },
 }
 
 impl Scrub {
     pub(crate) fn new(length: f64, frame: f64) -> Self {
-        let length = length.max(0.001);
         Self {
             at: 0.,
-            length,
+            length: length.max(0.001),
             frame: frame.max(0.001),
             width: 300.,
-            x: 0.,
-            start: 0.,
-            span: length,
             held: None,
-            closing: None,
+            aimed: None,
+            let_go: None,
         }
     }
-    /// How wide the strip is.
+    /// How wide the bar is.
     pub(crate) fn measure(&mut self, width: f64) {
-        if self.width != width {
-            self.width = width.max(1.);
-            if self.held.is_none() {
-                self.settle();
-            }
-        }
+        self.width = width.max(1.);
     }
-    /// Where the bar is; while it's held, on the frame that shows there.
+    /// Where it is; while it's held, on the frame that shows there.
     pub(crate) fn at(&self) -> f64 {
-        match self.held {
-            Some(_) => ((self.at / self.frame + 1e-3).floor() * self.frame).max(0.),
-            None => self.at,
+        match (self.aimed, &self.held) {
+            (Some(aimed), _) => aimed,
+            (None, Some(_)) => ((self.at / self.frame + 1e-3).floor() * self.frame).max(0.),
+            (None, None) => self.at,
         }
     }
-    /// A finger has it.
+    /// What shows for where it is now is the frame at `at`.
+    pub(crate) fn aim(&mut self, at: f64) {
+        self.aimed = Some(at);
+        if self.held.is_none() {
+            self.at = at;
+        }
+    }
     pub(crate) fn held(&self) -> bool {
         self.held.is_some()
     }
-    /// Where the playhead is.
+    /// How far along the bar it is; the handle, while that's held.
     pub(crate) fn place(&self) -> f64 {
-        self.x
+        match self.held {
+            Some(Held::Bar(pull)) => pull.place,
+            _ => self.at / self.length * self.width,
+        }
     }
-    /// What the strip shows now: its start and its length.
-    pub(crate) fn window(&self) -> (f64, f64) {
-        (self.start, self.span)
+    /// How far the handle still is from its place, let go at `from`, and
+    /// whether it's on its way there.
+    pub(crate) fn astray(&self, now: Instant) -> (f64, bool) {
+        let Some((since, from)) = self.let_go.filter(|_| self.held.is_none()) else {
+            return (0., false);
+        };
+        let gone = now.saturating_duration_since(since).as_secs_f64() / BACK.as_secs_f64();
+        let left = (1. - gone).max(0.).powi(3);
+        (
+            (from - self.at / self.length * self.width) * left,
+            gone < 1.,
+        )
     }
-    /// How far it's open, from 0 to 1, for what's drawn only then.
-    pub(crate) fn open(&self) -> f64 {
-        ((self.length / self.span).ln() / 20f64.ln()).clamp(0., 1.)
+    /// How far up it's pulled, in points, and how fine that makes it.
+    pub(crate) fn pulled(&self) -> Option<(f64, f64)> {
+        match self.held {
+            Some(Held::Bar(pull)) => Some((pull.up, pull.fine)),
+            _ => None,
+        }
     }
-    /// It neither opens nor closes.
-    pub(crate) fn settled(&self) -> bool {
-        let opening = self.held.as_ref().is_some_and(|h| h.opening.is_some());
-        self.closing.is_none() && !opening
+    /// How much time a point stands for now: any frame of that is as right as
+    /// another.
+    pub(crate) fn within(&self) -> f64 {
+        match self.held {
+            Some(Held::Along { speed, room, .. }) => self.gain(speed, room),
+            Some(Held::Bar(pull)) => self.rate(pull.fine, self.length / self.width),
+            None => self.length / self.width,
+        }
     }
 
-    /// The video, playing, has come to `at`.
+    /// Playing, it has come to `at`.
     pub(crate) fn follow(&mut self, at: f64) {
         if self.held.is_none() {
-            self.at = at.clamp(0., self.length);
-            if self.closing.is_none() {
-                self.settle();
-            }
+            (self.at, self.aimed) = (at.clamp(0., self.length), None);
         }
     }
     /// Taken straight to a time, by a key or a screen reader.
     pub(crate) fn go(&mut self, at: f64) {
-        (self.held, self.closing) = (None, None);
+        (self.held, self.aimed) = (None, None);
         self.at = (at / self.frame).round().clamp(0., self.last_frame()) * self.frame;
-        self.settle();
     }
     fn last_frame(&self) -> f64 {
         ((self.length / self.frame - 0.01).ceil() - 1.).max(0.)
     }
-    fn settle(&mut self) {
-        (self.start, self.span) = (0., self.length);
-        self.x = self.at / self.length * self.width;
-    }
-    /// The strip goes so that the playhead's time is where it is.
-    fn anchor(&mut self) {
-        let start = self.at - self.x / self.width * self.span;
-        self.start = start.clamp(0., (self.length - self.span).max(0.));
+    fn come(&mut self, at: f64) {
+        self.at = at.clamp(0., self.last_frame() * self.frame);
+        self.aimed = None;
     }
 
-    /// How many times it opens until a frame is `FRAME` wide.
-    fn openings(&self) -> u32 {
-        let times = self.length / self.closest();
-        match times > 1.01 {
-            true => (times.ln() / MOST.ln()).ceil().max(1.) as u32,
-            false => 0,
+    /// How many seconds a point is worth: `most` on the bar, and a part of a
+    /// frame pulled all the way up.
+    fn rate(&self, fine: f64, most: f64) -> f64 {
+        let exact = self.frame / EXACT;
+        most.max(1e-9) * (exact.min(most.max(1e-9)) / most.max(1e-9)).powf(fine)
+    }
+    /// The bar's pressed at `x`. Within `reach` of the handle, that's taken as
+    /// it is; anywhere else, it comes there.
+    pub(crate) fn press(&mut self, x: f64, up: f64, reach: f64, now: Instant) {
+        let place = self.place();
+        let near = (x - place).abs() <= reach;
+        let to = x.clamp(0., self.width);
+        self.at = self.at();
+        self.held = Some(Held::Bar(Pull {
+            place: if near { place } else { to },
+            off: if near { place - x } else { 0. },
+            x,
+            up,
+            fine: 0.,
+            went: 0.,
+            ran: now,
+        }));
+        if !near {
+            self.come(to / self.width * self.length);
         }
     }
-    fn closest(&self) -> f64 {
-        self.width / FRAME * self.frame
-    }
-    fn span_at(&self, opened: u32) -> f64 {
-        let share = f64::from(opened) / f64::from(self.openings().max(1));
-        self.length * (self.closest() / self.length).powf(share)
-    }
-
-    /// A finger comes down at `x`. Within `reach` of the playhead it takes it
-    /// from there; anywhere else, the playhead comes to it.
-    pub(crate) fn press(&mut self, x: f64, reach: f64, now: Instant) {
-        // Taken as it closes, it's as if it had closed.
-        self.closing = None;
-        self.settle();
-        let off = self.x - x;
-        let off = if off.abs() <= reach { off } else { 0. };
-        self.held = Some(Held {
-            finger: x,
-            off,
-            pressed: x,
-            moved: false,
-            rest: (x, now),
-            wait: RESTED,
-            opened: 0,
-            from: x,
-            armed: false,
-            opening: None,
-            last: now,
-        });
-        if off == 0. {
-            self.come();
-        }
-    }
-    pub(crate) fn drag(&mut self, to: f64, now: Instant) {
-        let Some(held) = &mut self.held else {
+    /// It's dragged to `x` along the bar, and `up` from it.
+    pub(crate) fn drag(&mut self, x: f64, up: f64) {
+        let Some(Held::Bar(mut pull)) = self.held else {
             return;
         };
-        if held.finger == to {
-            return;
-        }
-        held.finger = to;
-        held.moved |= (to - held.pressed).abs() > RESTS;
-        held.armed |= (to - held.from).abs() > ARMED;
-        if (to - held.rest.0).abs() > RESTS {
-            (held.rest, held.wait) = ((to, now), RESTED);
-        }
-        self.come();
-    }
-    /// The playhead goes to the finger, and the time to the playhead.
-    fn come(&mut self) {
-        if let Some(held) = &self.held {
-            self.x = (held.finger + held.off).clamp(0., self.width);
-            self.at = self.start + self.x / self.width * self.span;
-            self.at = self.at.min(self.last_frame() * self.frame);
-        }
-    }
-    /// Opens it without waiting, for a finger known to have rested.
-    pub(crate) fn rested(&mut self) {
-        if let Some(held) = &mut self.held {
-            held.wait = Duration::ZERO;
-        }
-    }
-    pub(crate) fn release(&mut self, now: Instant) {
-        // Where it was only clicked, it goes, though it took hold of it.
-        if let Some(held) = &mut self.held
-            && !held.moved
-            && held.opened == 0
+        let share = ((up - PULL.0) / (PULL.1 - PULL.0)).clamp(0., 1.);
+        let fine = share * share * (3. - 2. * share);
+        // Finer, it goes on from the frame that shows, which may be seconds
+        // from this place on the bar.
+        if fine > pull.fine
+            && let Some(aimed) = self.aimed.filter(|to| (to - self.at).abs() >= self.frame)
         {
-            held.off = 0.;
-            self.come();
+            self.at = aimed;
         }
-        self.at = self.at();
-        if self.held.take().is_some() {
-            self.closing = Some((now, self.x, self.span));
+        pull.fine = fine;
+        pull.went = match pull.fine > 0. {
+            true => pull.went + (x - pull.x).abs(),
+            false => 0.,
+        };
+        (pull.x, pull.up) = (x, up);
+        let to = (x + pull.off).clamp(0., self.width);
+        let by = to - pull.place;
+        // On the bar, what's left of it always takes it to the end.
+        let (room, rest) = match by > 0. {
+            true => (
+                self.width - pull.place,
+                self.last_frame() * self.frame - self.at,
+            ),
+            false => (pull.place, self.at),
+        };
+        pull.place = to;
+        self.held = Some(Held::Bar(pull));
+        if by != 0. {
+            let rate = self.rate(pull.fine, rest.max(0.) / room.max(0.01));
+            self.come(self.at + by * rate);
         }
     }
-
-    /// How much of the strip runs on for a finger at its end, -1 to 1.
-    fn running(&self) -> f64 {
-        match &self.held {
-            Some(held) if held.armed && held.opening.is_none() && held.opened > 0 => {
-                let (left, right) = (self.x, self.width - self.x);
-                match () {
-                    _ if left < EDGE => (left - EDGE) / EDGE,
-                    _ if right < EDGE => (EDGE - right) / EDGE,
-                    _ => 0.,
-                }
-            }
+    /// How hard it's pushed past the bar's end, and which way.
+    fn push(&self) -> f64 {
+        let Some(Held::Bar(pull)) = self.held else {
+            return 0.;
+        };
+        if pull.fine == 0. || pull.went < MEANT {
+            return 0.;
+        }
+        let (before, after) = (EDGE - pull.x, pull.x - (self.width - EDGE));
+        match (after > 0., before > 0.) {
+            (true, _) => (after / PUSHED).min(1.),
+            (_, true) => -(before / PUSHED).min(1.),
             _ => 0.,
         }
     }
-    /// Goes on to `now`: what opens, closes or runs on by itself. True while
-    /// there's more to come. Without `animate` it opens and closes at once.
-    pub(crate) fn step(&mut self, now: Instant, animate: bool) -> bool {
-        let through = |since: Instant, takes: Duration| match animate {
-            true => (now.saturating_duration_since(since).as_secs_f64() / takes.as_secs_f64())
-                .clamp(0., 1.),
-            false => 1.,
+    /// It's pushed on, and has further to go.
+    pub(crate) fn runs(&self) -> bool {
+        let push = self.push();
+        push > 0. && self.at < self.last_frame() * self.frame || push < 0. && self.at > 0.
+    }
+    /// It runs on, pushed past the bar's end, faster the further out.
+    pub(crate) fn run(&mut self, now: Instant) {
+        let push = self.push();
+        let Some(Held::Bar(pull)) = &mut self.held else {
+            return;
         };
-        let between =
-            |from: f64, to: f64, share: f64| (from.ln() * (1. - share) + to.ln() * share).exp();
-        if let Some((since, x, span)) = self.closing {
-            let share = through(since, CLOSES);
-            if share >= 1. {
-                self.closing = None;
-                self.settle();
-                return false;
-            }
-            // Easing out.
-            let share = 1. - (1. - share).powi(3);
-            let to = self.at / self.length * self.width;
-            self.x = x + (to - x) * share;
-            self.span = between(span, self.length, share);
-            self.anchor();
-            return true;
+        let took = now.saturating_duration_since(pull.ran).as_secs_f64();
+        pull.ran = now;
+        let fine = pull.fine;
+        if push != 0. {
+            let speed = RUNS.0 + (RUNS.1 - RUNS.0) * push * push;
+            let rate = self.rate(fine, self.length / self.width);
+            self.come(self.at + push.signum() * speed * rate * took.min(0.05));
         }
-        let (openings, runs) = (self.openings(), self.running());
-        let Some(held) = &mut self.held else {
-            return false;
+    }
+    /// Two fingers on a touchpad take hold of it, in a view this wide.
+    pub(crate) fn take(&mut self, room: f64, now: Instant) {
+        self.at = self.at();
+        self.held = Some(Held::Along {
+            speed: 0.,
+            last: now,
+            room: room.max(1.),
+        });
+    }
+    /// They've moved it by so many points: to the right goes on.
+    pub(crate) fn slide(&mut self, by: f64, now: Instant) {
+        let Some(Held::Along { speed, last, room }) = self.held else {
+            return;
         };
-        let took = now.saturating_duration_since(held.last).as_secs_f64();
-        held.last = now;
-        if held.opening.is_none()
-            && held.opened < openings
-            && runs == 0.
-            && now.saturating_duration_since(held.rest.1) >= held.wait
-        {
-            held.opened += 1;
-            (held.from, held.armed) = (held.finger, false);
-            let to = held.opened;
-            let opening = Some((now, self.span, self.span_at(to)));
-            if let Some(held) = &mut self.held {
-                held.opening = opening;
-            }
-        }
-        if let Some((since, from, to)) = self.held.as_ref().and_then(|held| held.opening) {
-            let share = through(since, OPENS);
-            self.span = between(from, to, share * share * (3. - 2. * share));
-            self.anchor();
-            if share >= 1.
-                && let Some(held) = &mut self.held
-            {
-                self.span = to;
-                held.opening = None;
-                (held.rest, held.wait) = ((held.finger, now), AGAIN);
-                self.anchor();
-            }
-            // At an end of the video, the strip can't go where it should.
-            self.come();
-            return true;
-        }
-        if runs != 0. {
-            let by = runs * self.span * RUNS * took.min(0.05);
-            let start = (self.start + by).clamp(0., self.length - self.span);
-            let ran = start != self.start;
-            self.start = start;
-            self.come();
-            if let Some(held) = &mut self.held {
-                held.rest.1 = now;
-            }
-            return ran;
-        }
-        self.held
-            .as_ref()
-            .is_some_and(|held| held.opened < openings)
+        // After a pause it's how far they went since, not how long they
+        // waited.
+        let took = now.saturating_duration_since(last);
+        let took = took.clamp(Duration::from_millis(4), Duration::from_millis(120));
+        let took = took.as_secs_f64();
+        let share = 1. - (-took / STEADY).exp();
+        let speed = speed + (by.abs() / took - speed) * share;
+        self.held = Some(Held::Along {
+            speed,
+            last: now,
+            room,
+        });
+        self.come(self.at + by * self.gain(speed, room));
+    }
+    /// How many seconds a point is worth to fingers this fast.
+    fn gain(&self, speed: f64, room: f64) -> f64 {
+        let slowest = self.frame / POINTS;
+        let fastest = (self.length / ACROSS / room).max(slowest);
+        let share = (speed.max(1.) / SLOW).ln() / (FAST / SLOW).ln();
+        slowest * (fastest / slowest).powf(share.clamp(0., 1.).powf(CURVE))
+    }
+    pub(crate) fn release(&mut self, now: Instant) {
+        self.at = self.at();
+        self.let_go = self.pulled().map(|_| (now, self.place()));
+        self.held = None;
     }
 }
 
@@ -337,147 +325,176 @@ pub(crate) fn clock(at: f64, frame: f64, fine: bool) -> String {
 mod tests {
     use super::*;
 
-    const SHOWS: f64 = 1. / 30.;
-    const WIDE: f64 = 500.;
-    fn ms(ms: u64) -> Duration {
-        Duration::from_millis(ms)
-    }
-    fn frame(at: f64) -> i64 {
-        (at / SHOWS).round() as i64
-    }
-    fn bar(length: f64) -> (Scrub, Instant) {
-        let mut bar = Scrub::new(length, SHOWS);
-        bar.measure(WIDE);
-        (bar, Instant::now())
-    }
-    /// Lets the display draw until `to`.
-    fn draw(bar: &mut Scrub, from: Instant, to: Instant) {
-        let mut now = from;
-        while now <= to {
-            bar.step(now, true);
-            now += ms(8);
+    const FRAME: f64 = 1. / 30.;
+    /// Goes `points` over, at so many a second, in steps of a frame of a 60 Hz
+    /// display.
+    fn drag(scrub: &mut Scrub, now: &mut Instant, points: f64, speed: f64) {
+        let step = speed / 60. * points.signum();
+        for _ in 0..(points / step).round() as usize {
+            *now += Duration::from_micros(16_667);
+            scrub.slide(step, *now);
         }
     }
 
     #[test]
-    fn a_place_is_a_time_however_fast_the_finger_goes() {
-        for stride in [1, 5, 50, 400] {
-            let (mut bar, start) = bar(100.);
-            bar.press(0., 0., start);
-            for (i, x) in (0..=400).step_by(stride).enumerate() {
-                bar.drag(x as f64, start + ms(8 * i as u64));
+    fn slowly_it_goes_frame_by_frame() {
+        let mut now = Instant::now();
+        // However long it is.
+        for length in [20., 600., 4. * 3600.] {
+            let mut scrub = Scrub::new(length, FRAME);
+            scrub.follow(10.);
+            scrub.take(1000., now);
+            drag(&mut scrub, &mut now, 70., 60.);
+            let frames = (scrub.at() - 10.) / FRAME;
+            assert!((9. ..=11.).contains(&frames), "{length}: {frames}");
+            drag(&mut scrub, &mut now, -70., 60.);
+            assert!((scrub.at() - 10.).abs() < 1.5 * FRAME);
+        }
+    }
+    #[test]
+    fn a_few_flicks_go_through_a_film() {
+        let mut now = Instant::now();
+        let mut scrub = Scrub::new(2. * 3600., FRAME);
+        scrub.take(1000., now);
+        for _ in 0..5 {
+            drag(&mut scrub, &mut now, 600., 3000.);
+        }
+        assert!(scrub.at() > 3600., "{}", scrub.at());
+        // It stops at the end, and turns back from there at once.
+        for _ in 0..9 {
+            drag(&mut scrub, &mut now, 600., 3000.);
+        }
+        assert!(scrub.at() > 2. * 3600. - 1.5 * FRAME);
+        drag(&mut scrub, &mut now, -300., 3000.);
+        assert!(scrub.at() < 7000.);
+    }
+    #[test]
+    fn a_short_one_never_goes_slower_the_faster_its_dragged() {
+        let scrub = Scrub::new(1., FRAME);
+        let gains = [10., 200., 1000., 5000.].map(|speed| scrub.gain(speed, 1000.));
+        assert!(gains.is_sorted());
+    }
+    #[test]
+    fn a_place_on_the_bar_is_a_time() {
+        let mut scrub = Scrub::new(60., FRAME);
+        scrub.measure(600.);
+        let now = Instant::now();
+        scrub.press(300., 0., 8., now);
+        assert!(scrub.held() && (scrub.at() - 30.).abs() < FRAME);
+        scrub.drag(900., 0.);
+        assert!((scrub.at() - (60. - FRAME)).abs() < 1e-6);
+        // What shows there may be a frame near it, and it stays with that.
+        scrub.drag(150., 0.);
+        scrub.aim(14.96);
+        scrub.release(now);
+        assert!(!scrub.held());
+        assert_eq!(scrub.at(), 14.96);
+    }
+    /// A film of two hours, taken in its middle and pulled `up`.
+    fn pulled(up: f64, now: Instant) -> Scrub {
+        let mut scrub = Scrub::new(7200., FRAME);
+        scrub.measure(600.);
+        scrub.press(300., 0., 8., now);
+        for step in 0..=20 {
+            scrub.drag(300., up * f64::from(step) / 20.);
+        }
+        scrub
+    }
+    #[test]
+    fn pulled_up_it_goes_by_single_frames() {
+        let mut scrub = pulled(200., Instant::now());
+        // Going up alone moves nothing.
+        assert!((scrub.at() - 3600.).abs() < FRAME);
+        for x in 301..=350 {
+            scrub.drag(x.into(), 200.);
+        }
+        let frames = (scrub.at() - 3600.) / FRAME;
+        assert!((4. ..=6.).contains(&frames), "{frames}");
+        // Nor does coming down, and from there it still comes to both ends.
+        let was = scrub.at();
+        scrub.drag(350., 0.);
+        assert_eq!(scrub.at(), was);
+        scrub.drag(600., 0.);
+        assert!(scrub.at() > 7200. - 1.5 * FRAME);
+        scrub.drag(0., 0.);
+        assert_eq!(scrub.at(), 0.);
+    }
+    #[test]
+    fn it_goes_finer_from_the_frame_that_shows() {
+        let mut scrub = Scrub::new(7200., FRAME);
+        scrub.measure(600.);
+        scrub.press(300., 0., 8., Instant::now());
+        scrub.aim(3604.);
+        scrub.drag(300., 200.);
+        scrub.drag(330., 200.);
+        let frames = (scrub.at() - 3604.) / FRAME;
+        assert!((2. ..=4.).contains(&frames), "{frames}");
+        // A frame shows from its start, which mustn't hold back small moves.
+        for x in 1..=40 {
+            scrub.aim((scrub.at() / FRAME + 1e-3).floor() * FRAME);
+            scrub.drag(330. + f64::from(x), 200. + f64::from(x));
+        }
+        let frames = (scrub.at() - 3604.) / FRAME;
+        assert!((6. ..=8.).contains(&frames), "{frames}");
+    }
+    #[test]
+    fn further_up_is_finer() {
+        let withins = [0., 60., 110., 160., 200.].map(|up| pulled(up, Instant::now()).within());
+        assert!(withins.iter().rev().is_sorted(), "{withins:?}");
+    }
+    #[test]
+    fn it_runs_on_while_pushed_past_the_end() {
+        let mut now = Instant::now();
+        let mut scrub = pulled(200., now);
+        let mut second = |scrub: &mut Scrub| {
+            let was = scrub.at();
+            for _ in 0..60 {
+                now += Duration::from_micros(16_667);
+                scrub.run(now);
             }
-            assert!((bar.at() - 80.).abs() < SHOWS, "{}", bar.at());
-            assert_eq!(bar.place(), 400.);
-        }
+            (scrub.at() - was) / FRAME
+        };
+        assert!(!scrub.runs() && second(&mut scrub) == 0.);
+        scrub.drag(590., 200.);
+        let (gently, runs) = (second(&mut scrub), scrub.runs());
+        scrub.drag(680., 200.);
+        let hard = second(&mut scrub);
+        assert!(runs && gently > 3. && hard > 5. * gently, "{gently} {hard}");
+        scrub.drag(-80., 200.);
+        assert!(second(&mut scrub) < -50.);
+        scrub.drag(300., 200.);
+        assert!(!scrub.runs() && second(&mut scrub) == 0.);
     }
     #[test]
-    fn near_the_playhead_it_is_taken_without_a_jump() {
-        let (mut bar, start) = bar(100.);
-        bar.go(20.);
-        assert_eq!(bar.place(), 100.);
-        bar.press(110., 22., start);
-        assert!((bar.at() - 20.).abs() < 1e-6);
-        bar.drag(160., start + ms(20));
-        assert_eq!(bar.place(), 150.);
-        bar.release(start + ms(30));
-        // Further off, it comes to the finger; and so it does for a click.
-        bar.press(300., 22., start + ms(400));
-        assert_eq!(bar.place(), 300.);
-        bar.release(start + ms(410));
-        bar.press(310., 22., start + ms(900));
-        assert_eq!(bar.place(), 300.);
-        bar.release(start + ms(910));
-        assert!((bar.at() - 62.).abs() < SHOWS);
+    fn pressed_by_the_end_and_pulled_up_it_stays() {
+        let now = Instant::now();
+        let mut scrub = Scrub::new(7200., FRAME);
+        scrub.measure(600.);
+        scrub.press(595., 0., 8., now);
+        scrub.drag(595., 200.);
+        assert!(!scrub.runs());
     }
     #[test]
-    fn held_still_it_opens_round_the_finger_to_single_frames() {
-        let (mut bar, start) = bar(60.);
-        bar.press(250., 0., start);
-        let was = bar.at();
-        draw(&mut bar, start, start + ms(270));
-        assert_eq!(bar.window(), (0., 60.));
-        draw(&mut bar, start + ms(272), start + ms(600));
-        assert!(bar.settled());
-        assert_eq!((bar.at(), bar.place()), (was, 250.));
-        assert!((bar.window().1 - 50. * SHOWS).abs() < 1e-6);
-        // A frame is ten points wide now, and back is the same way.
-        for (i, off) in [10., 20., 30., 20., 10., 0.].into_iter().enumerate() {
-            bar.drag(250. + off + 0.01, start + ms(700 + 10 * i as u64));
-            assert_eq!(frame(bar.at()) - frame(was), off as i64 / 10);
-        }
+    fn the_handle_is_taken_as_it_is_and_goes_back_once_let_go() {
+        let mut now = Instant::now();
+        let mut scrub = Scrub::new(7200., FRAME);
+        scrub.measure(600.);
+        scrub.follow(3600.);
+        scrub.press(306., 0., 8., now);
+        assert_eq!((scrub.at(), scrub.place()), (3600., 300.));
+        scrub.drag(306., 200.);
+        scrub.drag(406., 200.);
+        assert_eq!(scrub.place(), 400.);
+        scrub.release(now);
+        let (off, moving) = scrub.astray(now);
+        assert!(moving && (off - 100.).abs() < 0.1, "{off}");
+        now += BACK;
+        assert_eq!(scrub.astray(now), (0., false));
     }
     #[test]
-    fn a_long_film_opens_twice_and_a_short_one_needn_t() {
-        let (mut bar, start) = bar(7200.);
-        bar.press(250., 0., start);
-        draw(&mut bar, start, start + ms(600));
-        let once = bar.window().1;
-        assert!((60.0..200.).contains(&once), "{once}");
-        draw(&mut bar, start + ms(608), start + ms(1500));
-        assert!((bar.window().1 - 50. * SHOWS).abs() < 1e-6);
-        assert!((bar.at() - 3600.).abs() < SHOWS);
-        let mut short = Scrub::new(1., SHOWS);
-        short.measure(WIDE);
-        short.press(250., 0., start);
-        assert!(!short.step(start + ms(400), true));
-        assert_eq!(short.window(), (0., 1.));
-    }
-    #[test]
-    fn let_go_the_frame_stays_and_the_strip_closes() {
-        let (mut bar, start) = bar(60.);
-        bar.press(120., 0., start);
-        draw(&mut bar, start, start + ms(700));
-        bar.drag(147., start + ms(710));
-        let was = bar.at();
-        bar.release(start + ms(720));
-        assert!(!bar.held());
-        assert_eq!(bar.at(), was);
-        draw(&mut bar, start + ms(720), start + ms(1000));
-        assert_eq!((bar.at(), bar.window()), (was, (0., 60.)));
-        assert!((bar.place() - was / 60. * WIDE).abs() < 1e-6);
-        assert!(!bar.step(start + ms(1100), true));
-    }
-    #[test]
-    fn at_an_open_strips_end_it_runs_on_to_the_videos() {
-        let (mut bar, start) = bar(60.);
-        bar.press(20., 0., start);
-        draw(&mut bar, start, start + ms(700));
-        let was = bar.at();
-        // Opened there, it waits for the finger to push.
-        draw(&mut bar, start + ms(708), start + ms(1000));
-        assert_eq!(bar.at(), was);
-        bar.drag(2., start + ms(1010));
-        draw(&mut bar, start + ms(1010), start + ms(4000));
-        assert_eq!(bar.window().0, 0.);
-        assert!(bar.at() < 10. * SHOWS, "{}", bar.at());
-    }
-    #[test]
-    fn it_keeps_inside_the_video_and_opens_at_once_without_motion() {
-        let (mut bar, start) = bar(10.);
-        bar.press(100., 0., start);
-        bar.drag(-9000., start + ms(8));
-        assert_eq!(bar.at(), 0.);
-        bar.drag(9000., start + ms(16));
-        // The last frame, not the end, where there's nothing to see.
-        assert_eq!(frame(bar.at()), 299);
-        bar.release(start + ms(20));
-        bar.step(start + ms(20), false);
-        assert!(bar.settled());
-        bar.follow(4.);
-        assert_eq!((bar.at(), bar.place()), (4., 200.));
-        bar.press(200., 22., start + ms(100));
-        bar.rested();
-        bar.step(start + ms(100), false);
-        assert!(bar.settled() && bar.open() > 0.);
-    }
-    #[test]
-    fn times_are_said_as_people_say_them() {
-        assert_eq!(clock(0., SHOWS, false), "0:00");
-        assert_eq!(clock(65.4, SHOWS, false), "1:05");
-        assert_eq!(clock(3723., SHOWS, false), "1:02:03");
-        assert_eq!(clock(22. + 20. * SHOWS, SHOWS, true), "0:22.20");
-        assert_eq!(clock(11. + 2. * SHOWS, SHOWS, true), "0:11.02");
-        assert_eq!(clock(12., SHOWS, true), "0:12.00");
+    fn it_says_its_time() {
+        assert_eq!(clock(65.4, FRAME, false), "1:05");
+        assert_eq!(clock(3723., FRAME, false), "1:02:03");
+        assert_eq!(clock(65. + 12. * FRAME, FRAME, true), "1:05.12");
     }
 }

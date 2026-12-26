@@ -177,28 +177,44 @@ whole again. HDR video is converted to normal range.
 | MKV and WebM containers | `matroska-demuxer` for what's in them, and `matroska.rs` for the packets |
 | SVG, without linked or embedded pictures | `resvg` |
 | Windows program icons | `object` and `image` |
+| PDFs' first pages | `pdf.rs`, by the worker that draws them for Quick look |
 | Album covers, AppImage icons, camera raw | `embedded.rs`, `raw_preview.rs` |
 
 - A HEIC tile uses the small preview the camera stored, when there is one. The
   whole photo is read for larger sizes, up to 32 megapixels.
+- A film cut short has a list of what's where that points past its end. It's opened
+  again without the list, and what's there is looked for.
+- A `.ts` is TypeScript or a recording, which its first bytes tell. A worker is only
+  started for a recording. One needs H.264 for a preview.
 - From phones, cameras and servers, files are fetched two at a time, and one that
   failed isn't tried again. A video over 40 MB from a camera gets no preview.
 - Previews are kept in `~/.cache/jellyfiche/thumbnails/v2/large`. Past 512 MB, the
   cache is trimmed to 384 MB. The desktop's shared cache is never touched.
-- The pictures along a video's seek bar are kept beside them, in `strips`, by
-  `film_strips.rs`: about 550 KB a video, 64 MB in all. They're plain pixels, so
-  nothing is decoded to read them.
 
 ## Quick look's movement
 
 - `src/quick/flight.rs` has how far Quick look is out of its file, and how far fingers
   have pulled it. `Browser::quick_origin` finds the file's picture in the folder. A
   search result, or a file that's mostly out of sight, has none, and Quick look fades.
+- A PDF, a text or a song is laid out in its place and drawn where it is on its way
+  (`float.rs`), then clipped to the window. A PDF opens on the folder's picture of its
+  first page, as a sketch the size of the page, until the file is open.
 - The file's own picture is hidden while Quick look has it, so it's never there twice.
+- On its way out, it shows the folder's small picture. The large one, and those of the
+  files on either side, wait until it's about there (`QuickView::once_there`), or
+  they'd stall it.
 - Closed, Quick look stays until it's back in its file. The folder has the keyboard and
   the pointer from the start, and opening the same file again turns it round.
-- Fingers on the seek bar are the bar's. Elsewhere, the first 6 points say whether they
+- Fingers that come down on the seek bar are the bar's, wherever they go from there.
+  `scrub.rs` has what they do: how far up they are decides how much time a point is
+  worth. Elsewhere, the first 6 points say whether they
   pull it down, turn to the next file, or scroll.
+
+## Long texts
+
+`src/quick/text.rs` shows a text in blocks. Only those near what's in sight are laid
+out, and the others' heights are guessed until they are. A guess put right above what's
+in sight moves the page by as much, so the text you're reading stays where it is.
 
 ## PDFs
 
@@ -214,8 +230,15 @@ whole again. HDR video is converted to normal range.
 - A page is painted in strips 512 pixels high, only those in sight or a screen away,
   so a tall page costs no more to scroll than a short one. A wheel or a finger slides
   them, and the window is only drawn again every quarter of a screen.
+- Strips are written off the main thread into memory the graphics card draws from
+  (Skaera's `MappedImagePool`). Copied as they came into view, each held up a frame.
 - The same worker says where each letter is (`pdf_text.rs`), a page at a time once the
   pages in view are drawn. That's what is selected and copied.
+- It says where the links are too (`pdf_links.rs`), and where each leads: a page, or an
+  address. Only `http`, `https` and `mailto` ones count, as a PDF can hold any.
+- A password goes to the worker over its input, never in its arguments, where other
+  programs could read it. It's kept in memory while the preview is open, and nowhere
+  else.
 - A page that says fewer than 40 letters may be a scan. `scan.rs` finds the lines in a
   picture of it and reads each, with PaddleOCR's PP-OCRv6 tiny models, which `rten`
   runs. They are 6 MB, in `crates/jellyfiche-core/models/`, and built into the program.
@@ -241,7 +264,7 @@ frame, and each part below is on a thread of its own.
 | Decoding by the processor | `soft.rs` |
 | Choosing between the two | `decode.rs` |
 | Sound, and speed without a change of pitch | `sound.rs`, `stretch.rs` |
-| The small pictures on the seek bar | `strip.rs` |
+| The small pictures a video is trimmed on | `strip.rs` |
 | The frames round a finger on the seek bar | `reel.rs` |
 | Subtitles | `subtitles.rs` |
 | Trimming and turning without decoding | `trim.rs` |
@@ -255,10 +278,11 @@ frame, and each part below is on a thread of its own.
   MKV) set `Picture::unordered`: the earliest time goes to the next frame out.
 - A frame can't be decoded without those since its keyframe, so going back is slow.
   While a finger is on the seek bar, `reel.rs` keeps the frames around it, made
-  smaller, in 96 MB at the most. When the finger stays or lets go, the film's own
-  frame takes over. Too fast to decode every frame, only keyframes are.
+  smaller, in 192 MB at the most, and lets go of them four seconds after. Those
+  nearest the finger are kept sharper as well, up to 2,560 pixels, in 224 MB of their
+  own. When the finger stays or lets go, the film's own frame takes over. Too fast to decode every frame, only keyframes are.
 - No decoder keeps up with a flick across a whole film. `spread.rs` makes 128 pictures
-  all over it while it plays, at most 480 pixels wide and about 25 MB together, and
+  all over it while it plays, at most 960 pixels wide and about 100 MB together, and
   the nearest shows until the reel has a better one. They take half of the chip's
   time at the most, none while a finger waits for a frame or the film that plays has
   few ready (it would skip some), and are gone once it's closed.
@@ -269,26 +293,47 @@ frame, and each part below is on a thread of its own.
   is noticed, and opened again for each.
 - Several decoders work at once under a finger, and share the chip. They take turns
   by `decode::Turn`: the frame waited for first, the seek bar's exact pictures last.
+- The reel keeps every frame it decodes on its way to the finger's, so they show
+  meanwhile and are there to go back to. Its order is the finger's frame, 0.4 seconds
+  after it, the same frame sharp, a second on either side, then the rest.
+- What's decoded on the way isn't thrown away because the finger goes fast, only when
+  another keyframe is nearer. The frame that shows at the finger's time wins over one
+  that begins nearer to it.
+- Snapdragon's chip has four decoders at once at 4K and refuses the next. So one that
+  starts again closes first, those for small pictures let go of theirs while a finger's
+  frames are made, and all of them try again after an error.
 - On the way to an exact frame, H.264 and H.265 frames that no other is made from
   aren't decoded.
 - In a long MKV or WebM, `matroska.rs` finds the last keyframe by reading only what
   comes before each packet. With no index it halves the file until it's near. A film
   recorded as it was sent has no length, so its last packet's time is used.
-- Letting go of the bar goes no finer than a point of it shows, which in a long film
-  is seconds: what's shown already stays, or the keyframe does. Opened up by a finger
-  held still, and by keys, it's the very frame. Until it's come, the bar stays where
-  it was let go: what shows by then may be from further on.
+- A point on the bar stands for seconds of a long film. So a press goes to the keyframe
+  nearest it when that's within the same point, as it shows at once, and to the very
+  frame when none is. The bar takes the time of the frame that shows (`Scrub::aim`) and
+  opens round it.
+- After a press, a frame that's merely near isn't shown for the first quarter second.
+- Letting go of the bar goes to the very frame, with one near it shown until it's come.
+  The bar stays where it was let go: what shows by then may be from further on.
+- If the frame waited for can't come from what's decoded, it's looked for again from
+  its keyframe. After an error the file is opened again, up to three times in ten
+  seconds.
+- The playhead and its time go on by themselves (`Bar`), evenly, and lean to the time
+  of each frame as it shows. The controls are drawn again once a second.
 - A pointer over the bar has the reel's decoder opened, so a press has a picture at
   once. A finger on the screen gives no such notice.
 - The bar has 32 small pictures of the whole film, however wide it is (`film.rs`).
   They come spread over all of it first and fade in, and once kept are there from the
   start. Quick look makes those of the videos on either side ahead, and no others.
   Opened up, the bar uses the frames `reel.rs` has.
+- The thumbnail grows with the preview as it opens, and fades into the first frame. The
+  controls' glass is drawn from the first of it, too faint to see, so its textures
+  aren't made half way.
 - A video that's left closes its player but keeps its last frame (`Still`), for the file on
   either side only. It shows until the video is open again and has come to that frame.
 - How soon the exact frame comes depends on how far it is from its keyframe: a
-  Snapdragon X decodes about 150 frames of 4K VP9 a second, so six seconds of it at
-  60 frames a second take 2.4 seconds. The nearest keyframe shows until then.
+  Snapdragon X decodes about 300 frames of 4K VP9 a second, and between 150 and 190 in
+  HDR, so six seconds of that at 60 frames a second take about two. The frames on the
+  way show until then.
 - Trimming keeps the frames as they are. A part that begins between keyframes keeps
   those before it, and an edit list hides them.
 - Unlike previews, this runs in Jellyfiche's own process. Its decoders are Rust, and one
@@ -301,6 +346,8 @@ To check a change, from `crates/jellyfiche-player` run an example on a film:
 | `measure` | How fast it decodes and seeks, and whether each seek is to the exact frame |
 | `drag` | How well the picture keeps up with a finger on the seek bar, slow to very fast, both ways |
 | `sweep` | The same along the whole bar, which in a long film is far faster, and for presses all over it |
+| `clicks` | Clicks all along the bar as the film plays: how soon and how exactly each is there, and any that never are |
+| `deep` | Going all over the bar, holding still to open it up, and moving by single frames: how much of the time the right one shows |
 | `seeks` | Where a seek's time goes: finding the keyframe, reading it, decoding it |
 | `frames` | How far its frames are from a reference made by another decoder |
 | `watch` | Frames shown late, skipped or wrong while it plays |
@@ -436,8 +483,7 @@ of the logos in `assets/LICENSE`.
 
 Not supported yet:
 
-- In Quick look: following links in a PDF, selecting all its text or selecting by
-  touch, and PDFs with a password. In scans: Cyrillic, Korean and Japanese.
+- In Quick look: selecting in a plain text, and Cyrillic, Korean and Japanese in scans.
 - In Quick look: H.264 with full colour (4:4:4), AV1 where the video chip has none,
   Windows Media Video, and video chips on Intel and AMD computers, where the processor
   decodes.

@@ -12,7 +12,7 @@ fn main() {
     let width: u32 = first.unwrap().to_str().unwrap().parse().unwrap();
     for path in args {
         let start = Instant::now();
-        let mut pdf = match Pdf::open(std::env::current_exe().unwrap(), path.as_ref()) {
+        let mut pdf = match Pdf::open(std::env::current_exe().unwrap(), path.as_ref(), "".into()) {
             Ok(pdf) => pdf,
             Err(why) => {
                 println!("{path:?}: {why:?} after {:?}", start.elapsed());

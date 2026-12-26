@@ -1040,7 +1040,7 @@ impl Picker {
     fn picture(&mut self, entry: &Entry, sharp: bool) {
         self.drawn.insert(entry.name.clone());
         let visual = entry.directory
-            || crate::file_types::has_thumbnail(&crate::file_types::type_key(&entry.name));
+            || crate::file_types::may_have_thumbnail(&crate::file_types::type_key(&entry.name));
         if self.previews.contains_key(&entry.name)
             || !visual
             || self.setup.preferences.hide_thumbnails && !entry.directory

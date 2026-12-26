@@ -128,13 +128,15 @@ named one, a dot between words, or an icon that doesn't ship.
 - A picture shows at once from the folder's small one, and the large one fades in
   over it.
 - Zoomed in, only the picture is there. A tap has the controls back.
-- The seek bar is a strip of the whole film, so a place on it is always the same time.
-  The playhead stays under the finger however fast it goes. Held still, the strip
-  opens round the finger until each frame is 10 points wide. Let go, it closes, and
-  the frame stays.
-- It works the same with a pointer, two fingers on a touchpad and a finger on the
-  screen.
-- The time is over the playhead. Sound has marks in place of pictures.
+- The seek bar is a thin line, and all of the film. Pulled up from it, a point is
+  worth less and less, until each frame is 10 points wide 190 points up. Marks spread
+  round the handle, and dots over it show how far up it is. Going up or down never
+  changes the frame.
+- Pulled up, it runs on while it's pushed past the bar's end, faster further out.
+- Only the bar is gone through. On the video itself, a swipe is to the next file or
+  closes it.
+- The time is large where the name was, clear of the hand. A song's bar is its own
+  shape.
 - Speed, subtitles and sound are behind one button, and trimming and turning behind
   another. Neither is on the bar.
 - An edit that replaces the original puts the original in the Trash.

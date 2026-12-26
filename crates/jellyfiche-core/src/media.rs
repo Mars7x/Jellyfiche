@@ -599,6 +599,14 @@ impl io::Seek for Stdin {
         )?)
     }
 }
+/// Whether the pinned file begins as a recording does.
+fn is_recording(pin: &File) -> io::Result<bool> {
+    let mut head = Vec::new();
+    File::open(crate::linux::fd_path(pin))?
+        .take(3 * 192 + 4)
+        .read_to_end(&mut head)?;
+    Ok(crate::poster_ts::sniff(&head))
+}
 /// Containers whose previews come from the poster worker.
 pub(crate) fn is_video(path: &Path) -> bool {
     path.extension().is_some_and(|ext| {
@@ -876,7 +884,13 @@ fn decode_at(
     if !before.is_file() {
         return Err(io::Error::other("Not a regular file"));
     }
-    let video = is_video(path);
+    let key = crate::file_types::type_key(path.file_name().unwrap_or_default());
+    // TypeScript's names end as recordings' do: only what's in it tells.
+    // From a phone or camera, looking would fetch all of it.
+    if key == "TS" && (crate::watch::gvfs(path) || !is_recording(&pin)?) {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    let video = is_video(path) || key == "TS";
     // A Live Photo's clip on a phone (a video beside a photo of the same
     // name) shows its photo: an iPhone doesn't send those clips over the
     // camera link, and asking for one held every other fetch for the 30
@@ -889,13 +903,14 @@ fn decode_at(
     }
     // Music, AppImages and camera raws can be large; the worker reads only
     // their picture.
-    let key = crate::file_types::type_key(path.file_name().unwrap_or_default());
     let embedded = crate::file_types::embedded_art(&key) || crate::file_types::camera_raw(&key);
-    if !video && !embedded && before.len() > MAX_INPUT {
+    let pdf = key == "PDF";
+    if !video && !embedded && !pdf && before.len() > MAX_INPUT {
         return Err(io::Error::other("Preview exceeds input budget"));
     }
     let gvfs = crate::watch::gvfs(path);
-    if video && camera_link(path) && before.len() > GVFS_VIDEO_MAX {
+    // A PDF is read all over, which fetches it from anywhere.
+    if (video && camera_link(path) || pdf && gvfs) && before.len() > GVFS_VIDEO_MAX {
         return Err(io::Error::other("Too large to fetch for a preview"));
     }
     let failure = gvfs.then(|| gvfs_failure_key(path, &before));
@@ -983,8 +998,11 @@ fn decode_at(
             // preview is finished and kept even if no longer wanted, so the
             // fetch isn't wasted, and coming back shows it at once.
             let stop = || !gvfs && cancelled();
-            run_command(Command::new(executable), input, args, video, edge, &stop)
-                .map_err(remember)?
+            match pdf {
+                true => first_page(executable, path, edge)?,
+                false => run_command(Command::new(executable), input, args, video, edge, &stop)
+                    .map_err(remember)?,
+            }
         }
     };
     check_source_version(path, version)?;
@@ -996,6 +1014,20 @@ fn decode_at(
         let _ = key.store(&pixels);
     }
     Ok(Frame::new(pixels))
+}
+
+/// A PDF's first page, up to `edge` long, drawn by the worker that draws them
+/// all.
+fn first_page(executable: &Path, path: &Path, edge: u32) -> io::Result<RgbaImage> {
+    let unreadable = |_| io::Error::other("The PDF can't be read");
+    let mut pdf =
+        crate::pdf::Pdf::open(executable.to_owned(), path, "".into()).map_err(unreadable)?;
+    let (width, height) = pdf.sizes()[0];
+    let wide = edge as f32 * (width / height).min(1.);
+    let page = pdf.draw(0, wide as u32)?;
+    let (width, height) = page.dimensions();
+    RgbaImage::from_raw(width, height, page.into_bgra8())
+        .ok_or_else(|| io::Error::other("Invalid page"))
 }
 
 fn check_source_version(path: &Path, version: crate::catalog::Version) -> io::Result<()> {

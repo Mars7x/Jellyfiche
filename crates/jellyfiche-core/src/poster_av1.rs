@@ -139,9 +139,13 @@ fn convert(picture: &Dav1dPicture) -> io::Result<image::DynamicImage> {
         return Err(io::ErrorKind::Unsupported.into());
     };
     // SAFETY: a decoded picture's sequence header outlives the picture.
-    let (full_range, bt709) = picture.seq_hdr.map_or((false, true), |seq| {
+    let (full_range, bt709, transfer) = picture.seq_hdr.map_or((false, true, 2), |seq| {
         let seq = unsafe { seq.as_ref() };
-        (seq.color_range != 0, seq.mtrx == DAV1D_MC_BT709)
+        (
+            seq.color_range != 0,
+            seq.mtrx == DAV1D_MC_BT709,
+            seq.trc as u16,
+        )
     });
     let rows = |sub: u32| ((h + sub) >> sub) as usize;
     // SAFETY: dav1d planes span `stride * rows` bytes for the picture's
@@ -158,34 +162,21 @@ fn convert(picture: &Dav1dPicture) -> io::Result<image::DynamicImage> {
         ]),
         None => None,
     };
-    if !wide {
-        let chroma = shift
-            .zip(chroma)
-            .map(|(shift, planes)| crate::poster::Chroma {
-                planes,
-                stride: [chroma_stride; 2],
-                shift,
-            });
-        return crate::poster::yuv(w, h, (luma, luma_stride), chroma, full_range, bt709);
-    }
-    // 10/12-bit samples are little-endian u16: keep the high 8 bits.
-    let down = (p.bpc - 8) as u32;
-    let narrow = |plane: &[u8]| -> Vec<u8> {
-        plane
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|&b| (u16::from_le_bytes(b) >> down).min(255) as u8)
-            .collect()
-    };
-    let luma = narrow(luma);
-    let chroma = chroma.map(|[u, v]| [narrow(u), narrow(v)]);
     let chroma = shift
-        .zip(chroma.as_ref())
-        .map(|(shift, [u, v])| crate::poster::Chroma {
-            planes: [u.as_slice(), v.as_slice()],
-            stride: [chroma_stride / 2; 2],
+        .zip(chroma)
+        .map(|(shift, planes)| crate::poster::Chroma {
+            planes,
+            stride: [chroma_stride; 2],
             shift,
         });
-    crate::poster::yuv(w, h, (&luma, luma_stride / 2), chroma, full_range, bt709)
+    if !wide {
+        return crate::poster::yuv(w, h, (luma, luma_stride), chroma, full_range, bt709);
+    }
+    let deep = crate::poster::Deep {
+        bits: p.bpc as u32,
+        full_range,
+        bt709,
+        transfer,
+    };
+    deep.picture(w, h, (luma, luma_stride), chroma)
 }

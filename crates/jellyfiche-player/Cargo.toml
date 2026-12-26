@@ -16,7 +16,6 @@ oxideav-mpeg12video = "=0.0.15"
 oxideav-dts = { version = "=0.0.4", default-features = false }
 oxideav-core = "=0.1.44"
 oxideav-mpeg4video = "=0.1.12"
-oxideav-msmpeg4 = "=0.0.12"
 rust_h264 = "=0.6.1"
 rust_h265 = "=0.5.0"
 rusty_aac = "=2.3.1"

@@ -249,8 +249,28 @@ impl Pictures {
     /// miniature are made from it, so only those cost more memory.
     pub fn photo(original: image::RgbaImage, sharp: bool) -> Self {
         let s = if sharp { SHARP } else { 1 };
-        let tile = media::cover_thumbnail(&original, TILE_PIXELS.0 * s, TILE_PIXELS.1 * s);
-        let miniature = media::cover_thumbnail(&original, MINIATURE_EDGE * s, MINIATURE_EDGE * s);
+        Self::cut(original, sharp, |original, width, height| {
+            media::cover_thumbnail(original, width * s, height * s)
+        })
+    }
+    /// A document's page, of which a tile shows the top: that's where it says
+    /// what it is.
+    pub fn page(original: image::RgbaImage, sharp: bool) -> Self {
+        let s = if sharp { SHARP } else { 1 };
+        Self::cut(original, sharp, |original, width, height| {
+            let (wide, tall) = original.dimensions();
+            let tall = tall.min((wide * height).div_ceil(width));
+            let top = image::imageops::crop_imm(original, 0, 0, wide, tall).to_image();
+            media::cover_thumbnail(&top, width * s, height * s)
+        })
+    }
+    fn cut(
+        original: image::RgbaImage,
+        sharp: bool,
+        cover: impl Fn(&image::RgbaImage, u32, u32) -> image::RgbaImage,
+    ) -> Self {
+        let tile = cover(&original, TILE_PIXELS.0, TILE_PIXELS.1);
+        let miniature = cover(&original, MINIATURE_EDGE, MINIATURE_EDGE);
         let edge = crate::media::EDGE;
         let original = if original.width().max(original.height()) > edge {
             let (w, h) = original.dimensions();
@@ -436,14 +456,17 @@ impl Jobs {
                         } else {
                             let key = crate::file_types::type_key(&entry.name);
                             let sharp = job.sharp;
+                            let made = match key == "PDF" {
+                                true => Pictures::page,
+                                false => Pictures::photo,
+                            };
                             let v = if crate::file_types::centred_art(&key) {
                                 media::decode(&path, cancelled)
                                     .map(|icon| Pictures::icon(icon, job.light))
                             } else if sharp {
-                                media::decode_sharp(&path, cancelled)
-                                    .map(|p| Pictures::photo(p, true))
+                                media::decode_sharp(&path, cancelled).map(|p| made(p, true))
                             } else {
-                                media::decode(&path, cancelled).map(Pictures::from_pixels)
+                                media::decode(&path, cancelled).map(|p| made(p, false))
                             };
                             if catalog::Version::readable(&path) == version {
                                 send(ResultMsg::Image(entry.name, version, v));
@@ -740,6 +763,19 @@ mod tests {
                 assert!(frame.pixels().all(|p| p.0 == [30, 180, 90, 255]));
             }
         }
+    }
+    #[test]
+    fn a_page_is_cut_to_its_top() {
+        let source = image::RgbaImage::from_fn(300, 900, |_, y| match y < 200 {
+            true => image::Rgba([30, 180, 90, 255]),
+            false => image::Rgba([220, 20, 40, 255]),
+        });
+        let p = Pictures::page(source, false);
+        for frame in [&p.tile, &p.miniature] {
+            assert_eq!(frame.get_pixel(5, 0).0, [30, 180, 90, 255]);
+        }
+        let last = p.miniature.height() - 1;
+        assert_eq!(p.miniature.get_pixel(5, last).0, [220, 20, 40, 255]);
     }
     #[test]
     fn transparent_content_keeps_its_alpha_without_synthetic_fill() {

@@ -145,7 +145,7 @@ fn what_lights_fills_its_glass(cx: &mut TestAppContext) {
     look(w, &browser, "Lake.jpg");
     shows_picture(w, &browser);
     // All but the rim, which is a point on each side.
-    for id in ["quick-name", "quick-close", "quick-open", "quick-edit"] {
+    for id in ["quick-name", "quick-close", "quick-edit"] {
         until(w, |w| w.debug_bounds(id).is_some());
         let at = w.debug_bounds(id).unwrap();
         assert_eq!(at.size.height, px(42.), "{id}");
@@ -417,6 +417,21 @@ fn tab_stays_in_the_preview(cx: &mut TestAppContext) {
             focus.contains_focused(w, c)
         })
     };
+    // The button it's on has these, not the preview.
+    w.simulate_keystrokes("tab");
+    for key in ["space", "enter"] {
+        w.simulate_keystrokes(key);
+        w.run_until_parked();
+        w.update(|_, c| {
+            let surface = &browser.read(c).surface;
+            assert!(matches!(surface, Some(Surface::QuickLook(_))), "{key}");
+        });
+        // It was the name, whose menu goes again.
+        w.simulate_keystrokes("escape");
+        w.run_until_parked();
+        assert!(inside(w), "{key}");
+    }
+    w.simulate_keystrokes("shift-tab");
     // More of them than it has controls, each way.
     for key in ["tab", "shift-tab"] {
         for _ in 0..7 {
@@ -473,10 +488,9 @@ fn the_seek_bar_goes_with_whatever_moves_it(cx: &mut TestAppContext) {
     until(w, |w| {
         seeking(w).is_some() && w.debug_bounds("quick-seek").is_some()
     });
-    // Its strip is 56 points from the bar's left and 12 from its right.
     let bar = w.debug_bounds("quick-seek").unwrap();
-    let wide = bar.size.width - px(68.);
-    let at = |share: f32| point(bar.left() + px(56.) + wide * share, bar.center().y);
+    let wide = bar.size.width;
+    let at = |share: f32| point(bar.left() + wide * share, bar.center().y);
     let shows = |w: &mut VisualTestContext, second: f64, held: bool, how: &str| {
         w.run_until_parked();
         let (at, has) = seeking(w).unwrap();
@@ -505,22 +519,17 @@ fn the_seek_bar_goes_with_whatever_moves_it(cx: &mut TestAppContext) {
     w.simulate_mouse_up(at(0.75), MouseButton::Left, none);
     shows(w, 45., false, "let go");
 
-    // Two fingers on a touchpad take it from where it is, as far as they go:
-    // a third of what's scrolled.
+    // Two fingers on a touchpad take it from where it is, over the bar.
     w.simulate_mouse_move(at(0.5), None, none);
     w.simulate_event(scroll(-0.75, TouchPhase::Moved));
-    shows(w, 30., true, "scrolled");
-    // Past the end, they needn't come back all that way.
-    w.simulate_event(scroll(6., TouchPhase::Moved));
-    w.simulate_event(scroll(-1.5, TouchPhase::Moved));
-    shows(w, 30., true, "scrolled back");
+    w.run_until_parked();
+    let (now, held) = seeking(w).unwrap();
+    assert!(held && (5.0..44.0).contains(&now), "scrolled: {now}");
     w.simulate_event(scroll(0., TouchPhase::Ended));
-    shows(w, 30., false, "scrolled and let go");
+    shows(w, now, false, "scrolled and let go");
 
     // A finger on the screen that slides at once has it come to the finger.
-    w.simulate_mouse_down(at(0.9), MouseButton::Left, none);
-    w.simulate_mouse_up(at(0.9), MouseButton::Left, none);
-    w.simulate_mouse_move(at(0.5), None, none);
+    w.simulate_event(scroll(0., TouchPhase::Started));
     w.simulate_event(scroll(0.1, TouchPhase::Moved));
     w.simulate_event(left(at(0.5)));
     shows(w, 36., true, "slid");
@@ -551,18 +560,61 @@ fn the_seek_bar_goes_with_whatever_moves_it(cx: &mut TestAppContext) {
         position: at(0.75),
         ..hold.clone()
     });
-    // It presses where it was, and then moves: the open strip is a few
-    // seconds wide, so it stays about here.
+    // Moving on, it comes as a pointer.
     w.simulate_event(TouchHoldEvent {
         position: at(0.75),
         phase: TouchHold::Pulled,
     });
     w.simulate_mouse_down(at(0.75), MouseButton::Left, none);
-    w.simulate_mouse_move(at(0.76), MouseButton::Left, none);
-    let (now, held) = seeking(w).unwrap();
-    assert!(held && (44.0..48.).contains(&now), "pulled: {now}");
-    w.simulate_mouse_up(at(0.76), MouseButton::Left, none);
+    w.simulate_mouse_move(at(0.8), MouseButton::Left, none);
+    shows(w, 48., true, "held and slid");
+    w.simulate_mouse_up(at(0.8), MouseButton::Left, none);
     assert!(!seeking(w).unwrap().1);
+
+    // Pulled up from the bar, it hardly moves for as much, however it's held.
+    let up = |share: f32, by: f32| at(share) - point(px(0.), px(by));
+    w.simulate_mouse_down(at(0.5), MouseButton::Left, none);
+    w.simulate_mouse_move(up(0.5, 200.), MouseButton::Left, none);
+    shows(w, 30., true, "pulled up");
+    let was = seeking(w).unwrap().0;
+    w.simulate_mouse_move(up(0.7, 200.), MouseButton::Left, none);
+    w.run_until_parked();
+    let now = seeking(w).unwrap().0;
+    assert!(now > was && now - was < 6., "fine: {was} {now}");
+    // Back on the bar it goes far again, and stays with the hand.
+    w.simulate_mouse_move(at(0.7), MouseButton::Left, none);
+    w.simulate_mouse_move(at(1.), MouseButton::Left, none);
+    shows(w, 60., true, "to the end");
+    w.simulate_mouse_up(at(1.), MouseButton::Left, none);
+    w.simulate_event(scroll(0., TouchPhase::Started));
+    let rise = |x: f32, y: f32| ScrollWheelEvent {
+        delta: ScrollDelta::Pixels(point(px(x), px(y))),
+        ..scroll(0., TouchPhase::Moved)
+    };
+    w.simulate_event(rise(0., -200.));
+    shows(w, 30., true, "a finger pulled up");
+    let was = seeking(w).unwrap().0;
+    w.simulate_event(rise(100., 0.));
+    w.run_until_parked();
+    let now = seeking(w).unwrap().0;
+    assert!(now > was && now - was < 6., "a finger, fine: {was} {now}");
+    w.simulate_event(scroll(0., TouchPhase::Ended));
+    assert!(!seeking(w).unwrap().1);
+}
+/// On the video or the cover itself, a swipe is still to the next file.
+#[skaera::test]
+fn only_the_bar_is_gone_through(cx: &mut TestAppContext) {
+    let root = with_sound();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    look(w, &browser, "Silence.wav");
+    opened(w, &browser);
+    until(w, |w| w.debug_bounds("quick-seek").is_some());
+    w.simulate_event(fingers(0., 0., TouchPhase::Started));
+    w.simulate_event(fingers(-60., 0., TouchPhase::Moved));
+    w.run_until_parked();
+    let quick = w.update(|_, c| browser.read(c).quick.clone().unwrap());
+    let held = w.update(|_, c| quick.read(c).seeking().unwrap().1);
+    assert!(!held);
 }
 
 /// Recent names a file by its whole path. Here it's by its own, cut to fit.
@@ -637,10 +689,7 @@ fn its_controls_fit_a_phone(cx: &mut TestAppContext) {
             assert!(at.bottom() <= px(844.), "{id}: {at:?}");
         }
     };
-    inside(
-        w,
-        &["quick-name", "quick-close", "quick-open", "quick-edit"],
-    );
+    inside(w, &["quick-name", "quick-close", "quick-edit"]);
     click(w, "quick-edit");
     inside(
         w,
@@ -689,6 +738,97 @@ fn a_file_of_no_known_kind_shows_if_its_text(cx: &mut TestAppContext) {
             matches!(quick.content(), Content::Nothing("No preview", _))
         })
     });
+}
+
+/// A link shows the file it leads to, whatever either's called, and says if
+/// that's gone. It isn't edited: that would put a file in the link's place.
+#[skaera::test]
+fn a_link_shows_what_it_leads_to(cx: &mut TestAppContext) {
+    use std::os::unix::fs::symlink;
+    let elsewhere = tempfile::tempdir().unwrap();
+    fs::write(elsewhere.path().join("words.txt"), "plain words").unwrap();
+    let root = tempfile::tempdir().unwrap();
+    symlink(
+        elsewhere.path().join("words.txt"),
+        root.path().join("a.png"),
+    )
+    .unwrap();
+    symlink("nowhere.txt", root.path().join("b.txt")).unwrap();
+    symlink(elsewhere.path(), root.path().join("c.txt")).unwrap();
+    symlink("a.png", root.path().join("d")).unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    let nothing = |w: &mut VisualTestContext, expected: &str| {
+        until(w, |w| {
+            w.update(|_, c| {
+                let quick = browser.read(c).quick.as_ref().unwrap().read(c);
+                matches!(quick.content(), Content::Nothing(_, why) if &**why == expected)
+            })
+        });
+    };
+    let words = |w: &mut VisualTestContext| {
+        until(w, |w| {
+            w.update(|_, c| quick_text(&browser, c).as_deref() == Some("plain words"))
+        });
+        assert!(w.debug_bounds("quick-edit").is_none());
+    };
+    look(w, &browser, "a.png");
+    words(w);
+    w.simulate_keystrokes("right");
+    nothing(w, "The file it links to is missing");
+    w.simulate_keystrokes("right");
+    nothing(w, "Folder");
+    w.simulate_keystrokes("right");
+    words(w);
+}
+
+/// A tap on a link shows the file, but goes into a folder, and opens what
+/// there's no view of.
+#[skaera::test]
+fn a_tap_follows_a_link(cx: &mut TestAppContext) {
+    use std::os::unix::fs::symlink;
+    let root = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    fs::write(elsewhere.path().join("words.txt"), "plain words").unwrap();
+    fs::write(elsewhere.path().join("sheet.xlsx"), "x").unwrap();
+    symlink(elsewhere.path().join("words.txt"), root.path().join("a")).unwrap();
+    symlink(
+        elsewhere.path().join("sheet.xlsx"),
+        root.path().join("b.txt"),
+    )
+    .unwrap();
+    symlink(elsewhere.path(), root.path().join("c.txt")).unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    until(w, |w| w.update(|_, c| browser.read(c).entries.len() == 3));
+    let tap = |w: &mut VisualTestContext, name: &str| {
+        w.update(|w, c| {
+            browser.update(c, |s, c| {
+                s.test_launches = Some(vec![]);
+                s.fingered = true;
+                let entry = s.entries.iter().find(|e| e.name == name).unwrap().clone();
+                let cmd = s.open_item_cmd(crate::view::item::Source::Folder, &entry);
+                s.dispatch(cmd.unwrap(), w, c);
+            })
+        });
+    };
+    tap(w, "b.txt");
+    until(w, |w| {
+        w.update(|_, c| browser.read(c).test_launches.as_ref().unwrap().len() == 1)
+    });
+    assert!(w.update(|_, c| browser.read(c).quick.is_none()));
+    tap(w, "a");
+    until(w, |w| {
+        w.update(|_, c| {
+            browser.read(c).quick.is_some()
+                && quick_text(&browser, c).as_deref() == Some("plain words")
+        })
+    });
+    w.simulate_keystrokes("escape");
+    until(w, |w| w.update(|_, c| browser.read(c).surface.is_none()));
+    tap(w, "c.txt");
+    until(w, |w| {
+        w.update(|_, c| browser.read(c).here().path == root.path().join("c.txt"))
+    });
+    assert!(w.update(|_, c| browser.read(c).surface.is_none()));
 }
 
 /// A tall PDF of three pages, as though its worker had opened it: the tests'
@@ -743,6 +883,258 @@ fn a_pdf_scrolls_by_the_keys_and_says_which_page_shows(cx: &mut TestAppContext) 
     w.simulate_keystrokes("right");
     w.run_until_parked();
     assert_eq!(names(w, &browser).as_deref(), Some("b.txt"));
+}
+
+/// A PDF with "red fox" near the top of its first page, and under it a link to
+/// the web and one to its last page.
+fn with_links(
+    cx: &mut TestAppContext,
+) -> (tempfile::TempDir, Entity<Browser>, &mut VisualTestContext) {
+    use jellyfiche_core::{
+        pdf_links::{Leads, Link},
+        pdf_text::{Area, Words},
+    };
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("a.pdf"), "a").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1000.), px(650.)));
+    look(w, &browser, "a.pdf");
+    shows_pdf(w, &browser);
+    opened(w, &browser);
+    let area = |left: f32, top: f32, wide: f32| Area {
+        left,
+        top,
+        right: left + wide,
+        bottom: top + 20.,
+    };
+    let letters = "red_fox".chars().enumerate();
+    let letters = letters.filter(|(_, letter)| *letter != '_');
+    let words = Words::new(
+        letters.map(|(at, letter)| (area(100. + 10. * at as f32, 100., 10.), letter.to_string())),
+    );
+    let links = vec![
+        Link {
+            area: area(100., 100., 30.),
+            leads: Leads::Web("https://example.com/fox".into()),
+        },
+        Link {
+            area: area(100., 140., 80.),
+            leads: Leads::Page(2, Some(300.)),
+        },
+    ];
+    w.update(|_, c| {
+        let quick = browser.read(c).quick.clone().unwrap();
+        quick.update(c, |quick, c| {
+            quick.set_page(0, words, links);
+            c.notify();
+        });
+    });
+    w.run_until_parked();
+    (root, browser, w)
+}
+fn depth(w: &mut VisualTestContext, browser: &Entity<Browser>) -> skaera::Pixels {
+    w.run_until_parked();
+    w.update(|_, c| {
+        let quick = browser.read(c).quick.clone().unwrap();
+        -quick.read(c).scroll().handle.offset_now().y
+    })
+}
+fn chosen(w: &mut VisualTestContext, browser: &Entity<Browser>) -> Option<String> {
+    w.update(|_, c| {
+        let quick = browser.read(c).quick.clone().unwrap();
+        quick.read(c).chosen_text()
+    })
+}
+fn copied(w: &mut VisualTestContext) -> Option<String> {
+    w.update(|_, c| c.read_from_clipboard().and_then(|item| item.text()))
+}
+
+#[skaera::test]
+fn a_pdfs_links_are_followed(cx: &mut TestAppContext) {
+    let (_root, browser, w) = with_links(cx);
+    let none = Modifiers::default();
+    let web = w.debug_bounds("quick-link-0").unwrap();
+    // Text over a link can still be chosen.
+    let (from, to) = (web.origin + point(px(2.), px(9.)), web.center());
+    w.simulate_mouse_down(from, MouseButton::Left, none);
+    w.simulate_mouse_move(to, MouseButton::Left, none);
+    w.simulate_mouse_up(to, MouseButton::Left, none);
+    w.run_until_parked();
+    assert!(chosen(w, &browser).is_some());
+    assert_eq!(w.opened_url(), None);
+    w.simulate_click(to, none);
+    assert_eq!(w.opened_url().as_deref(), Some("https://example.com/fox"));
+    assert_eq!(depth(w, &browser), px(0.));
+
+    let page = w.debug_bounds("quick-link-1").unwrap().center();
+    w.simulate_click(page, none);
+    let there = depth(w, &browser);
+    let last = w.debug_bounds("quick-leaf-2").unwrap();
+    // The place it leads to is just clear of the header.
+    let scale = last.size.width / px(612.);
+    let place = last.top() + px(300. * scale);
+    assert!((place - px(64.)).abs() < px(1.), "{place:?}");
+    w.simulate_keystrokes("home");
+    assert!(depth(w, &browser) < there);
+    // By the keys too, after the controls.
+    w.simulate_keystrokes("shift-tab enter");
+    w.simulate_event(skaera::KeyUpEvent {
+        keystroke: skaera::Keystroke::parse("enter").unwrap(),
+        keycode: None,
+    });
+    assert_eq!(names(w, &browser).as_deref(), Some("a.pdf"));
+    assert_eq!(depth(w, &browser), there);
+    // The link's far off now, and the keyboard is the preview's again.
+    w.simulate_keystrokes("home");
+    assert_eq!(depth(w, &browser), px(0.));
+}
+/// A PDF's password is asked for in its place, and the keys that go between
+/// files still do until some of it's typed.
+#[skaera::test]
+fn a_locked_pdf_asks_for_its_password(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    for name in ["a.pdf", "b.txt"] {
+        fs::write(root.path().join(name), name).unwrap();
+    }
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    let wrong = |w: &mut VisualTestContext| {
+        w.update(|_, c| {
+            let quick = browser.read(c).quick.as_ref().unwrap().read(c);
+            matches!(quick.content(), Content::Locked(lock) if lock.is_wrong())
+        })
+    };
+    let locked = |w: &mut VisualTestContext| {
+        look(w, &browser, "a.pdf");
+        shows_pdf(w, &browser);
+        opened(w, &browser);
+        w.update(|_, c| {
+            let quick = browser.read(c).quick.clone().unwrap();
+            quick.update(c, |quick, c| {
+                quick.set_locked(c);
+                c.notify();
+            });
+        });
+        w.run_until_parked();
+    };
+    locked(w);
+    assert!(!wrong(w));
+    w.simulate_keystrokes("right");
+    w.run_until_parked();
+    assert_eq!(names(w, &browser).as_deref(), Some("b.txt"));
+    // The keyboard is the preview's again.
+    w.simulate_keystrokes("left space");
+    until(w, |w| w.update(|_, c| browser.read(c).surface.is_none()));
+
+    locked(w);
+    w.simulate_keystrokes("o p e n");
+    w.simulate_keystrokes("space left right c");
+    w.run_until_parked();
+    assert_eq!(names(w, &browser).as_deref(), Some("a.pdf"));
+    // Told it isn't right, it asks again, with what was typed to type over.
+    w.update(|_, c| {
+        let quick = browser.read(c).quick.clone().unwrap();
+        quick.update(c, |quick, c| {
+            quick.set_locked(c);
+            c.notify();
+        });
+    });
+    w.run_until_parked();
+    assert!(wrong(w));
+    // Enter tries it. The tests' own program can't open one.
+    w.simulate_keystrokes("enter");
+    until(w, |w| {
+        w.update(|_, c| {
+            let quick = browser.read(c).quick.as_ref().unwrap().read(c);
+            matches!(quick.content(), Content::Nothing(..))
+        })
+    });
+    w.simulate_keystrokes("escape");
+    until(w, |w| w.update(|_, c| browser.read(c).surface.is_none()));
+}
+/// A long text is all there: its end is come to by a key, and only what's near
+/// the view is laid out.
+#[skaera::test]
+fn a_long_text_is_all_there(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let lines: Vec<String> = (0..60_000).map(|at| format!("line {at}")).collect();
+    let text = lines.join("\n");
+    assert!(text.len() > 64 << 10);
+    fs::write(root.path().join("a.txt"), &text).unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    look(w, &browser, "a.txt");
+    until(w, |w| w.update(|_, c| quick_text(&browser, c).is_some()));
+    assert!(w.update(|_, c| quick_text(&browser, c)) == Some(text));
+    opened(w, &browser);
+    w.simulate_keystrokes("end");
+    let end = depth(w, &browser);
+    assert!(end > px(60_000. * 15.), "{end:?}");
+    // It stays at the end once that has been laid out.
+    assert_eq!(depth(w, &browser), end);
+    w.simulate_keystrokes("home");
+    assert_eq!(depth(w, &browser), px(0.));
+}
+#[skaera::test]
+fn all_of_a_pdfs_text_is_copied(cx: &mut TestAppContext) {
+    let (_root, browser, w) = with_links(cx);
+    w.simulate_keystrokes("ctrl-a");
+    assert_eq!(chosen(w, &browser).as_deref(), Some("red fox"));
+    w.simulate_keystrokes("ctrl-c");
+    w.run_until_parked();
+    assert_eq!(copied(w).as_deref(), Some("red fox"));
+    // The folder behind has nothing chosen by it.
+    w.update(|_, c| assert!(browser.read(c).here().selected.len() <= 1));
+}
+/// As the compositor's touches reach the window: held, a finger has a word; it
+/// goes on for more, and what can be done with them is there as it lifts.
+#[skaera::test]
+fn a_finger_held_on_text_chooses_it(cx: &mut TestAppContext) {
+    let (_root, browser, w) = with_links(cx);
+    let none = Modifiers::default();
+    let link = w.debug_bounds("quick-link-0").unwrap();
+    let letter = link.size.width / 3.;
+    let fox = link.origin + point(letter * 5.5, link.size.height / 2.);
+    let hold = |w: &mut VisualTestContext, position, phase| {
+        w.simulate_event(TouchHoldEvent { position, phase });
+        w.run_until_parked();
+    };
+    let menu = |w: &mut VisualTestContext| {
+        w.run_until_parked();
+        w.update(|_, c| browser.read(c).menu_shown().is_some())
+    };
+    // Nothing's written there.
+    hold(w, fox + point(px(300.), px(300.)), TouchHold::Held);
+    assert_eq!(chosen(w, &browser), None);
+    hold(w, fox, TouchHold::Held);
+    assert_eq!(chosen(w, &browser).as_deref(), Some("fox"));
+    assert!(!menu(w));
+    hold(w, fox, TouchHold::Pulled);
+    w.simulate_mouse_move(fox, None, none);
+    w.simulate_mouse_down(fox, MouseButton::Left, none);
+    let red = link.center();
+    w.simulate_mouse_move(red, MouseButton::Left, none);
+    assert_eq!(chosen(w, &browser).as_deref(), Some("red fox"));
+    assert!(!menu(w));
+    w.simulate_mouse_up(red, MouseButton::Left, none);
+    assert!(menu(w));
+    assert_eq!(w.opened_url(), None, "it isn't a tap on the link");
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            s.close_menu();
+            s.dispatch(Cmd::CopyChosen, win, c);
+        })
+    });
+    assert_eq!(copied(w).as_deref(), Some("red fox"));
+    // Held longer, it's a right press; and it does nothing as it lifts.
+    hold(w, red, TouchHold::Held);
+    w.simulate_mouse_down(red, MouseButton::Right, none);
+    assert!(menu(w));
+    w.update(|_, c| browser.update(c, |s, _| s.close_menu()));
+    w.simulate_event(MouseExitEvent::default());
+    // A tap lets go of it.
+    let empty = fox + point(px(300.), px(300.));
+    w.simulate_click(empty, none);
+    assert_eq!(chosen(w, &browser), None);
+    assert!(!menu(w));
 }
 
 fn fingers(x: f32, y: f32, touch_phase: TouchPhase) -> ScrollWheelEvent {

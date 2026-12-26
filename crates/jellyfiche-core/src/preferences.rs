@@ -495,9 +495,45 @@ pub fn save(path: &Path, preferences: &Preferences) -> io::Result<()> {
     temp.persist(path)?;
     File::open(parent)?.sync_all()
 }
+/// Keeps the window's size beside the settings already in the file. Nothing is
+/// written when it's the size there; settings that can't be read are left as
+/// they are.
+pub fn save_window_size(path: &Path, size: (u32, u32)) -> io::Result<()> {
+    let mut preferences = load(path)?;
+    if preferences.window_size == Some(size) {
+        return Ok(());
+    }
+    preferences.window_size = Some(size);
+    save(path, &preferences)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_window_size_is_written_only_when_it_changed() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings");
+        let mut prefs = Preferences {
+            show_hidden: true,
+            window_size: Some((900, 700)),
+            ..Preferences::default()
+        };
+        save(&path, &prefs).unwrap();
+        // A save puts a new file in the old one's place.
+        let file = || fs::metadata(&path).unwrap().ino();
+        let before = File::open(&path).unwrap();
+        let written = before.metadata().unwrap().ino();
+        save_window_size(&path, (900, 700)).unwrap();
+        assert_eq!(file(), written);
+        save_window_size(&path, (1000, 700)).unwrap();
+        assert_ne!(file(), written);
+        prefs.window_size = Some((1000, 700));
+        assert_eq!(load(&path).unwrap(), prefs, "the other settings stay");
+        fs::write(&path, "not settings").unwrap();
+        assert!(save_window_size(&path, (900, 700)).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "not settings");
+    }
     #[test]
     fn legacy_folder_preferences_are_read_and_omitted_on_save() {
         let dir = tempfile::tempdir().unwrap();

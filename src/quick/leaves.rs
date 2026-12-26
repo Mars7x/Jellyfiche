@@ -2,9 +2,10 @@
 //! are drawn and kept.
 use jellyfiche_core::{
     pdf::Pdf,
+    pdf_links::{Leads, Link},
     pdf_text::{Area, Words},
 };
-use skaera::{Pixels, Point, RenderImage};
+use skaera::{MappedImagePool, Pixels, Point, RenderImage};
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
@@ -116,6 +117,8 @@ const STRIP: usize = 512;
 
 /// A page that says fewer letters than this may be a scan.
 const FEW: usize = 40;
+/// How far from a word a finger may be held to choose it, in points.
+const NEAR: f32 = 14.;
 
 /// A place in a PDF's text: a page, and a place in its words.
 pub(super) type Place = (usize, usize);
@@ -144,8 +147,10 @@ pub(crate) struct Leaves {
     pub(super) drawn: BTreeMap<usize, (u32, Strips)>,
     /// Those that can't be drawn.
     lost: BTreeSet<usize>,
-    /// What the pages say that have been in view.
+    /// What the pages say that have been in view, or all of them once all's
+    /// been chosen.
     words: BTreeMap<usize, Words>,
+    links: BTreeMap<usize, Vec<Link>>,
     /// Those that say next to nothing, as a scan does, and haven't been read
     /// from their pictures yet.
     scans: BTreeSet<usize>,
@@ -153,11 +158,22 @@ pub(crate) struct Leaves {
     chosen: Option<Range<Place>>,
     /// Where the press that chooses began, while it's held.
     held: Option<(By, Range<Place>)>,
+    /// What a finger held still has chosen, to go on from as it moves.
+    picked: Option<Range<Place>>,
+    /// All of it is chosen, whether or not every page has been read.
+    all: bool,
+    /// It's to be copied once they have.
+    copies: bool,
     /// How far across they've been moved, zoomed in.
     pub(super) aside: f32,
     /// To whoever draws them, while the file's open.
     asks: Option<async_channel::Sender<Wanted>>,
     asked: Wanted,
+    /// Made up from the folder's small picture of its first page, until the
+    /// file is open.
+    pub(super) sketch: bool,
+    /// How far down the first page was in the sketch before this.
+    pub(super) sketched: Option<f32>,
 }
 impl Leaves {
     pub(super) fn new(sizes: &[(f32, f32)]) -> Self {
@@ -167,12 +183,32 @@ impl Leaves {
             drawn: BTreeMap::new(),
             lost: BTreeSet::new(),
             words: BTreeMap::new(),
+            links: BTreeMap::new(),
             scans: BTreeSet::new(),
             chosen: None,
             held: None,
+            picked: None,
+            all: false,
+            copies: false,
             aside: 0.,
             asks: None,
             asked: vec![],
+            sketch: false,
+            sketched: None,
+        }
+    }
+    /// One page of this shape, for its small picture to be on.
+    pub(super) fn sketch(shape: (f32, f32)) -> Self {
+        Leaves {
+            sketch: true,
+            ..Leaves::new(&[shape])
+        }
+    }
+    /// The file, opened, in the place of its sketch.
+    pub(super) fn after(sizes: &[(f32, f32)], sketch: &Leaves, over: f32) -> Self {
+        Leaves {
+            sketched: sketch.sketch.then_some(over),
+            ..Leaves::new(sizes)
         }
     }
     pub(super) fn count(&self) -> usize {
@@ -184,14 +220,20 @@ impl Leaves {
     pub(super) fn opened(&mut self, asks: async_channel::Sender<Wanted>) {
         (self.asks, self.asked) = (Some(asks), vec![]);
     }
-    /// The pages drawn before the file was opened, or opened again, whose text
-    /// isn't known.
-    pub(super) fn unread(&self) -> Vec<usize> {
-        let unread = |page: &usize| !self.words.contains_key(page) || self.scans.contains(page);
-        self.drawn.keys().copied().filter(unread).collect()
+    /// The page to read next: one that's drawn, or with all of it chosen, any.
+    pub(super) fn unread(&self) -> Option<usize> {
+        let unread = |page: &usize| !self.words.contains_key(page);
+        let drawn = self.drawn.keys().copied().find(unread);
+        drawn.or_else(|| (0..self.count()).filter(|_| self.all).find(unread))
     }
-    /// What a page says, once it's known. Opened again, it's known already.
-    pub(super) fn read(&mut self, page: usize, words: Words) {
+    /// The scans among the pages there are pictures of, for when the file's
+    /// opened again.
+    pub(super) fn unread_scans(&self) -> Vec<usize> {
+        let drawn = self.drawn.keys().copied();
+        drawn.filter(|page| self.scans.contains(page)).collect()
+    }
+    /// What a page says and links to, once it's known.
+    pub(super) fn read(&mut self, page: usize, words: Words, links: Vec<Link>) {
         if self.words.contains_key(&page) {
             return;
         }
@@ -199,6 +241,7 @@ impl Leaves {
             self.scans.insert(page);
         }
         self.words.insert(page, words);
+        self.links.insert(page, links);
     }
     /// Whether a page is a scan to be read, and not long gone by.
     pub(super) fn is_unread_scan(&self, page: usize) -> bool {
@@ -213,8 +256,8 @@ impl Leaves {
         }
         // What was chosen there is no longer in the same places.
         let there = |chosen: &Range<Place>| (chosen.start.0..=chosen.end.0).contains(&page);
-        if self.chosen.as_ref().is_some_and(there) {
-            (self.chosen, self.held) = (None, None);
+        if !self.all && self.chosen.as_ref().is_some_and(there) {
+            self.choose_none();
         }
         self.words.insert(page, words);
     }
@@ -255,13 +298,105 @@ impl Leaves {
         };
         Some((page, found.start)..(page, found.end))
     }
+    /// All of it is chosen, and the pages that haven't been are read.
+    pub(super) fn choose_all(&mut self) {
+        let last = self.count().saturating_sub(1);
+        (self.held, self.picked) = (None, None);
+        (self.chosen, self.all) = (Some((0, 0)..(last, usize::MAX)), true);
+        // Whoever draws them may be waiting to be asked for something.
+        if let Some(asks) = &self.asks {
+            let _ = asks.try_send(vec![]);
+        }
+    }
+    pub(super) fn choose_none(&mut self) {
+        (self.chosen, self.held, self.picked) = (None, None, None);
+        (self.all, self.copies) = (false, false);
+    }
+    pub(super) fn is_chosen(&self) -> bool {
+        self.chosen.is_some()
+    }
+    /// What's chosen, to copy it. With pages of it still to be read, None: it's
+    /// `ready` once they have been.
+    pub(super) fn copy(&mut self) -> Option<String> {
+        self.copies = self.all && self.is_open() && self.unread().is_some();
+        match self.copies {
+            true => None,
+            false => self.chosen_text(),
+        }
+    }
+    /// What was to be copied, once it's all been read.
+    pub(super) fn ready(&mut self) -> Option<String> {
+        (self.copies && self.unread().is_none()).then(|| self.copy())?
+    }
+    /// A finger's held still: the word under it is chosen, or what's chosen
+    /// there already stays. Whether there's a word there.
+    pub(super) fn hold(&mut self, at: Point<Pixels>) -> bool {
+        let page = self.places.at(f32::from(at.y));
+        let Some(Range { start, end }) = self.under(at, By::Word).filter(|_| self.says(page))
+        else {
+            return false;
+        };
+        let scale = self.scale(page);
+        let x = (f32::from(at.x) - self.left(page)) / scale;
+        let y = (f32::from(at.y) - self.places.top(page)) / scale;
+        let near = NEAR / scale;
+        let on = |area: &Area| {
+            (area.left - near..area.right + near).contains(&x)
+                && (area.top - near..area.bottom + near).contains(&y)
+        };
+        if !self.words[&page].areas(start.1..end.1).iter().any(on) {
+            return false;
+        }
+        let there = |chosen: &Range<Place>| chosen.start <= start && end <= chosen.end;
+        if !self.chosen.as_ref().is_some_and(there) {
+            self.choose_none();
+            self.chosen = Some(start..end);
+        }
+        self.picked = self.chosen.clone();
+        true
+    }
+    /// The finger that held still moves, or lifts: from here on it chooses as
+    /// the pointer does. Whether there was one.
+    pub(super) fn pick(&mut self) -> bool {
+        let Some(picked) = self.picked.take() else {
+            return false;
+        };
+        self.held = Some((By::Word, picked));
+        true
+    }
+    /// A page's links, each where it is on screen from the page's top left.
+    pub(super) fn links(&self, page: usize) -> impl Iterator<Item = (Area, &Leads)> {
+        let scale = self.scale(page);
+        let links = self.links.get(&page).into_iter().flatten();
+        links.map(move |link| (link.area.scaled(scale), &link.leads))
+    }
+    /// The link at a point, as for `under`.
+    pub(super) fn link(&self, at: Point<Pixels>) -> Option<&Leads> {
+        let page = self.places.at(f32::from(at.y));
+        let x = f32::from(at.x) - self.left(page);
+        let y = f32::from(at.y) - self.places.top(page);
+        let on = |area: &Area| {
+            (area.left..area.right).contains(&x) && (area.top..area.bottom).contains(&y)
+        };
+        // The last is over the others.
+        let over = self.links(page).filter(|(area, _)| on(area)).last();
+        over.map(|(_, leads)| leads)
+    }
+    /// How far down from the top of the first page a place on a page is.
+    pub(super) fn place_of(&self, page: usize, down: Option<f32>) -> f32 {
+        let page = page.min(self.count().saturating_sub(1));
+        let down = down.unwrap_or(0.) * self.scale(page);
+        self.places.top(page) + down.clamp(0., self.places.tall(page))
+    }
     /// The pointer goes down. `extends` what's chosen, with Shift. Whether
     /// there's any text to choose.
     pub(super) fn press(&mut self, at: Point<Pixels>, by: By, extends: bool) -> bool {
         let Some(under) = self.under(at, by) else {
             return false;
         };
-        match self.chosen.clone().filter(|_| extends) {
+        let chosen = self.chosen.clone().filter(|_| extends);
+        self.choose_none();
+        match chosen {
             Some(chosen) => {
                 // From whichever end is further.
                 let from = match under.start < chosen.start {
@@ -304,7 +439,7 @@ impl Leaves {
         };
         let end = match page.cmp(&chosen.end.0) {
             Ordering::Less => words.len(),
-            Ordering::Equal => chosen.end.1,
+            Ordering::Equal => chosen.end.1.min(words.len()),
             Ordering::Greater => return None,
         };
         (start < end).then_some((words, start..end))
@@ -316,18 +451,8 @@ impl Leaves {
             return vec![];
         };
         let scale = self.scale(page);
-        let mut areas = words.areas(chosen);
-        for area in &mut areas {
-            for edge in [
-                &mut area.left,
-                &mut area.top,
-                &mut area.right,
-                &mut area.bottom,
-            ] {
-                *edge *= scale;
-            }
-        }
-        areas
+        let areas = words.areas(chosen).into_iter();
+        areas.map(|area| area.scaled(scale)).collect()
     }
     pub(super) fn chosen_text(&self) -> Option<String> {
         let chosen = self.chosen.as_ref()?;
@@ -416,6 +541,18 @@ impl Leaves {
     }
 }
 
+/// A strip of BGRA in memory the graphics card draws from, put there now
+/// rather than copied as it comes into view, which holds up a frame. None if
+/// there's no such memory.
+fn put_there(strip: &[u8], width: u32, tall: u32) -> Option<RenderImage> {
+    let mut pool = MappedImagePool::new(width, tall)?;
+    let mut there = pool.writer()?;
+    let (to, _) = there.as_mut().as_chunks_mut::<4>();
+    for (to, [blue, green, red, alpha]) in to.iter_mut().zip(strip.as_chunks::<4>().0) {
+        *to = [*red, *green, *blue, *alpha];
+    }
+    Some(RenderImage::from_mapped_frame(there.into()))
+}
 /// Draws a page. It waits: keep it off the UI thread.
 pub(super) fn draw(pdf: &mut Pdf, page: usize, wide: u32) -> Option<Strips> {
     let frame = pdf.draw(page, wide).ok()?;
@@ -426,6 +563,9 @@ pub(super) fn draw(pdf: &mut Pdf, page: usize, wide: u32) -> Option<Strips> {
         .chunks(row * STRIP)
         .map(|strip| {
             let tall = (strip.len() / row) as u32;
+            if let Some(there) = put_there(strip, width, tall) {
+                return Some(Arc::new(there));
+            }
             let pixels = image::RgbaImage::from_raw(width, tall, strip.to_vec())?;
             Some(Arc::new(RenderImage::new([image::Frame::new(pixels)])))
         })
@@ -480,14 +620,15 @@ mod tests {
         for page in 0..3 {
             leaves.turn_up(page, 100, Some(vec![]));
         }
-        assert_eq!(leaves.unread(), [0, 1, 2]);
+        assert_eq!(leaves.unread(), Some(0));
         // One with text of its own, one with its number, and one with none.
         for (page, count) in [(0, 50), (1, 3), (2, 0)] {
-            leaves.read(page, words(count));
+            leaves.read(page, words(count), vec![]);
         }
         assert!(!leaves.is_unread_scan(0) && leaves.is_unread_scan(1));
         leaves.press(Point::default(), By::Line, false);
-        assert_eq!(leaves.unread(), [1, 2], "opened again, only the scans");
+        assert_eq!(leaves.unread(), None);
+        assert_eq!(leaves.unread_scans(), [1, 2], "opened again");
         // What was chosen on the first stays.
         let chosen = leaves.chosen_text();
         assert!(chosen.is_some());
@@ -495,13 +636,13 @@ mod tests {
         assert!(leaves.says(1) && !leaves.is_unread_scan(1));
         assert_eq!(leaves.chosen_text(), chosen);
         // And its own few words, asked for again, don't take its place.
-        leaves.read(1, words(3));
+        leaves.read(1, words(3), vec![]);
         assert_eq!(leaves.words[&1].len(), 60);
         // Gone by, or failed.
         leaves.drawn.remove(&2);
         assert!(!leaves.is_unread_scan(2));
         leaves.read_scan(2, Words::default());
-        assert!(!leaves.says(2) && leaves.unread().is_empty());
+        assert!(!leaves.says(2) && leaves.unread_scans().is_empty());
     }
 
     #[test]
@@ -524,7 +665,7 @@ mod tests {
         leaves.fit(ROOM, 1.);
         assert!(!leaves.press(Point::default(), By::Letter, false));
         for (at, text) in ["red fox", "ran on", "home"].into_iter().enumerate() {
-            leaves.read(at, page(text));
+            leaves.read(at, page(text), vec![]);
         }
         // The middle of a letter on a page, a little before or after.
         let at = |leaves: &Leaves, page: usize, letter: f32| {
@@ -563,6 +704,86 @@ mod tests {
         leaves.drag(at(&leaves, 0, 3.9));
         assert_eq!(leaves.chosen_text().as_deref(), Some("red "));
         assert!((leaves.marks(0)[0].right - 2. * mark.right).abs() < 1.);
+
+        // A finger held on a word takes it, and goes on from there.
+        leaves.fit(ROOM, 1.);
+        let far = skaera::point(px(leaves.left(1) + 5.), px(leaves.places.top(1) + 5.));
+        assert!(!leaves.hold(far) && !leaves.pick());
+        assert!(leaves.hold(at(&leaves, 0, 5.)) && !leaves.is_held());
+        assert_eq!(leaves.chosen_text().as_deref(), Some("fox"));
+        assert!(leaves.pick() && leaves.is_held());
+        leaves.drag(at(&leaves, 1, 1.));
+        assert_eq!(leaves.chosen_text().as_deref(), Some("fox\nran"));
+        leaves.release();
+        let chosen = leaves.chosen_text();
+        // Held there again, it's for what can be done with it.
+        assert!(leaves.hold(at(&leaves, 0, 6.)));
+        assert_eq!(leaves.chosen_text(), chosen);
+    }
+    #[test]
+    fn all_of_it_is_copied_once_its_all_been_read() {
+        let letter = |text: &str| {
+            let area = Area {
+                left: 100.,
+                top: 100.,
+                right: 110.,
+                bottom: 120.,
+            };
+            Words::new([(area, text.to_owned())])
+        };
+        let mut leaves = Leaves::new(&[(612., 792.); 3]);
+        leaves.fit(ROOM, 1.);
+        leaves.turn_up(1, 100, Some(vec![]));
+        let (asks, asked) = async_channel::bounded(1);
+        leaves.opened(asks);
+        assert_eq!(leaves.unread(), Some(1));
+        leaves.read(1, letter("b"), vec![]);
+        assert_eq!(leaves.unread(), None, "the others haven't been in view");
+        leaves.choose_all();
+        assert!(asked.try_recv().is_ok(), "whoever reads them is woken");
+        assert_eq!(leaves.marks(1).len(), 1);
+        assert_eq!((leaves.copy(), leaves.ready()), (None, None));
+        for (page, text) in [(0, "a"), (2, "c")] {
+            assert_eq!(leaves.unread(), Some(page));
+            leaves.read(page, letter(text), vec![]);
+        }
+        assert_eq!(leaves.ready().as_deref(), Some("a\nb\nc"));
+        assert_eq!(leaves.ready(), None, "it's copied once");
+        assert_eq!(leaves.copy().as_deref(), Some("a\nb\nc"));
+        // A press lets it all go.
+        leaves.press(Point::default(), By::Letter, false);
+        assert!(!leaves.is_chosen() && !leaves.all);
+    }
+    #[test]
+    fn links_are_where_the_page_is() {
+        let area = Area {
+            left: 50.,
+            top: 60.,
+            right: 150.,
+            bottom: 80.,
+        };
+        let leads = Leads::Page(2, Some(100.));
+        let link = Link {
+            area,
+            leads: leads.clone(),
+        };
+        let mut leaves = Leaves::new(&[(612., 792.); 3]);
+        leaves.read(1, Words::default(), vec![link]);
+        for zoom in [1., 2.] {
+            leaves.fit(ROOM, zoom);
+            let scale = leaves.scale(1);
+            let at = |x: f32, y: f32| {
+                let left = leaves.left(1) + x * scale;
+                skaera::point(px(left), px(leaves.places.top(1) + y * scale))
+            };
+            assert_eq!(leaves.link(at(51., 61.)), Some(&leads));
+            assert_eq!(leaves.link(at(49., 61.)), None);
+            assert_eq!(leaves.link(at(51., 81.)), None);
+            let place = leaves.place_of(2, Some(100.));
+            assert!((place - leaves.places.top(2) - 100. * scale).abs() < 0.01);
+            // Nowhere past the page, whatever the file says.
+            assert!(leaves.place_of(0, Some(1e9)) < leaves.places.top(1));
+        }
     }
     fn strip(tall: u32) -> Arc<RenderImage> {
         let pixels = image::RgbaImage::new(1, tall);

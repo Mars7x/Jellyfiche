@@ -122,6 +122,19 @@ fn spare(picture: &Picture, prefix: usize, packet: &[u8]) -> bool {
     pictured
 }
 
+/// Does it until it goes well: the chip has others to serve, and may refuse
+/// for a moment. Not for ever, as a file may be broken.
+pub(crate) fn again_and_again(mut it: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    const TRIES: u32 = 8;
+    for tried in 1..TRIES {
+        if it().is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(25) * tried);
+    }
+    it()
+}
+
 pub struct Decoder {
     by: By,
     picture: Picture,

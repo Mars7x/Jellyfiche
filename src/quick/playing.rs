@@ -1,36 +1,33 @@
 //! A video or sound playing in the quick view: the player, and what the seek
 //! bar shows of it.
-use super::{
-    film,
-    scrub::Scrub,
-    seek::{self, CELL_SIZE},
-    trim,
-};
+use super::scrub::Scrub;
 use jellyfiche_core::watch::gvfs;
 use jellyfiche_player::{
     chip::Frame,
     player::{Player, Shown},
     source::Picture,
-    strip::{Small, Strip, Want},
+    strip::Strip,
 };
 use skaera::{
-    Bounds, ContentMask, Corners, Pixels, RenderImage, Shapes, VideoColour, VideoFrame, Window, px,
-    size, widgets::motion,
+    Bounds, ContentMask, Corners, Pixels, Shapes, VideoColour, VideoFrame, Window, px, size,
+    widgets::motion::{self, Fade},
 };
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeMap,
     fs::File,
     io,
-    path::{Path, PathBuf},
+    path::Path,
     rc::Rc,
     sync::Arc,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 const SECOND: f64 = 1e9;
-/// How long a small picture takes to come in over the one before it.
-const COMES: Duration = Duration::from_millis(220);
+
+/// How far off the seek bar may be, in seconds, before it's put right at once,
+/// and how much of what it's off by is made up with each frame.
+const STRAYS: f64 = 0.15;
+const LEANS: f64 = 0.06;
 
 /// Where the seek bar is, going on by itself while the video plays.
 pub(super) struct Bar {
@@ -47,6 +44,16 @@ impl Bar {
     }
     pub(super) fn moving(&self) -> bool {
         self.speed.get() != 0.
+    }
+    /// It's told a frame's time as the frame shows, which is now a little
+    /// early and now late: going on evenly, it only leans to that.
+    fn follow(&self, at: f64, speed: f64) {
+        let (now, evenly) = (self.now(), self.speed.get() == speed && speed != 0.);
+        let off = at - now;
+        match evenly && off.abs() < STRAYS * speed {
+            true => self.set(now + off * LEANS, speed),
+            false => self.set(at, speed),
+        }
     }
     fn set(&self, at: f64, speed: f64) {
         self.at.set(at);
@@ -65,37 +72,18 @@ pub(super) struct Heard {
 
 /// What it takes to play a file, opened off the window's thread.
 pub(super) struct Opened {
-    path: PathBuf,
     player: Player,
     strip: Option<Strip>,
-    /// The small pictures of all of it, if they were kept.
-    kept: Vec<(Want, Small)>,
 }
-/// A small picture, and since when it's been there; `None` for one that was
-/// from the start.
-type Came = (Arc<RenderImage>, Option<Instant>);
 
 pub(crate) struct Playing {
-    path: PathBuf,
     pub(super) player: Rc<Player>,
     pub(super) length: f64,
+    /// Makes the small pictures it's trimmed on.
     pub(super) strip: Option<Strip>,
-    /// The small pictures on its strip, those no longer on it, and how many
-    /// there have been.
-    pub(super) small: BTreeMap<Want, Came>,
-    /// Those of all of it, to keep once they're all made.
-    whole: BTreeMap<Want, Arc<Small>>,
-    /// They're kept already.
-    kept: bool,
+    /// How loud a sound is along its length, and that coming in.
+    wave: Option<(Arc<[f32]>, Fade)>,
     hovered: bool,
-    /// Those that come are to fade in.
-    animate: bool,
-    gone: Vec<Arc<RenderImage>>,
-    made: usize,
-    /// How wide the strip is.
-    width: f32,
-    /// While it's trimmed, the small pictures are that bar's.
-    pub(super) trimmed: bool,
     pub(super) bar: Rc<Bar>,
     pub(super) scrub: Scrub,
     /// It was playing when the bar was taken, and goes on once it's let go.
@@ -104,9 +92,9 @@ pub(crate) struct Playing {
     pub(super) muted: bool,
     pub(super) track: usize,
     pub(super) last: Shown,
-    /// The second, the playhead's place in half points, and the count of
-    /// small pictures, last told of.
-    told: (f64, i64, usize),
+    /// The second, and the playhead's place in half points unless it glides,
+    /// last told of.
+    told: (f64, i64),
     /// The track of subtitles chosen, and what it says now.
     pub(super) said: Option<usize>,
     pub(super) saying: Option<String>,
@@ -134,24 +122,10 @@ impl Playing {
         if !gvfs(path) {
             player.spread();
         }
-        let kept = match strip.is_some() {
-            true => film::kept(path, player.about.length),
-            false => Vec::new(),
-        };
-        Ok(Opened {
-            path: path.to_owned(),
-            player,
-            strip,
-            kept,
-        })
+        Ok(Opened { player, strip })
     }
     pub(super) fn new(opened: Opened) -> Self {
-        let Opened {
-            path,
-            player,
-            strip,
-            kept,
-        } = opened;
+        let Opened { player, strip } = opened;
         let length = player.about.length as f64 / SECOND;
         let frame = player
             .about
@@ -160,24 +134,12 @@ impl Playing {
             // Sound has none: a tenth of a second is as fine as it goes.
             .map_or(0.1, |picture| picture.frame as f64 / SECOND);
         player.play();
-        let small: BTreeMap<Want, Came> = kept
-            .iter()
-            .filter_map(|(want, small)| Some((*want, (trim::picture(small)?, None))))
-            .collect();
         Playing {
-            path,
-            kept: !small.is_empty(),
-            whole: BTreeMap::new(),
+            wave: None,
             hovered: false,
-            animate: true,
             player: Rc::new(player),
             length,
             strip,
-            small,
-            gone: Vec::new(),
-            made: 0,
-            width: 300.,
-            trimmed: false,
             bar: Rc::new(Bar {
                 at: Cell::new(0.),
                 since: Cell::new(Instant::now()),
@@ -189,7 +151,7 @@ impl Playing {
             muted: false,
             track: 0,
             last: Shown::default(),
-            told: (0., 0, 0),
+            told: (0., 0),
             said: None,
             saying: None,
             drawn: Rc::default(),
@@ -206,6 +168,40 @@ impl Playing {
         self.picture()
             .map_or(0.1, |picture| picture.frame as f64 / SECOND)
     }
+    /// The bar goes on by itself. A sound's own shape is drawn again instead.
+    fn glides(&self) -> bool {
+        self.bar.moving() && !self.scrub.held() && self.wave.is_none()
+    }
+    /// How loud a sound is along its length, once that's known, and how far
+    /// that has come in.
+    pub(super) fn wave(&self) -> (Option<&[f32]>, f32) {
+        match &self.wave {
+            Some((wave, came)) => (Some(wave), came.sample().0),
+            None => (None, 0.),
+        }
+    }
+    pub(super) fn set_wave(&mut self, wave: Arc<[f32]>, animate: bool) {
+        let mut came = Fade::new(motion::LOAD, 0.);
+        came.head_for(1., animate);
+        self.wave = Some((wave, came));
+    }
+    /// How far along a bar `width` wide the playhead is, and whether it's
+    /// going on: for what's drawn as it goes, with nothing else drawn again.
+    pub(super) fn head(&self, width: f32) -> impl Fn() -> (f32, bool) + 'static {
+        let (bar, length, place) = (self.bar.clone(), self.length, self.scrub.place() as f32);
+        let (glides, scrub) = (self.glides(), self.scrub.clone());
+        move || {
+            let (off, back) = scrub.astray(Instant::now());
+            let (at, moving) = match glides {
+                true => (
+                    (bar.now().min(length) / length) as f32 * width,
+                    bar.moving(),
+                ),
+                false => (place, false),
+            };
+            (at + off as f32, moving || back)
+        }
+    }
     /// It plays, or goes on once the bar is let go.
     pub(super) fn plays(&self) -> bool {
         match self.scrub.held() {
@@ -221,13 +217,19 @@ impl Playing {
         // Until it has come to where a finger let go, what shows may be from
         // further on, and the bar stays.
         let comes = shown.seeking && self.picture().is_some();
+        if (self.scrub.held() || comes)
+            && let Some(at) = self.player.aimed()
+        {
+            self.scrub.aim(at as f64 / SECOND);
+            self.bar.set(self.scrub.at(), 0.);
+        }
         if !self.scrub.held() && !comes {
             self.scrub.follow(shown.at as f64 / SECOND);
             let speed = match shown.playing && !shown.seeking {
                 true => self.speed,
                 false => 0.,
             };
-            self.bar.set(self.scrub.at(), speed);
+            self.bar.follow(self.scrub.at(), speed);
         }
         let changed = (shown.playing, shown.ended, shown.failed)
             != (self.last.playing, self.last.ended, self.last.failed)
@@ -235,12 +237,14 @@ impl Playing {
             // Still, its time may be told to the frame.
             || !shown.playing && shown.at != self.last.at;
         self.last = shown;
-        self.gather();
         let said = self.say();
         // Against what was said last, not a moment ago: the bar goes on by
         // itself, and may have passed into another second since.
-        let place = (self.scrub.place() * 2.).round() as i64;
-        let told = (self.bar.now().floor(), place, self.made);
+        let place = match self.glides() {
+            true => 0,
+            false => (self.scrub.place() * 2.).round() as i64,
+        };
+        let told = (self.bar.now().floor(), place);
         let round = changed || self.told != told;
         self.told = told;
         Heard { round, said }
@@ -255,124 +259,13 @@ impl Playing {
         self.saying = now;
         changed
     }
-    /// The next track of subtitles, then none, then round again.
-    pub(super) fn next_said(&mut self) {
-        let next = self.said.map_or(0, |track| track + 1);
-        self.said = (next < self.player.subtitles.names().len()).then_some(next);
+    pub(super) fn set_said(&mut self, track: Option<usize>) {
+        self.said = track;
         self.say();
     }
-    /// The strip is this wide.
+    /// The bar is this wide.
     pub(super) fn measure(&mut self, width: f32) {
-        if self.width != width {
-            self.width = width;
-            self.scrub.measure(width.into());
-            self.gather();
-        }
-    }
-    /// Asks for the small pictures that are to be seen, and takes those
-    /// there are.
-    fn gather(&mut self) {
-        let Some(strip) = self.strip.as_ref().filter(|_| !self.trimmed) else {
-            return;
-        };
-        let of = |window: (f64, f64)| {
-            let cells = seek::cells(window, self.length, self.width);
-            // Further apart than keyframes mostly are, those do.
-            let exact = window.1 / f64::from(self.width / seek::CELL) < 1.;
-            cells.into_iter().map(move |cell| Want {
-                at: (cell.at * SECOND) as i64,
-                exact,
-                size: CELL_SIZE,
-            })
-        };
-        let window = self.scrub.window();
-        let mut wants: Vec<Want> = Vec::new();
-        // As it opens there'd be others for each frame of it.
-        if window != (0., self.length) && self.scrub.held() && self.scrub.settled() {
-            wants.extend(of(window));
-        }
-        let (length, frame) = self
-            .player
-            .about
-            .picture
-            .as_ref()
-            .map_or((0, 1), |picture| (self.player.about.length, picture.frame));
-        let short = film::is_short(length, frame);
-        wants.extend(film::wants(length, false));
-        if short && !self.kept {
-            wants.extend(film::wants(length, true));
-        }
-        for want in &wants {
-            if !self.small.contains_key(want)
-                && let Some(small) = strip.wanted(want)
-                && let Some(image) = trim::picture(&small)
-            {
-                self.small.insert(*want, (image, Some(motion::now())));
-                self.made += 1;
-                if !self.kept {
-                    self.whole.insert(*want, small);
-                }
-            }
-        }
-        let missing = |want: &&Want| !self.small.contains_key(want);
-        strip.want(wants.iter().filter(missing).copied().collect());
-        if !self.kept {
-            let last = film::wants(length, short);
-            if last.iter().all(|want| self.whole.contains_key(want)) {
-                self.kept = true;
-                let mut all = std::mem::take(&mut self.whole);
-                all.retain(|want, _| last.contains(want));
-                let (path, all) = (self.path.clone(), all.into_values().collect::<Vec<_>>());
-                let keep = move || film::keep(&path, &all);
-                // Unkept, they're made again the next time.
-                let _ = std::thread::Builder::new()
-                    .name("strip keeper".into())
-                    .spawn(keep);
-            }
-        }
-        // Until it has closed, those it was open on are still seen.
-        if self.scrub.settled() {
-            // The very frames of a short one stay once they're kept.
-            let whole = |want: &Want| film::wants(length, want.exact).contains(want);
-            let far = |want: &Want, _: &mut Came| !wants.contains(want) && !(short && whole(want));
-            let far = self.small.extract_if(.., far).map(|(_, (image, _))| image);
-            self.gone.extend(far);
-        }
-    }
-    /// The small pictures nearest a time, of those there are, and how far in
-    /// each has come: what's there already, and the one coming in over it.
-    pub(super) fn nearest(&self, at: f64) -> Vec<(Arc<RenderImage>, f32)> {
-        let at = (at * SECOND) as i64;
-        let near = |(want, _): &(&Want, &Came)| ((want.at - at).abs(), !want.exact);
-        let (mut before, mut last) = (None, None);
-        for (want, came) in &self.small {
-            let (one, seen) = ((want, came), self.seen(came));
-            let nearer =
-                |than: Option<(&Want, &Came)>| than.is_none_or(|than| near(&one) < near(&than));
-            if seen >= 1. && nearer(before) {
-                before = Some(one);
-            }
-            if nearer(last) {
-                last = Some(one);
-            }
-        }
-        let coming = last.filter(|(_, came)| self.seen(came) < 1.);
-        let both = before.into_iter().chain(coming);
-        both.map(|(_, came)| (came.0.clone(), self.seen(came)))
-            .collect()
-    }
-    /// How far a small picture has come in, from 0 to 1.
-    fn seen(&self, (_, since): &Came) -> f32 {
-        match since {
-            Some(since) if self.animate => {
-                (motion::elapsed(*since).as_secs_f32() / COMES.as_secs_f32()).min(1.)
-            }
-            _ => 1.,
-        }
-    }
-    /// The small pictures no longer wanted.
-    pub(super) fn stale(&mut self) -> Vec<Arc<RenderImage>> {
-        std::mem::take(&mut self.gone)
+        self.scrub.measure(width.into());
     }
 
     pub(super) fn toggle(&mut self) {
@@ -381,54 +274,85 @@ impl Playing {
             false => self.player.play(),
         }
     }
-    /// A finger comes down at `x` on the strip, and takes the playhead from
-    /// within `reach`.
-    pub(super) fn press(&mut self, x: f64, reach: f64) {
+    /// Something takes hold of it: it waits, and goes on once it's let go.
+    fn hold(&mut self) {
         if !self.scrub.held() {
             self.resumes = self.last.playing;
         }
         if self.last.playing {
             self.player.pause();
         }
-        self.scrub.press(x, reach, Instant::now());
+    }
+    /// The bar's pressed at `x`, by something that takes the handle from this
+    /// far.
+    pub(super) fn press(&mut self, (x, up): (f32, f32), reach: f64) {
+        self.hold();
+        self.scrub.press(x.into(), up.into(), reach, Instant::now());
+        self.moved();
+    }
+    /// It's dragged to `x` along the bar, and `up` from it.
+    pub(super) fn drag(&mut self, (x, up): (f32, f32)) {
+        let was = (self.scrub.at(), self.scrub.within());
+        self.scrub.drag(x.into(), up.into());
+        if (self.scrub.at(), self.scrub.within()) != was {
+            self.moved();
+        }
+    }
+    /// Pushed past the bar's end, it runs on. Whether it still does.
+    pub(super) fn run(&mut self) -> bool {
+        let (was, runs) = (self.scrub.at(), self.scrub.runs());
+        self.scrub.run(Instant::now());
+        if self.scrub.at() != was {
+            self.moved();
+        }
+        runs
+    }
+    /// Two fingers on a touchpad take hold of it, in a view this wide.
+    pub(super) fn take(&mut self, room: f32) {
+        self.hold();
+        self.scrub.take(room.into(), Instant::now());
         // The frames round here are made before it's moved.
         self.moved();
     }
-    /// A pointer is over the bar, or isn't.
-    pub(super) fn hover(&mut self, over: bool) {
-        if std::mem::replace(&mut self.hovered, over) != over {
-            self.player.await_finger(over);
+    /// They've moved it so many points on.
+    pub(super) fn slide(&mut self, by: f32) {
+        let was = self.scrub.at();
+        self.scrub.slide(by.into(), Instant::now());
+        if self.scrub.at() != was {
+            self.moved();
         }
     }
-    pub(super) fn drag(&mut self, x: f64) {
-        self.scrub.drag(x, Instant::now());
-        self.moved();
+    /// A pointer is over the bar, or isn't. Whether that's news.
+    pub(super) fn hover(&mut self, over: bool) -> bool {
+        let news = std::mem::replace(&mut self.hovered, over) != over;
+        if news {
+            self.player.await_finger(over);
+        }
+        news
     }
     pub(super) fn release(&mut self) {
-        // A place on the strip says no more than what a point of it shows.
-        let within = self.scrub.window().1 / f64::from(self.width.max(1.));
+        let within = self.within();
         self.scrub.release(Instant::now());
         self.bar.set(self.scrub.at(), 0.);
         let to = ((self.scrub.at() + self.frame() / 4.) * SECOND) as i64;
         let plays = std::mem::take(&mut self.resumes);
-        self.player.settle(to, (within * SECOND) as i64, plays);
+        self.player.go_near(to, within);
         if plays {
             self.player.play();
         }
-        self.gather();
     }
-    /// Goes on with what the strip does by itself; whether there's more.
-    pub(super) fn run_on(&mut self, animate: bool) -> bool {
-        let (was, settled) = (self.scrub.at(), self.scrub.settled());
-        let on = self.scrub.step(Instant::now(), animate);
-        self.animate = animate;
-        let on = on || self.small.values().any(|came| self.seen(came) < 1.);
-        if self.scrub.held() && self.scrub.at() != was {
-            self.moved();
-        } else if self.scrub.settled() != settled {
-            self.gather();
+    /// The stretch of time a point stands for now: any frame of it is as right
+    /// as another.
+    fn within(&self) -> i64 {
+        (self.scrub.within() * SECOND) as i64
+    }
+    /// A notch of the wheel: a frame, or a second of sound.
+    pub(super) fn notch(&mut self, on: bool) {
+        let by = if on { 1 } else { -1 };
+        match self.picture() {
+            Some(_) => self.step(by),
+            None => self.go(self.scrub.at() + f64::from(by)),
         }
-        on
     }
     /// Shows the frame at `to`, a start or an end being chosen: exactly, or
     /// one near it as a finger goes past.
@@ -454,13 +378,12 @@ impl Playing {
         self.player
             .go(((self.scrub.at() + self.frame() / 4.) * SECOND) as i64);
     }
-    /// The bar has moved under a finger: the video goes along.
+    /// It has been moved: what shows goes along.
     fn moved(&mut self) {
         self.bar.set(self.scrub.at(), 0.);
         // Into the frame, as its start may be rounded to the one before.
         let to = ((self.scrub.at() + self.frame() / 4.) * SECOND) as i64;
-        self.player.pass(to);
-        self.gather();
+        self.player.pass_near(to, self.within());
     }
     pub(super) fn set_speed(&mut self, speed: f64) {
         self.speed = speed;
@@ -601,5 +524,32 @@ fn as_drawn(frame: &Frame, picture: &Picture) -> VideoFrame {
         },
         turn: picture.turn,
         angle: 0.,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_shown_early_or_late_leaves_the_bar_going_evenly() {
+        let bar = Bar {
+            at: Cell::new(0.),
+            since: Cell::new(Instant::now()),
+            speed: Cell::new(0.),
+        };
+        bar.follow(2., 1.);
+        assert!((bar.now() - 2.).abs() < 0.01);
+        // Told of a frame 30 ms early or late, it hardly moves for it.
+        for off in [0.03, -0.03] {
+            let was = bar.now();
+            bar.follow(was + off, 1.);
+            assert!((bar.now() - was).abs() < 0.01);
+        }
+        // Gone somewhere else, or stopped, it's there at once.
+        bar.follow(9., 1.);
+        assert!((bar.now() - 9.).abs() < 0.01);
+        bar.follow(9.1, 0.);
+        assert_eq!(bar.now(), 9.1);
     }
 }

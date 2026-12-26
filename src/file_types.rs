@@ -1,6 +1,7 @@
 //! File type labels and artwork for the current frontend.
 pub use jellyfiche_core::file_types::{
-    archive_art, centred_art, disk_image, extension, has_thumbnail, icon, stem, type_key,
+    archive_art, centred_art, disk_image, extension, has_thumbnail, icon, may_have_thumbnail, stem,
+    type_key,
 };
 
 #[cfg(test)]
@@ -47,7 +48,7 @@ mod tests {
     #[test]
     fn only_types_jellyfiche_decodes_count_as_having_a_thumbnail() {
         for key in [
-            "JPG", "PNG", "JXL", "HEIC", "SVG", "DNG", "MP4", "MKV", "MPG", "EXE", "MP3",
+            "JPG", "PNG", "JXL", "HEIC", "SVG", "DNG", "MP4", "MKV", "MPG", "EXE", "MP3", "PDF",
         ] {
             assert!(has_thumbnail(key), "{key}");
         }

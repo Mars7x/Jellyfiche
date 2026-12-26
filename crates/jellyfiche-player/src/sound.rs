@@ -393,6 +393,43 @@ impl MediaSource for Place {
     }
 }
 
+/// Longer than this, a sound's shape isn't worth all of its decoding.
+const LOOKED_THROUGH: Time = 30 * 60 * 1_000_000_000;
+
+/// How loud a file's sound is in each of `parts` of its length, from 0 to 1
+/// for its loudest. None if it's very long, `left` says it's no longer
+/// wanted, or there's hardly any sound in it.
+pub fn shape(file: File, parts: usize, left: impl Fn() -> bool) -> Option<Vec<f32>> {
+    let mut reader = Reader::open(Arc::new(file)).ok()?;
+    let length = reader.length.filter(|length| *length <= LOOKED_THROUGH)?;
+    let each = length as f64 / 1e9 * f64::from(reader.rate) / parts as f64;
+    // The sum of each part's squares, and how many there were.
+    let mut sums = vec![(0f64, 0u32); parts];
+    let mut at = 0u64;
+    while reader.next(|pairs| {
+        for [one, other] in pairs {
+            let part = ((at as f64 / each) as usize).min(parts - 1);
+            sums[part].0 += f64::from(one * one + other * other);
+            sums[part].1 += 1;
+            at += 1;
+        }
+    }) {
+        if left() {
+            return None;
+        }
+    }
+    let loud = |(sum, count): (f64, u32)| (sum / f64::from(count.max(1))).sqrt() as f32;
+    let mut shape: Vec<f32> = sums.into_iter().map(loud).collect();
+    let most = shape.iter().copied().fold(0., f32::max);
+    if most.is_nan() || most < 1e-3 {
+        return None;
+    }
+    for part in &mut shape {
+        *part /= most;
+    }
+    Some(shape)
+}
+
 /// A file's sound, decoded a packet at a time.
 pub struct Reader {
     format: Box<dyn FormatReader>,
