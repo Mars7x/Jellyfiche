@@ -274,6 +274,9 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ### Narrow windows
 
+- As the window is resized, the files glide to their new places, the sidebar slides out
+  and in, and the tabs rise at the foot, where each used to jump.
+- Narrowed, a window stays in the folder it shows. The first time, it went to Browse.
 - Opening a folder slides the whole page in, its title and search field too, as
   swiping back does. No item lights up as it comes.
 - In a narrow window, Settings no longer squeezes the words beside Open items

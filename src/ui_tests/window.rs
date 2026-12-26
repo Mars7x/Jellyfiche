@@ -426,8 +426,7 @@ fn at_phone_width_pages_slide_in_and_the_tabs_edge_shows_over_content(cx: &mut T
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     // A folder's page, not the Browse list a window starts on at phone width.
     w.update(|_, c| browser.update(c, |s, _| s.at_start = false));
-    let handle = w.cx.windows()[0];
-    w.cx.simulate_window_resize(handle, skaera::size(px(390.), px(800.)));
+    resize_at_once(w, 390., 800.);
     w.update(|_, c| browser.update(c, |s, _| s.animations = false));
     until(w, |w| {
         w.debug_bounds("entry-file-39").is_some() || w.debug_bounds("entry-file-00").is_some()
@@ -707,7 +706,6 @@ fn header_edges_stay_clear_of_the_window_outline(cx: &mut TestAppContext) {
 }
 #[skaera::test]
 fn at_phone_width_search_is_typed_in_the_pages_own_field(cx: &mut TestAppContext) {
-    use skaera::px;
     let root = tempfile::tempdir().unwrap();
     for name in ["apple.txt", "banana.txt"] {
         fs::write(root.path().join(name), b"").unwrap();
@@ -715,8 +713,7 @@ fn at_phone_width_search_is_typed_in_the_pages_own_field(cx: &mut TestAppContext
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     // A folder's page, not the Browse list a window starts on at phone width.
     w.update(|_, c| browser.update(c, |s, _| s.at_start = false));
-    let handle = w.cx.windows()[0];
-    w.cx.simulate_window_resize(handle, skaera::size(px(390.), px(800.)));
+    resize_at_once(w, 390., 800.);
     w.update(|_, c| browser.update(c, |s, _| s.animations = false));
     until(w, |w| w.debug_bounds("entry-apple.txt").is_some());
     let field = w.debug_bounds("page-search").unwrap();
@@ -803,7 +800,7 @@ fn browse_opens_first_at_phone_width_its_places_in_sections(cx: &mut TestAppCont
     let root = tempfile::tempdir().unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     let handle = w.cx.windows()[0];
-    w.cx.simulate_window_resize(handle, skaera::size(px(390.), px(800.)));
+    resize_at_once(w, 390., 800.);
     // As if first laid out at this width: it starts on Browse's list.
     w.update(|_, c| {
         browser.update(c, |s, c| {

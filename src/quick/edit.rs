@@ -236,7 +236,7 @@ impl QuickView {
         if let Some(trim) = edit.trim {
             let ends = trim.ends.into_iter().flatten().map(|end| end.1);
             for image in trim.small.into_values().chain(ends) {
-                crate::design::let_go_of(image, cx);
+                cx.drop_image(image, None);
             }
         }
         if let Some(playing) = self.playing()
@@ -283,7 +283,7 @@ impl QuickView {
         };
         let (gone, new) = trim.gather(strip, width);
         for image in gone {
-            crate::design::let_go_of(image, cx);
+            cx.drop_image(image, None);
         }
         new
     }

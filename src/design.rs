@@ -208,12 +208,6 @@ pub fn tile_fit(width: f32, tile: f32) -> f32 {
     if (0.8..1.).contains(&fit) { fit } else { 1. }
 }
 
-/// Lets go of a picture, on the graphics card too. A window that's being drawn
-/// isn't among the app's, and would keep it for good: it's done after.
-pub fn let_go_of(picture: std::sync::Arc<skaera::RenderImage>, cx: &mut skaera::App) {
-    cx.defer(move |cx| cx.drop_image(picture, None));
-}
-
 /// The width each column takes in a grid `width` wide: the columns share
 /// it out, each tile centred in its lane, as Files' grid does.
 pub fn lane_width(width: f32, cols: usize) -> f32 {
@@ -1150,7 +1144,7 @@ fn paint_folder_shape(
         cache.push_back((key, image.clone()));
         // A sprite already used by this frame must survive until after paint.
         if let Some((_, evicted)) = evicted {
-            let_go_of(evicted, cx);
+            cx.drop_image(evicted, None);
         }
         image
     };

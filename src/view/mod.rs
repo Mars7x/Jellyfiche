@@ -55,8 +55,8 @@ use transition::page_layer;
 use super::*;
 use design::*;
 use skaera::widgets::{
-    EdgeShadow, NavigationPage, NavigationSplitView, PasswordEntry, RadioRow, SearchBar,
-    SearchEntry, StatusPage, ToolbarView,
+    EdgeShadow, NavigationPage, OverlaySplitView, PasswordEntry, RadioRow, SearchBar, SearchEntry,
+    StatusPage, ToolbarView,
 };
 
 /// Skaera's toolbar view in Jellyfiche's look: its shadows Jellyfiche's header edge
@@ -581,6 +581,9 @@ const LIST_TYPE_W: f32 = 72.;
 /// The list's column titles, above its rows: Skaera's column view header.
 const LIST_HEADER_H: f32 = skaera::widgets::collections::column_view::HEADER_HEIGHT;
 
+/// Longer than the sidebar takes to slide out: it's drawn until then.
+const CROSSING: std::time::Duration = std::time::Duration::from_secs(1);
+
 impl Render for Browser {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
@@ -633,8 +636,8 @@ impl Render for Browser {
         let full = f32::from(w.viewport_size().width) - 2. * inset;
         // Split, the window's width beside the sidebar is shared evenly; the
         // second pane takes the right half and the window's corner.
-        // The sidebar shows where the window has room for it, and goes or
-        // comes at once as the window crosses that width.
+        // The sidebar shows where the window has room for it, and slides out
+        // and in at its edge as the window crosses that width.
         let side_target = !is_pane && full >= SIDEBAR_WINDOW;
         let side_w = if side_target { SIDEBAR_W } else { 0. };
         let side = side_w > 0.;
@@ -733,7 +736,14 @@ impl Render for Browser {
         }
         // The sidebar against the window's left edge, its corners on the
         // window's: the shared split view's, beside the panes.
-        let sidebar = side.then(|| {
+        // Before the desktop has given the window its size, it's only opening.
+        if std::mem::replace(&mut self.beside, side) != side && w.is_window_active() {
+            self.crossed = Some(motion::now());
+        }
+        let crossing = self
+            .crossed
+            .is_some_and(|since| motion::elapsed(since) < CROSSING);
+        let sidebar = (side || crossing && !is_pane).then(|| {
             div()
                 .debug_selector(|| "sidebar-slot".into())
                 .flex_1()
@@ -754,11 +764,24 @@ impl Render for Browser {
         // At phone width, a stack of pages with tabs along the bottom.
         let phone = self.phone_layout(full);
         self.phone = phone;
+        // The tabs at its foot rise into it, and sink as the window is widened.
+        // It opens with them there.
+        let rises = self.animations && self.crossed.is_some();
+        self.foot.head_for(f32::from(phone), rises);
+        let (foot, moving) = self.foot.sample(motion::now());
+        if moving {
+            skaera::widgets::motion::next_frame(w);
+        }
+        let foot = (foot < 1.).then(|| px(header_height(self.touch) * foot.max(0.)));
         // At phone width before anything has been opened, the window starts
-        // on Browse's list of places, where a phone's file app starts.
-        if phone && std::mem::replace(&mut self.at_start, false) && !self.here().recent {
-            self.browse_root = true;
-            self.browse_free_for.clear();
+        // on Browse's list of places, where a phone's file app starts. Once it
+        // has shown a folder wider, narrowing it stays in that folder.
+        if self.at_start && (phone || w.is_window_active()) {
+            self.at_start = false;
+            if phone && !self.here().recent {
+                self.browse_root = true;
+                self.browse_free_for.clear();
+            }
         }
         // Going in or back, the whole page slides; changing tabs, what's under
         // the header fades in.
@@ -971,39 +994,47 @@ impl Render for Browser {
                             .flex()
                             .flex_col()
                             .px(px(MARGIN))
+                            .when_some(foot, |el, foot| el.h(foot).overflow_hidden())
                             .child(tabs),
                     )
                     .bottom_shadow(EdgeShadow::Strength(edge)),
             ));
+        } else if let Some(foot) = foot.filter(|foot| *foot > px(0.)) {
+            let tabs = self.tab_bar(px(0.), cx);
+            let tabs = skaera::widgets::motion::layer(tabs).inert(true);
+            main = main.child(div().flex_none().h(foot).overflow_hidden().child(tabs));
         }
         let pane_slot = self
             .pane
             .clone()
             .zip(pane_w)
             .map(|(pane, pane_w)| self.pane_slot(pane, pane_w, cx));
-        root = match sidebar {
-            // The sidebar full height beside the folders, a hairline between
-            // them; at phone width it's Browse's page instead.
-            Some(sidebar) => {
-                let style = cx.global::<skaera::widgets::Style>().clone();
-                root.child(
-                    NavigationSplitView::new("browser-split")
-                        .sidebar(
+        root = if is_pane {
+            root.child(main).children(pane_slot)
+        } else {
+            // The sidebar full height beside the folders; at phone width it's
+            // Browse's page instead.
+            let style = cx.global::<skaera::widgets::Style>().clone();
+            root.child(
+                OverlaySplitView::new("browser-split")
+                    .when_some(sidebar, |view, sidebar| {
+                        view.sidebar(
                             NavigationPage::new("places", "Places")
                                 .no_header()
-                                .content(sidebar),
+                                // On its way out, it takes no keys or clicks.
+                                .content(skaera::widgets::motion::layer(sidebar).inert(!side)),
                         )
-                        .content(
-                            NavigationPage::new("folders", "Folders")
-                                .no_header()
-                                .content(div().size_full().flex().child(main).children(pane_slot)),
-                        )
-                        .sidebar_width(side_w)
-                        .sidebar_background(skaera::transparent_black())
-                        .palette(&style),
-                )
-            }
-            None => root.child(main).children(pane_slot),
+                    })
+                    .content(
+                        NavigationPage::new("folders", "Folders")
+                            .no_header()
+                            .content(div().size_full().flex().child(main).children(pane_slot)),
+                    )
+                    .show_sidebar(side)
+                    .sidebar_width(SIDEBAR_W)
+                    .sidebar_background(skaera::transparent_black())
+                    .palette(&style),
+            )
         };
         if !is_pane {
             for card in self.drag_cards(inset, w, cx) {

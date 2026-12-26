@@ -817,7 +817,7 @@ impl QuickView {
             .find(|page| page.item == *item);
         if let Some(Content::Leaves(leaves)) = page.map(|page| &mut page.content) {
             for old in leaves.turn_up(leaf, wide, picture) {
-                crate::design::let_go_of(old, cx);
+                cx.drop_image(old, None);
             }
             cx.notify();
         }
@@ -873,7 +873,7 @@ impl QuickView {
                         let cover = Arc::new(RenderImage::new([frame]));
                         // From when it was open before.
                         if let Some(old) = page.cover.replace(cover) {
-                            crate::design::let_go_of(old, cx);
+                            cx.drop_image(old, None);
                         }
                     });
                 });
@@ -2183,7 +2183,7 @@ impl QuickView {
             // Stretched while it zooms, and drawn afresh once that's done.
             if !self.zoom.is_moving() {
                 for gone in leaves.look(down(&self.page.scroll) - HEADER) {
-                    crate::design::let_go_of(gone, cx);
+                    cx.drop_image(gone, None);
                 }
             }
         }
@@ -2192,7 +2192,7 @@ impl QuickView {
                 leaves.fit(room, 1.);
                 leaves.aside = 0.;
                 for gone in leaves.look(down(&page.scroll) - HEADER) {
-                    crate::design::let_go_of(gone, cx);
+                    cx.drop_image(gone, None);
                 }
             }
         }
@@ -2691,7 +2691,7 @@ impl Page {
     fn drop_finer(&mut self, cx: &mut App) {
         self._finer = None;
         if let Some(image) = self.finer.take() {
-            crate::design::let_go_of(image, cx);
+            cx.drop_image(image, None);
         }
     }
     fn ask_if_edits(&mut self, cx: &mut Context<QuickView>) {
@@ -2895,7 +2895,7 @@ impl Page {
                         if let Content::Picture(still) =
                             std::mem::replace(&mut page.content, Content::Picture(moving))
                         {
-                            crate::design::let_go_of(still, cx);
+                            cx.drop_image(still, None);
                         }
                     });
                 });
@@ -3134,7 +3134,7 @@ impl Page {
         {
             self._task = None;
             for gone in leaves.rest(down(&self.scroll) - HEADER) {
-                crate::design::let_go_of(gone, cx);
+                cx.drop_image(gone, None);
             }
         }
         let playing = matches!(self.content, Content::Playing(_));
@@ -3155,7 +3155,7 @@ impl Page {
         self.drop_finer(cx);
         self.content.let_go(cx);
         if let Some(cover) = self.cover {
-            crate::design::let_go_of(cover, cx);
+            cx.drop_image(cover, None);
         }
     }
 }
@@ -3163,10 +3163,10 @@ impl Page {
 impl Content {
     fn let_go(self, cx: &mut App) {
         if let Content::Picture(image) = self {
-            crate::design::let_go_of(image, cx);
+            cx.drop_image(image, None);
         } else if let Content::Leaves(leaves) = self {
             for strip in leaves.drawn.into_values().flat_map(|(_, strips)| strips) {
-                crate::design::let_go_of(strip, cx);
+                cx.drop_image(strip, None);
             }
         }
     }

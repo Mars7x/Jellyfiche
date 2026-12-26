@@ -346,15 +346,16 @@ fn sidebar_and_file_view_headers_line_up(cx: &mut TestAppContext) {
     assert_eq!(files.top(), main.bottom());
 }
 #[skaera::test]
-fn the_sidebar_goes_and_comes_at_once_with_the_window_width(cx: &mut TestAppContext) {
+fn the_sidebar_slides_out_and_in_as_the_window_crosses_its_width(cx: &mut TestAppContext) {
     use skaera::{px, size};
     let root = tempfile::tempdir().unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     w.update(|_, c| browser.update(c, |s, _| s.animations = true));
+    w.update(|w, _| w.activate_window());
     let handle = w.cx.windows()[0];
     w.cx.simulate_window_resize(handle, size(px(900.), px(600.)));
     w.run_until_parked();
-    let _clock = TestClock::freeze();
+    let mut clock = TestClock::freeze();
     let frame = |w: &mut VisualTestContext| {
         w.update(|_, c| browser.update(c, |_, c| c.notify()));
         w.run_until_parked();
@@ -362,15 +363,54 @@ fn the_sidebar_goes_and_comes_at_once_with_the_window_width(cx: &mut TestAppCont
     frame(w);
     // The sidebar's width, less the hairline at its edge.
     let width = px(crate::design::SIDEBAR_W - 1.);
-    assert_eq!(w.debug_bounds("sidebar-slot").unwrap().size.width, width);
-    // Narrower than it has room for, it goes at once, with motion on and the
-    // clock stopped; wider again, it's back at once.
+    let slot = |w: &mut VisualTestContext| w.debug_bounds("sidebar-slot");
+    assert_eq!(slot(w).unwrap().size.width, width);
+    // Narrower than it has room for, it slides out at the window's edge, as
+    // wide as it was, while the tabs rise at the foot.
     w.cx.simulate_window_resize(handle, size(px(560.), px(600.)));
     frame(w);
-    assert!(w.debug_bounds("sidebar-slot").is_none());
+    clock.advance(80);
+    frame(w);
+    let leaving = slot(w).unwrap();
+    assert_eq!(leaving.size.width, width);
+    assert!(leaving.left() < px(0.), "{leaving:?}");
+    let rising = w.debug_bounds("tab-browse").unwrap();
+    clock.advance(2000);
+    frame(w);
+    frame(w);
+    assert!(slot(w).is_none());
+    assert!(w.debug_bounds("tab-browse").unwrap().top() < rising.top());
+    // Wider again, it slides back in.
     w.cx.simulate_window_resize(handle, size(px(900.), px(600.)));
     frame(w);
-    assert_eq!(w.debug_bounds("sidebar-slot").unwrap().size.width, width);
+    clock.advance(80);
+    frame(w);
+    let coming = slot(w).unwrap();
+    assert!(coming.left() < px(0.), "{coming:?}");
+    clock.advance(2000);
+    frame(w);
+    let there = slot(w).unwrap();
+    assert_eq!((there.left(), there.size.width), (px(0.), width));
+    assert!(w.debug_bounds("tab-browse").is_none());
+}
+/// A window that has shown a folder beside the sidebar stays in it as it's
+/// narrowed: it once went to Browse's list the first time.
+#[skaera::test]
+fn narrowed_the_first_time_a_window_stays_in_its_folder(cx: &mut TestAppContext) {
+    use skaera::{px, size};
+    let root = tempfile::tempdir().unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.update(|w, _| w.activate_window());
+    let handle = w.cx.windows()[0];
+    for width in [900., 390.] {
+        w.cx.simulate_window_resize(handle, size(px(width), px(600.)));
+        w.run_until_parked();
+    }
+    w.update(|_, c| {
+        let s = browser.read(c);
+        assert!(s.phone && !s.browse_root);
+        assert_eq!(s.here().path, root.path());
+    });
 }
 #[skaera::test]
 fn arrow_keys_in_the_sidebar_stop_on_recent(cx: &mut TestAppContext) {

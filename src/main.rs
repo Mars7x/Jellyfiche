@@ -474,7 +474,7 @@ impl Thumbnail {
     }
     fn release(self, cx: &mut App) {
         for image in [self.original, self.tile, self.miniature] {
-            crate::design::let_go_of(image, cx);
+            cx.drop_image(image, None);
         }
     }
 }
@@ -1095,6 +1095,11 @@ struct Browser {
     /// The dialog open, or fading out.
     dialog: Presence<ShownDialog>,
     toolbar_shortcuts: bool,
+    /// The sidebar is beside the folders, and when that last changed.
+    beside: bool,
+    crossed: Option<std::time::Instant>,
+    /// How much of the tabs at a phone's foot shows.
+    foot: skaera::widgets::motion::Glide,
     loading_feedback: Option<Task<()>>,
     /// A folder's first listing is under way (from opening it until it's
     /// done): a change the watcher sees meanwhile is looked at once it's
@@ -1594,6 +1599,9 @@ impl Browser {
             cancel: Default::default(),
             dialog: Default::default(),
             toolbar_shortcuts: false,
+            beside: false,
+            crossed: None,
+            foot: skaera::widgets::motion::Glide::new(0.),
             loading_feedback: None,
             listing: false,
             rescan_after_listing: false,

@@ -25,6 +25,19 @@ impl Drop for TestClock {
         crate::motion::freeze_clock(None);
     }
 }
+/// Resizes the window with motion off, for a test of what it comes to rest as:
+/// the sidebar otherwise slides as it crosses the width it needs.
+pub(super) fn resize_at_once(w: &mut VisualTestContext, width: f32, height: f32) {
+    let motion = w.update(|_, c| {
+        let motion = c.animations_enabled();
+        c.set_animations_enabled(false);
+        motion
+    });
+    let handle = w.cx.windows()[0];
+    w.cx.simulate_window_resize(handle, skaera::size(skaera::px(width), skaera::px(height)));
+    w.run_until_parked();
+    w.update(|_, c| c.set_animations_enabled(motion));
+}
 /// Writes `names` with strictly decreasing modification times, so the
 /// newest-first date order is the given order. Files written back to back can
 /// otherwise share or straddle a coarse kernel timestamp tick.
