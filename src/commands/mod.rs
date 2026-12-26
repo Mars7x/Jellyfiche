@@ -393,6 +393,7 @@ impl Browser {
                 self.close(w);
                 let cmd = match hit {
                     Some(hit) => Cmd::OpenMatch(hit),
+                    None if item.directory => Cmd::Activate(item),
                     None => Cmd::Launch(item, false),
                 };
                 self.dispatch(cmd, w, cx);

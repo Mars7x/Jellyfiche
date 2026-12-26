@@ -274,7 +274,7 @@ fn installed_system(
 }
 /// A volume's size as GNOME names unlabelled volumes: decimal units, whole
 /// numbers from 10 up ("512 GB"), one decimal below ("2.5 TB").
-fn volume_size(bytes: u64) -> String {
+pub fn volume_size(bytes: u64) -> String {
     let mut value = bytes as f64;
     let mut unit = "bytes";
     for next in ["kB", "MB", "GB", "TB", "PB"] {

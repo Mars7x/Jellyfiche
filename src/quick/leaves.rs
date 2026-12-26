@@ -1,6 +1,7 @@
 //! A PDF's pages, one under another. Only those in view, and just beyond it,
 //! are drawn and kept.
 use jellyfiche_core::{
+    find::Query,
     pdf::Pdf,
     pdf_links::{Leads, Link},
     pdf_text::{Area, Words},
@@ -162,6 +163,8 @@ pub(crate) struct Leaves {
     picked: Option<Range<Place>>,
     /// All of it is chosen, whether or not every page has been read.
     all: bool,
+    /// Something's looked for in all of it, so every page is read.
+    sought: bool,
     /// It's to be copied once they have.
     copies: bool,
     /// How far across they've been moved, zoomed in.
@@ -189,6 +192,7 @@ impl Leaves {
             held: None,
             picked: None,
             all: false,
+            sought: false,
             copies: false,
             aside: 0.,
             asks: None,
@@ -220,11 +224,15 @@ impl Leaves {
     pub(super) fn opened(&mut self, asks: async_channel::Sender<Wanted>) {
         (self.asks, self.asked) = (Some(asks), vec![]);
     }
-    /// The page to read next: one that's drawn, or with all of it chosen, any.
+    /// The page to read next: one that's drawn, or with all of it chosen or
+    /// something looked for, any.
     pub(super) fn unread(&self) -> Option<usize> {
         let unread = |page: &usize| !self.words.contains_key(page);
         let drawn = self.drawn.keys().copied().find(unread);
-        drawn.or_else(|| (0..self.count()).filter(|_| self.all).find(unread))
+        drawn.or_else(|| {
+            let every = self.all || self.sought;
+            (0..self.count()).filter(|_| every).find(unread)
+        })
     }
     /// The scans among the pages there are pictures of, for when the file's
     /// opened again.
@@ -245,7 +253,7 @@ impl Leaves {
     }
     /// Whether a page is a scan to be read, and not long gone by.
     pub(super) fn is_unread_scan(&self, page: usize) -> bool {
-        self.scans.contains(&page) && self.drawn.contains_key(&page)
+        self.scans.contains(&page) && (self.sought || self.drawn.contains_key(&page))
     }
     /// What was read in a scan, or nothing if that failed.
     pub(super) fn read_scan(&mut self, page: usize, words: Words) {
@@ -303,10 +311,39 @@ impl Leaves {
         let last = self.count().saturating_sub(1);
         (self.held, self.picked) = (None, None);
         (self.chosen, self.all) = (Some((0, 0)..(last, usize::MAX)), true);
-        // Whoever draws them may be waiting to be asked for something.
+        self.nudge();
+    }
+    /// Whoever draws them may be waiting to be asked for something.
+    fn nudge(&self) {
         if let Some(asks) = &self.asks {
             let _ = asks.try_send(vec![]);
         }
+    }
+    /// Something's looked for in every page, or no longer is.
+    pub(super) fn seek(&mut self, sought: bool) {
+        self.sought = sought;
+        self.nudge();
+    }
+    /// The pages whose words are known.
+    pub(super) fn known(&self) -> impl Iterator<Item = usize> {
+        self.words.keys().copied()
+    }
+    /// Every page has been read, scans too.
+    pub(super) fn all_known(&self) -> bool {
+        self.words.len() == self.count() && self.scans.is_empty()
+    }
+    pub(super) fn find(&self, page: usize, query: &Query) -> Vec<Range<usize>> {
+        self.words
+            .get(&page)
+            .map_or(vec![], |words| words.find(query))
+    }
+    /// Where some letters of a page are, line by line, in points on screen
+    /// from its top left.
+    pub(super) fn areas(&self, page: usize, letters: Range<usize>) -> Vec<Area> {
+        let scale = self.scale(page);
+        let areas = self.words.get(&page).map(|words| words.areas(letters));
+        let areas = areas.into_iter().flatten();
+        areas.map(|area| area.scaled(scale)).collect()
     }
     pub(super) fn choose_none(&mut self) {
         (self.chosen, self.held, self.picked) = (None, None, None);
@@ -447,12 +484,8 @@ impl Leaves {
     /// What's chosen on a page, line by line, in points on screen from its
     /// top left.
     pub(super) fn marks(&self, page: usize) -> Vec<Area> {
-        let Some((words, chosen)) = self.chosen_on(page) else {
-            return vec![];
-        };
-        let scale = self.scale(page);
-        let areas = words.areas(chosen).into_iter();
-        areas.map(|area| area.scaled(scale)).collect()
+        let chosen = self.chosen_on(page);
+        chosen.map_or(vec![], |(_, letters)| self.areas(page, letters))
     }
     pub(super) fn chosen_text(&self) -> Option<String> {
         let chosen = self.chosen.as_ref()?;

@@ -48,6 +48,7 @@ src/quick/seek.rs:paint	The seek bar: a line and its handle, or the shape of a s
 src/quick/seek.rs:paint_pull	The marks and dots over the seek bar while pulled up
 src/quick/seek.rs:framed	The picture over an end of the trimming bar, in its rim
 src/quick/edit.rs:paint_strip	The trimming bar: small pictures, and the part kept
+src/quick/crop.rs:cropper	The corners of the frame a picture is cropped by
 src/quick/edit.rs:trim_bar	The trimming bar, over glass
 '
 

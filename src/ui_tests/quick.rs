@@ -710,13 +710,14 @@ fn a_tap_shows_only_what_there_is_a_view_of() {
     };
     for name in [
         "a.pdf", "a.jpg", "a.gif", "a.mkv", "a.avi", "a.vob", "a.flac", "a.m4b", "a.md", "a.rs",
-        "a.srt", "a.csv", "a.conf",
+        "a.srt", "a.csv", "a.conf", "a.docx", "a.odt", "a.pptx", "a.xlsx", "a.ods", "a.zip",
+        "a.tar.gz", "a.ttf", "a.stl",
     ] {
         assert!(shown(name), "{name}");
     }
     // An app's own files open in that app.
     for name in [
-        "a.docx", "a.odt", "a.mid", "a.xlsx", "a.so", "a.zip", "a.iso",
+        "a.doc", "a.mid", "a.xls", "a.so", "a.iso", "a.blend", "a.deb",
     ] {
         assert!(!shown(name), "{name}");
     }
@@ -789,10 +790,10 @@ fn a_tap_follows_a_link(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     let elsewhere = tempfile::tempdir().unwrap();
     fs::write(elsewhere.path().join("words.txt"), "plain words").unwrap();
-    fs::write(elsewhere.path().join("sheet.xlsx"), "x").unwrap();
+    fs::write(elsewhere.path().join("sheet.xls"), "x").unwrap();
     symlink(elsewhere.path().join("words.txt"), root.path().join("a")).unwrap();
     symlink(
-        elsewhere.path().join("sheet.xlsx"),
+        elsewhere.path().join("sheet.xls"),
         root.path().join("b.txt"),
     )
     .unwrap();
@@ -1426,4 +1427,198 @@ fn a_tap_shows_a_file_and_a_click_opens_it(cx: &mut TestAppContext) {
     until(w, |w| {
         w.update(|_, c| browser.read(c).here().path == inside)
     });
+}
+
+fn quick_of(
+    w: &mut VisualTestContext,
+    browser: &Entity<Browser>,
+) -> Entity<crate::quick::QuickView> {
+    w.update(|_, c| browser.read(c).quick.clone().unwrap())
+}
+
+#[skaera::test]
+fn words_are_found_in_a_text_and_gone_to(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let mut lines: Vec<String> = (0..3000).map(|at| format!("line {at}")).collect();
+    lines[2500] = "a Lighthouse at last".into();
+    lines[10] = "the lighthouse".into();
+    fs::write(root.path().join("a.txt"), lines.join("\n")).unwrap();
+    fs::write(root.path().join("b.txt"), "another").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    look(w, &browser, "a.txt");
+    until(w, |w| w.update(|_, c| quick_text(&browser, c).is_some()));
+    opened(w, &browser);
+    let quick = quick_of(w, &browser);
+    let found = |w: &mut VisualTestContext| w.update(|_, c| quick.read(c).found());
+    w.simulate_keystrokes("ctrl-f");
+    w.run_until_parked();
+    assert!(w.debug_bounds("quick-find-next").is_some());
+    w.simulate_input("LIGHT");
+    until(w, |w| found(w) == Some((1, 2)));
+    let first = depth(w, &browser);
+    // Keys go to the field now: these neither step nor scroll.
+    w.simulate_keystrokes("left right");
+    assert_eq!(names(w, &browser).as_deref(), Some("a.txt"));
+    w.simulate_keystrokes("enter");
+    w.run_until_parked();
+    assert_eq!(found(w), Some((2, 2)));
+    assert!(depth(w, &browser) > first + px(20_000.));
+    // Round to the first, and back again.
+    w.simulate_keystrokes("enter");
+    assert_eq!(found(w), Some((1, 2)));
+    w.simulate_keystrokes("shift-enter");
+    assert_eq!(found(w), Some((2, 2)));
+    w.simulate_input("x");
+    until(w, |w| found(w) == Some((0, 0)));
+    // Escape empties it, then closes it, then closes the preview.
+    w.simulate_keystrokes("escape escape");
+    w.run_until_parked();
+    assert!(!w.update(|_, c| quick.read(c).finds()));
+    assert_eq!(names(w, &browser).as_deref(), Some("a.txt"));
+    // The next file has nothing left of it.
+    w.simulate_keystrokes("ctrl-f");
+    w.run_until_parked();
+    click(w, "quick-close");
+    w.simulate_keystrokes("right");
+    w.run_until_parked();
+    assert_eq!(names(w, &browser).as_deref(), Some("b.txt"));
+    assert_eq!(found(w), None);
+}
+
+#[skaera::test]
+fn words_are_found_in_a_table_and_brought_into_view(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let rows: Vec<String> = (0..500)
+        .map(|at| {
+            (0..40)
+                .map(|on| format!("cell {at}x{on}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .collect();
+    fs::write(root.path().join("a.csv"), rows.join("\n")).unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    look(w, &browser, "a.csv");
+    until(w, |w| {
+        w.update(|_, c| {
+            let quick = browser.read(c).quick.as_ref().unwrap().read(c);
+            matches!(quick.content(), Content::Table(_))
+        })
+    });
+    opened(w, &browser);
+    let quick = quick_of(w, &browser);
+    w.simulate_keystrokes("ctrl-f");
+    w.simulate_input("cell 400x39");
+    until(w, |w| {
+        w.update(|_, c| quick.read(c).found()) == Some((1, 1))
+    });
+    assert!(depth(w, &browser) > px(10_000.));
+    assert!(w.update(|_, c| quick.read(c).table_across()) > 1000.);
+}
+
+#[skaera::test]
+fn an_archive_and_a_folder_list_what_is_in_them(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir_all(root.path().join("all/in")).unwrap();
+    fs::write(root.path().join("all/in/a.txt"), "a").unwrap();
+    let mut made = zip::ZipWriter::new(fs::File::create(root.path().join("b.zip")).unwrap());
+    let plain = zip::write::SimpleFileOptions::default();
+    made.start_file("top/in/a.txt", plain).unwrap();
+    made.finish().unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    for (name, rows) in [("b.zip", 3), ("all", 1)] {
+        look(w, &browser, name);
+        let quick = quick_of(w, &browser);
+        until(w, |w| {
+            w.update(|_, c| match quick.read(c).content() {
+                Content::Rows(_) => quick.read(c).content().rows() == Some(rows),
+                _ => false,
+            })
+        });
+        until(w, |w| w.debug_bounds("quick-does").is_some());
+        w.simulate_keystrokes("escape");
+        w.run_until_parked();
+    }
+    look(w, &browser, "all");
+    opened(w, &browser);
+    click(w, "quick-does");
+    until(w, |w| {
+        w.update(|_, c| browser.read(c).entries.iter().any(|e| e.name == "in"))
+    });
+}
+
+#[skaera::test]
+fn a_picture_is_cropped_by_a_pointer_a_finger_and_the_keys(cx: &mut TestAppContext) {
+    let root = with_picture();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    look(w, &browser, "Lake.jpg");
+    opened(w, &browser);
+    shows_picture(w, &browser);
+    click(w, "quick-edit");
+    until(w, |w| w.debug_bounds("quick-crop").is_some());
+    let whole = w.debug_bounds("quick-crop").unwrap();
+    let corner = |share: f32| {
+        point(
+            whole.left() + whole.size.width * share,
+            whole.top() + whole.size.height * share,
+        )
+    };
+    let none = Modifiers::default();
+    let near = |w: &mut VisualTestContext, share: f32| {
+        w.run_until_parked();
+        let now = w.debug_bounds("quick-crop").unwrap();
+        let (wide, tall) = (
+            now.size.width / whole.size.width,
+            now.size.height / whole.size.height,
+        );
+        assert!(
+            (wide - share).abs() < 0.02 && (tall - share).abs() < 0.02,
+            "{wide} {tall}, not {share}"
+        );
+    };
+    w.simulate_mouse_down(corner(1.), MouseButton::Left, none);
+    w.simulate_mouse_move(corner(0.75), MouseButton::Left, none);
+    w.simulate_mouse_up(corner(0.75), MouseButton::Left, none);
+    near(w, 0.75);
+    // A finger, from the corner where it is now.
+    let finger = |by, touch_phase| ScrollWheelEvent {
+        position: corner(0.75),
+        delta: ScrollDelta::Pixels(by),
+        touch_phase,
+        ..Default::default()
+    };
+    w.simulate_event(finger(point(px(0.), px(0.)), TouchPhase::Started));
+    w.simulate_event(finger(corner(0.5) - corner(0.75), TouchPhase::Moved));
+    w.simulate_event(finger(point(px(0.), px(0.)), TouchPhase::Ended));
+    near(w, 0.5);
+    assert_eq!(names(w, &browser).as_deref(), Some("Lake.jpg"));
+    click(w, "quick-save");
+    until(w, |w| {
+        w.update(|_, c| browser.read(c).menu_shown().is_some())
+    });
+    w.simulate_keystrokes("down enter");
+    let copy = root.path().join("Lake (copy).jpg");
+    until(w, |_| copy.exists());
+    let made = image::open(&copy).unwrap();
+    assert_eq!((made.width(), made.height()), (20, 10));
+}
+
+#[skaera::test]
+fn ten_seconds_on_and_back(cx: &mut TestAppContext) {
+    let root = with_sound();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    look(w, &browser, "Silence.wav");
+    opened(w, &browser);
+    until(w, |w| w.debug_bounds("quick-on").is_some());
+    let quick = quick_of(w, &browser);
+    let at = |w: &mut VisualTestContext| w.update(|_, c| quick.read(c).seeking().unwrap().0);
+    let was = at(w);
+    click(w, "quick-on");
+    assert!((at(w) - was - 10.).abs() < 1., "{}", at(w));
+    w.simulate_keystrokes("shift-right");
+    assert!((at(w) - was - 20.).abs() < 1.5, "{}", at(w));
+    click(w, "quick-back");
+    w.simulate_keystrokes("shift-left shift-left shift-left");
+    assert!(at(w) < 1.5, "{}", at(w));
+    assert_eq!(names(w, &browser).as_deref(), Some("Silence.wav"));
 }

@@ -57,6 +57,8 @@ pub(crate) struct Lines {
     pub(super) shape: Shape,
     /// There's more in the file than was read.
     pub(super) cut: bool,
+    /// It's prose rather than something written in columns or code.
+    pub(super) prose: bool,
 }
 impl Lines {
     pub(crate) fn new(text: &str, cut: bool) -> Self {
@@ -92,6 +94,7 @@ impl Lines {
             tops: vec![],
             shape: Shape::default(),
             cut,
+            prose: false,
         }
     }
     #[cfg(test)]
@@ -116,7 +119,10 @@ impl Lines {
     pub(super) fn block(&self, block: usize) -> SharedString {
         self.blocks[block].text.clone()
     }
-    fn at(&self, y: f32) -> usize {
+    pub(super) fn count(&self) -> usize {
+        self.blocks.len()
+    }
+    pub(super) fn at(&self, y: f32) -> usize {
         let after = self.tops.partition_point(|top| *top <= y);
         after.saturating_sub(1).min(self.blocks.len() - 1)
     }

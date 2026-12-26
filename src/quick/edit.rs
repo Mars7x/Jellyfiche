@@ -1,8 +1,15 @@
-//! Editing in the quick view: a video's ends trimmed on the bar, and a video
-//! or picture turned.
+//! Editing in the quick view: a video's ends trimmed on the bar, a picture
+//! cropped, and either turned.
 use super::{
-    Content, HEADER, INSIDE, QuickView, dark, glass::glass, playing::Playing, scrub, seek,
-    trim::End, trim::RESTED, trim::Trim,
+    Content, HEADER, INSIDE, QuickView,
+    crop::{Crop, Part},
+    dark,
+    glass::glass,
+    playing::Playing,
+    scrub, seek,
+    trim::End,
+    trim::RESTED,
+    trim::Trim,
 };
 use jellyfiche_player::trim::Edit;
 use skaera::widgets::{
@@ -11,8 +18,8 @@ use skaera::widgets::{
 };
 use skaera::{
     AnyElement, Bounds, ContentMask, Context, Corners, FontWeight, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Size, Window, canvas, div, fill, point, prelude::*, px,
-    size, white,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollWheelEvent, Size, TouchPhase,
+    Window, canvas, div, fill, point, prelude::*, px, size, white,
 };
 use std::{f32::consts::FRAC_PI_2, time::Instant};
 
@@ -41,12 +48,14 @@ pub(crate) struct Change {
     pub(crate) turn: u8,
     /// The part of a video.
     pub(crate) part: Option<Edit>,
+    /// The part of a picture, once it's turned.
+    pub(crate) crop: Option<Part>,
 }
 
 /// A turn as it's seen, in quarters.
-struct Turning {
+pub(super) struct Turning {
     from: f32,
-    to: f32,
+    pub(super) to: f32,
     start: Instant,
 }
 impl Turning {
@@ -54,7 +63,14 @@ impl Turning {
         self.from = if animate { self.sample().0 } else { to };
         (self.to, self.start) = (to, motion::now());
     }
-    fn sample(&self) -> (f32, bool) {
+    /// How much of the way it has gone.
+    pub(super) fn gone(&self) -> f32 {
+        match self.sample() {
+            (now, true) => (now - self.from) / (self.to - self.from),
+            _ => 1.,
+        }
+    }
+    pub(super) fn sample(&self) -> (f32, bool) {
         let share = motion::elapsed(self.start).as_secs_f32() / TURN;
         if share >= 1. || self.from == self.to {
             return (self.to, false);
@@ -69,8 +85,13 @@ pub(super) struct Editing {
     pub(super) opening: Fade,
     /// Quarter turns anticlockwise asked for.
     taps: i32,
-    turning: Turning,
+    pub(super) turning: Turning,
     pub(super) trim: Option<Trim>,
+    pub(super) crop: Option<Crop>,
+    /// Where in the window what's dragged is: the picture, or the bar.
+    pub(super) place: Bounds<Pixels>,
+    /// Where a finger that drags it has got to.
+    finger: Option<Point<Pixels>>,
     pub(super) saving: bool,
 }
 impl Editing {
@@ -86,13 +107,18 @@ impl Editing {
                 start: motion::now(),
             },
             trim: playing.map(|playing| Trim::new(playing.length, playing.frame())),
+            crop: playing.is_none().then(Crop::new),
+            place: Bounds::default(),
+            finger: None,
             saving: false,
         }
     }
     pub(super) fn change(&self) -> Option<Change> {
         let turn = (-self.taps).rem_euclid(4) as u8;
         let trim = self.trim.as_ref();
-        if turn == 0 && !trim.is_some_and(Trim::changed) {
+        let crop = self.crop.as_ref().filter(|crop| crop.changed());
+        let crop = crop.map(|crop| crop.part);
+        if turn == 0 && crop.is_none() && !trim.is_some_and(Trim::changed) {
             return None;
         }
         let part = trim.map(|trim| {
@@ -103,7 +129,21 @@ impl Editing {
                 turn,
             }
         });
-        Some(Change { turn, part })
+        Some(Change { turn, part, crop })
+    }
+    /// Where what's edited goes, in all of the view.
+    pub(super) fn area(&self, all: Bounds<Pixels>, open: f32) -> Bounds<Pixels> {
+        let foot = match &self.trim {
+            Some(_) => FOOT + seek::HEIGHT + OVER + LENS.0 * LENS_TALL + 16.,
+            None => FOOT + 4.,
+        };
+        Bounds::from_corners(
+            point(
+                all.left() + px(12. * open),
+                all.top() + px((HEADER + 8.) * open),
+            ),
+            point(all.right() - px(12. * open), all.bottom() - px(foot * open)),
+        )
     }
     fn is_over(&self) -> bool {
         self.opening.to() == 0. && !self.opening.sample().1
@@ -112,7 +152,7 @@ impl Editing {
 
 /// Where something of a size goes in an area, turned by so many quarters
 /// anticlockwise: its place before it's turned, all of it in sight.
-fn fitted(area: Bounds<Pixels>, of: (f32, f32), quarters: f32) -> Bounds<Pixels> {
+pub(super) fn fitted(area: Bounds<Pixels>, of: (f32, f32), quarters: f32) -> Bounds<Pixels> {
     let (across, down) = (f32::from(area.size.width), f32::from(area.size.height));
     let upright = (across / of.0).min(down / of.1);
     let sideways = (across / of.1).min(down / of.0);
@@ -258,7 +298,12 @@ impl QuickView {
         true
     }
     fn turn(&mut self, cx: &mut Context<Self>) {
+        let frame = self.crop_frame();
         if let Some(edit) = &mut self.edit {
+            if let Some(crop) = &mut edit.crop {
+                crop.turned_from = frame;
+                crop.turn();
+            }
             edit.taps += 1;
             let to = edit.taps as f32;
             edit.turning.head_for(to, motion::animate(cx));
@@ -266,7 +311,12 @@ impl QuickView {
         cx.notify();
     }
     fn reset_edit(&mut self, cx: &mut Context<Self>) {
+        let frame = self.crop_frame();
         if let Some(edit) = &mut self.edit {
+            if let Some(crop) = &mut edit.crop {
+                crop.turned_from = frame;
+                crop.reset();
+            }
             // The short way round, to upright.
             edit.taps = (edit.taps as f32 / 4.).round() as i32 * 4;
             let to = edit.taps as f32;
@@ -278,6 +328,50 @@ impl QuickView {
         cx.notify();
     }
 
+    /// A finger moves what's under it. It comes as scrolling, from where it
+    /// went down. Whether it's this that has it.
+    pub(super) fn finger_edits(
+        &mut self,
+        event: &ScrollWheelEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let (true, Some(touch)) = (self.edits(), self.finger_at) else {
+            return false;
+        };
+        let Some(edit) = &mut self.edit else {
+            return false;
+        };
+        let ScrollDelta::Pixels(by) = event.delta else {
+            return false;
+        };
+        let (place, held) = (edit.place, edit.finger);
+        if event.touch_phase != TouchPhase::Moved {
+            if edit.finger.take().is_some() {
+                self.let_crop_go(cx);
+                self.let_end_go(cx);
+            }
+            return false;
+        }
+        let from = held.unwrap_or(touch.at);
+        let to = from + by;
+        edit.finger = Some(to);
+        let along = |at: Point<Pixels>| f32::from(at.x - place.left()) - BEGINS;
+        if edit.trim.is_some() {
+            if held.is_none() && place.contains(&from) && along(from) > -HANDLE - 4. {
+                self.press_end(along(from), w, cx);
+            }
+            if self.finger.is_some() {
+                self.drag_end(along(to), cx);
+            }
+        } else {
+            if held.is_none() {
+                self.press_crop(from - place.origin);
+            }
+            self.drag_crop(to - place.origin, cx);
+        }
+        true
+    }
     fn press_end(&mut self, x: f32, w: &mut Window, cx: &mut Context<Self>) {
         let animate = motion::animate(cx);
         let width = self.strip_width;
@@ -379,50 +473,48 @@ impl QuickView {
         let edit = self.edit.as_ref()?;
         let (open, _) = edit.opening.sample();
         let (quarters, _) = edit.turning.sample();
-        let foot = match &edit.trim {
-            Some(_) => FOOT + seek::HEIGHT + OVER + LENS.0 * LENS_TALL + 16.,
-            None => FOOT + 4.,
-        };
+        let whole = Bounds::new(
+            Default::default(),
+            size(px(self.room.width), px(self.room.height)),
+        );
+        let area = edit.area(whole, open);
+        let round = if edit.crop.is_some() { 0. } else { 18. };
         let frame = self.page.frame;
         let picture = match &self.page.content {
             Content::Picture(image) => Some(image.clone()),
             _ => None,
         };
         let view = cx.entity().downgrade();
-        Some(
-            canvas(
-                |_, _, _| {},
-                move |bounds, (), w, cx| {
-                    let room = Bounds::from_corners(
-                        point(
-                            bounds.left() + px(12. * open),
-                            bounds.top() + px((HEADER + 8.) * open),
-                        ),
-                        point(
-                            bounds.right() - px(12. * open),
-                            bounds.bottom() - px(foot * open),
-                        ),
-                    );
-                    let (corners, angle) = (Corners::all(px(18. * open)), -quarters * FRAC_PI_2);
-                    if let Some(image) = picture {
-                        let whole = image.size(frame);
-                        let of = (whole.width.0 as f32, whole.height.0 as f32);
+        let shown = canvas(
+            |_, _, _| {},
+            move |bounds, (), w, cx| {
+                let room = area + bounds.origin;
+                let (corners, angle) = (Corners::all(px(round * open)), -quarters * FRAC_PI_2);
+                if let Some(image) = picture {
+                    let whole = image.size(frame);
+                    let of = (whole.width.0 as f32, whole.height.0 as f32);
+                    let at = fitted(room, of, quarters);
+                    let _ = w.paint_turned_image(at, angle, corners, image, frame, false);
+                    return;
+                }
+                let _ = view.update(cx, |view, _| {
+                    if let Some(playing) = view.playing()
+                        && let Some(of) = playing.upright()
+                    {
                         let at = fitted(room, of, quarters);
-                        let _ = w.paint_turned_image(at, angle, corners, image, frame, false);
-                        return;
+                        playing.paint_at(at, corners, angle, None, w);
                     }
-                    let _ = view.update(cx, |view, _| {
-                        if let Some(playing) = view.playing()
-                            && let Some(of) = playing.upright()
-                        {
-                            let at = fitted(room, of, quarters);
-                            playing.paint_at(at, corners, angle, None, w);
-                        }
-                    });
-                },
-            )
-            .size_full()
-            .into_any_element(),
+                });
+            },
+        )
+        .size_full();
+        Some(
+            div()
+                .relative()
+                .size_full()
+                .child(shown)
+                .children(self.cropper(cx))
+                .into_any_element(),
         )
     }
 
@@ -536,6 +628,7 @@ impl QuickView {
             .build(&style)
             .h(px(INSIDE))
             .debug_selector(|| "quick-reset".into());
+        let shapes = self.crop_shapes(cx);
         let turn = self.round("quick-turn", "rotate", "Rotate", cx, |view, _, cx| {
             view.turn(cx);
         });
@@ -568,7 +661,8 @@ impl QuickView {
                             .text_size(px(15.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(white())
-                            .children(long),
+                            .children(long)
+                            .children(shapes),
                     )
                     .child(self.ring.control(reset, "quick-reset".into(), 22., cx))
                     .child(turn),
@@ -710,7 +804,12 @@ impl QuickView {
         let strip = canvas(
             |bounds, w, _| w.insert_hitbox(bounds, skaera::HitboxBehavior::Normal),
             move |bounds, hitbox, w, cx| {
-                let _ = view.update(cx, |view, cx| view.paint_strip(bounds, w, cx));
+                let _ = view.update(cx, |view, cx| {
+                    view.paint_strip(bounds, w, cx);
+                    if let Some(edit) = &mut view.edit {
+                        edit.place = bounds;
+                    }
+                });
                 let (down, moved, up) = (view.clone(), view.clone(), view);
                 let left = bounds.left() + px(BEGINS);
                 w.on_mouse_event(move |event: &MouseDownEvent, phase, w, cx| {
@@ -882,7 +981,7 @@ impl QuickView {
     }
 }
 /// The blue of what's saved and where it plays, over any picture.
-const BLUE: u32 = 0x4687d7;
+pub(super) const BLUE: u32 = 0x4687d7;
 
 #[cfg(test)]
 mod tests {

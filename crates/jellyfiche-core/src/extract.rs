@@ -55,7 +55,7 @@ fn rar_error(e: unrar_rs::RarError) -> io::Error {
 fn error(text: &str) -> io::Error {
     io::Error::other(text)
 }
-fn format(name: &OsStr) -> Option<(&'static str, usize)> {
+pub(crate) fn format(name: &OsStr) -> Option<(&'static str, usize)> {
     let name = name.to_string_lossy().to_ascii_lowercase();
     [
         (".tar.zst", "zst"),
@@ -608,7 +608,23 @@ impl<R: Read> Read for Zstd<R> {
         }
     }
 }
-fn zip_budget(file: &mut (impl Read + Seek)) -> io::Result<()> {
+/// What's in a file that's squeezed one way or another.
+pub(crate) fn unpacked<'a>(
+    compression: &str,
+    input: impl Read + 'a,
+) -> io::Result<Box<dyn Read + 'a>> {
+    const MEMORY: u32 = 128 * 1024;
+    Ok(match compression {
+        "gz" => Box::new(flate2::read::MultiGzDecoder::new(input)),
+        "bz2" => Box::new(bzip2::read::MultiBzDecoder::new(input)),
+        "xz" => Box::new(lzma_rust2::XzReader::new_mem_limit(input, true, MEMORY)),
+        "lzma" => Box::new(lzma_rust2::LzmaReader::new_mem_limit(input, MEMORY, None)?),
+        "lz4" => Box::new(lz4_flex::frame::FrameDecoder::new(input)),
+        "zst" => Box::new(Zstd::new(input)?),
+        _ => return Err(error("Unsupported archive compression")),
+    })
+}
+pub(crate) fn zip_budget(file: &mut (impl Read + Seek)) -> io::Result<()> {
     let length = file.seek(SeekFrom::End(0))?;
     let tail_len = length.min(65557) as usize;
     file.seek(SeekFrom::End(-(tail_len as i64)))?;
@@ -942,23 +958,7 @@ pub fn extract_with(
         kind => {
             let single = kind.starts_with("single-");
             let compression = kind.strip_prefix("single-").unwrap_or(kind);
-            let mut decoder: Box<dyn Read + '_> = match compression {
-                "gz" => Box::new(flate2::read::MultiGzDecoder::new(&mut input)),
-                "bz2" => Box::new(bzip2::read::MultiBzDecoder::new(&mut input)),
-                "xz" => Box::new(lzma_rust2::XzReader::new_mem_limit(
-                    &mut input,
-                    true,
-                    128 * 1024,
-                )),
-                "lzma" => Box::new(lzma_rust2::LzmaReader::new_mem_limit(
-                    &mut input,
-                    128 * 1024,
-                    None,
-                )?),
-                "lz4" => Box::new(lz4_flex::frame::FrameDecoder::new(&mut input)),
-                "zst" => Box::new(Zstd::new(&mut input)?),
-                _ => return Err(error("Unsupported archive compression")),
-            };
+            let mut decoder = unpacked(compression, &mut input)?;
             if single {
                 let stem = &plan.name.as_bytes()[..plan.name.as_bytes().len() - suffix];
                 sink.entry(

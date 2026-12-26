@@ -1,5 +1,6 @@
 //! The text on a PDF's page: every letter, and where it is, so it can be
 //! chosen with the pointer and copied.
+use crate::find::Query;
 use hayro::{
     hayro_interpret::{
         BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
@@ -205,6 +206,19 @@ impl Words {
             }
         }
         text
+    }
+
+    /// Where `query` is among its letters, over the ends of lines too.
+    pub fn find(&self, query: &Query) -> Vec<Range<usize>> {
+        let letters = self.lines.iter().flat_map(move |line| {
+            line.clone().flat_map(move |at| {
+                let spaced = at == line.start || self.apart(at - 1, at);
+                let space = spaced.then_some((at, ' ')).into_iter();
+                space.chain(self.text_of(at).chars().map(move |letter| (at, letter)))
+            })
+        });
+        let found = query.among(letters).into_iter();
+        found.map(|(first, last)| first..last + 1).collect()
     }
 
     /// As the worker sends it.

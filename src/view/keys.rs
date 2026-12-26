@@ -173,6 +173,36 @@ impl Browser {
         if matches!(self.surface, Some(Surface::QuickLook(_)))
             && let Some(quick) = self.quick.clone()
         {
+            if k == "f" && m.control && !m.shift && !m.alt {
+                cx.stop_propagation();
+                quick.update(cx, |quick, cx| match quick.typing_find(w, cx) {
+                    true => quick.stop_find(w, cx),
+                    false => _ = quick.find(w, cx),
+                });
+                return;
+            }
+            if quick.read(cx).typing_find(w, cx) {
+                match k {
+                    "enter" => {
+                        cx.stop_propagation();
+                        quick.update(cx, |quick, cx| quick.find_next(m.shift, w, cx));
+                    }
+                    "escape" => {
+                        cx.stop_propagation();
+                        quick.update(cx, |quick, cx| quick.escape_find(w, cx));
+                    }
+                    _ => {}
+                }
+                return;
+            }
+            if quick.read(cx).finds() && k == "escape" && plain {
+                cx.stop_propagation();
+                return quick.update(cx, |quick, cx| quick.stop_find(w, cx));
+            }
+            if m.shift && !m.control && !m.alt && matches!(k, "left" | "right") {
+                cx.stop_propagation();
+                return quick.update(cx, |quick, cx| quick.skip(k == "right", w, cx));
+            }
             if quick.read(cx).password(w, cx) {
                 match k {
                     "enter" if plain => {

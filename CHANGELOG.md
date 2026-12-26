@@ -43,7 +43,12 @@ Changes that someone using Jellyfiche would notice, newest first.
 - A video you come back to is on the frame you left it at, with no flash of its first.
 - Recordings that don't say how long they are, and MKVs that were cut short, play and
   can be dragged through.
-- Trim a video, or turn a video or picture, and save a copy or replace the original.
+- Trim a video, crop a picture, or turn either, and save a copy or replace the original.
+- Play is in the middle of a video, with ten seconds back and on beside it. The bar
+  floats at the foot. A song has them under its cover.
+- Find words in a PDF, a text, a document, a table or a list with Ctrl+F.
+- It shows what's in an archive or a folder, spreadsheets, the words of Word,
+  OpenDocument and PowerPoint files, fonts, and 3D models (STL, OBJ and 3MF).
 
 ### Tabs
 

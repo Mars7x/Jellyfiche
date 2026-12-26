@@ -57,6 +57,17 @@ pub(super) fn paint(
     let place = playing.scrub.place() as f32;
     let handle = playing.head(width)().0;
     let (wave, seen) = playing.wave();
+    // What's been and the handle go on by themselves as it plays, both by
+    // this, so they never come apart.
+    let on = playing.head(width);
+    let now: Rc<dyn Fn() -> Float> = Rc::new(move || {
+        let (on, moving) = on();
+        Float {
+            offset: point(px(on - place), px(0.)),
+            moving,
+            ..Float::REST
+        }
+    });
     if seen < 1. {
         let tall = LINE.0 + (LINE.1 - LINE.0) * thick;
         let area = Bounds::centered_at(bounds.center(), size(px(width), px(tall)));
@@ -66,17 +77,7 @@ pub(super) fn paint(
             corner_radii: round,
             corner_bounds: area,
         };
-        // What's been goes on by itself as it plays: all of it slides in from
-        // the left, and is cut to the bar.
-        let on = playing.head(width);
-        let now = Rc::new(move || {
-            let (on, moving) = on();
-            Float {
-                offset: point(px(on - place), px(0.)),
-                moving,
-                ..Float::REST
-            }
-        });
+        // All of what's been slides in from the left, and is cut to the bar.
         let slid = Bounds::new(
             point(area.left() + px(place - width), area.top()),
             area.size,
@@ -84,14 +85,14 @@ pub(super) fn paint(
         // What's there already stays under that, or it would come away from the
         // left. On its way back to its place, all of it is drawn anew.
         let back = playing.scrub.astray(Instant::now()).1;
-        let there = if back { handle } else { place };
+        let there = if back { handle } else { place.min(handle) };
         let there = Bounds::new(area.origin, size(px(there), px(tall)));
         w.with_element_opacity(Some(1. - seen), |w| {
             w.with_content_mask(Some(mask), |w| {
                 w.paint_quad(fill(area, white().opacity(0.24)));
                 w.paint_quad(fill(there, accent));
                 if !back {
-                    w.paint_floating(slid.center(), now, cx, move |w, _| {
+                    w.paint_floating(slid.center(), now.clone(), cx, move |w, _| {
                         w.paint_quad(fill(slid, accent));
                     });
                 }
@@ -106,14 +107,16 @@ pub(super) fn paint(
     let Some(wave) = wave else {
         pull(LINE.1 / 2., w);
         if thick > 0. {
-            let round = |across: f32, colour: Hsla| {
-                let at = point(bounds.left() + px(handle), middle);
+            let at = point(bounds.left() + px(place), middle);
+            let round = move |across: f32, colour: Hsla| {
                 let at = Bounds::centered_at(at, size(px(across), px(across)));
                 fill(at, colour).corner_radii(px(across / 2.))
             };
             w.with_element_opacity(Some(thick), |w| {
-                w.paint_quad(round(HANDLE + 2., skaera::black().opacity(0.4)));
-                w.paint_quad(round(HANDLE * (0.6 + 0.4 * thick), white()));
+                w.paint_floating(at, now, cx, move |w, _| {
+                    w.paint_quad(round(HANDLE + 2., skaera::black().opacity(0.4)));
+                    w.paint_quad(round(HANDLE * (0.6 + 0.4 * thick), white()));
+                });
             });
         }
         return;

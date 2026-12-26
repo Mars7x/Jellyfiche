@@ -18,8 +18,8 @@ toolkit, and runs on Linux with Wayland.
 
 - Previews of pictures, videos, album art and camera raw files, and small
   pictures of what's inside a folder
-- Quick look, which fills the window with a picture, PDF, video, song or text, plays
-  most films, and trims and turns them
+- Quick look, which fills the window with a picture, PDF, video, song, document or
+  archive, plays most films, finds words, and trims, crops and turns
 - Search that starts as you type, in one folder or everything under it
 - Tabs, and split view with two folders side by side
 - Copying that shows its progress, never leaves half a file behind, and can be

@@ -202,6 +202,16 @@ impl Playing {
             (at + off as f32, moving || back)
         }
     }
+    /// A sound that says what it's called, or who it's by.
+    pub(super) fn is_named(&self) -> bool {
+        let song = &self.player.about.song;
+        song.title.is_some() || song.artist.is_some()
+    }
+    /// Some seconds on, or back, playing on from there.
+    pub(super) fn skip(&mut self, seconds: f64) {
+        let last = (self.length - 2. * self.frame()).max(0.);
+        self.go((self.scrub.at() + seconds).clamp(0., last));
+    }
     /// It plays, or goes on once the bar is let go.
     pub(super) fn plays(&self) -> bool {
         match self.scrub.held() {

@@ -2,7 +2,9 @@
 //! blurred. It's the only blur in Jellyfiche (docs/design.md).
 use skaera::{Div, Rgba, div, prelude::*, px, rgba};
 
-pub(super) const RIM: u32 = 0xffffff24;
+pub(super) const RIM: u32 = 0xffffff1c;
+/// Dark enough that it's never the colour of what's behind it.
+const TINT: u32 = 0x101010c4;
 
 /// A pane with corners of `radius`, to put controls on.
 pub(super) fn glass(radius: f32) -> Div {
@@ -22,7 +24,7 @@ pub(super) fn seen(radius: f32, seen: f32) -> Div {
         .occlude()
         .rounded(px(radius))
         .when(seen > 0., |pane| pane.backdrop_blur(px(22. * seen)))
-        .bg(colour(0x1c1c1e73))
+        .bg(colour(TINT))
         .border_1()
         .border_color(colour(RIM))
 }

@@ -1,4 +1,5 @@
-//! Saving a file that was edited: a trimmed video, or a picture turned.
+//! Saving a file that was edited: a trimmed video, or a picture turned or
+//! cropped.
 //!
 //! It's written whole before it gets a name, so nothing is ever seen half
 //! made. In the original's place, the original goes to the Trash first, and
@@ -77,30 +78,194 @@ pub fn may_save(path: &Path) -> bool {
 /// The largest picture turned.
 const LARGEST: u64 = 256 << 20;
 
-/// Whether [`turn_picture`] can turn a file of this name.
+/// Whether [`edit_picture`] can turn or crop a file of this name.
 pub fn turns(name: &OsStr) -> bool {
     let key = crate::file_types::type_key(name);
     matches!(key.as_str(), "JPG" | "JPEG" | "PNG")
 }
-/// Turns a JPEG or a PNG by quarters clockwise, losing nothing of it.
-pub fn turn_picture(from: &File, mut to: &File, quarters: u8) -> io::Result<()> {
+/// Turns a JPEG or a PNG by quarters clockwise, losing nothing of it; then
+/// keeps only `part` of it: its left, top, right and bottom, as shares.
+pub fn edit_picture(
+    from: &File,
+    mut to: &File,
+    quarters: u8,
+    part: Option<[f32; 4]>,
+) -> io::Result<()> {
     let mut bytes = Vec::new();
     from.take(LARGEST + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > LARGEST {
         return Err(io::Error::other("The picture is too large"));
     }
     let turned = match bytes.starts_with(PNG) {
-        true => turned_png(&bytes, quarters)?,
+        true => turned_png(&bytes, quarters, part)?,
+        false if part.is_some() => cropped_jpeg(&bytes, quarters, part)?,
         false => turned(&bytes, quarters)
             .ok_or_else(|| io::Error::other("The picture can't be turned"))?,
     };
     to.write_all(&turned)
 }
 
+/// A picture turned by quarters clockwise, and then only `part` of it.
+fn remade(
+    picture: image::DynamicImage,
+    quarters: u8,
+    part: Option<[f32; 4]>,
+) -> image::DynamicImage {
+    let picture = match quarters % 4 {
+        0 => picture,
+        1 => picture.rotate90(),
+        2 => picture.rotate180(),
+        _ => picture.rotate270(),
+    };
+    let Some([left, top, right, bottom]) = part else {
+        return picture;
+    };
+    // To the nearest pixel, and one at the least.
+    let along = |from: f32, until: f32, long: u32| {
+        let place = |share: f32| (f64::from(share.clamp(0., 1.)) * f64::from(long)).round() as u32;
+        let from = place(from).min(long.saturating_sub(1));
+        (
+            from,
+            place(until).clamp(from + 1, long.max(from + 1)) - from,
+        )
+    };
+    let (x, width) = along(left, right, picture.width());
+    let (y, height) = along(top, bottom, picture.height());
+    picture.crop_imm(x, y, width, height)
+}
+/// How well a JPEG is written again: nothing lost can be seen.
+const QUALITY: u8 = 95;
+/// Part of a JPEG, written again the way up it's seen. What it says of its
+/// colours and of how it was taken is kept, but none of the small pictures
+/// it may hold, as those are of all of it.
+fn cropped_jpeg(jpeg: &[u8], quarters: u8, part: Option<[f32; 4]>) -> io::Result<Vec<u8>> {
+    use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, codecs::jpeg};
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(1 << 30);
+    let input = io::Cursor::new(jpeg);
+    let mut decoder = jpeg::JpegDecoder::new(input).map_err(io::Error::other)?;
+    decoder.set_limits(limits).map_err(io::Error::other)?;
+    let upright = decoder.orientation().map_err(io::Error::other)?;
+    let exif = decoder.exif_metadata().map_err(io::Error::other)?;
+    // The colours of ink aren't those it's written with.
+    let inks = decoder.original_color_type() == ExtendedColorType::Cmyk8;
+    let colours = decoder.icc_profile().map_err(io::Error::other)?;
+    let mut picture = DynamicImage::from_decoder(decoder).map_err(io::Error::other)?;
+    picture.apply_orientation(upright);
+    let picture = remade(picture, quarters, part);
+    let mut made = Vec::new();
+    let mut encoder = jpeg::JpegEncoder::new_with_quality(&mut made, QUALITY);
+    if let Some(colours) = colours.filter(|_| !inks) {
+        let _ = encoder.set_icc_profile(colours);
+    }
+    picture
+        .write_with_encoder(encoder)
+        .map_err(io::Error::other)?;
+    let size = (picture.width(), picture.height());
+    let exif = exif.and_then(|exif| cropped_tiff(&exif, size));
+    // First, but after the header of JFIF.
+    let place = match made.get(2..6) {
+        Some([0xff, 0xe0, high, low]) => 4 + usize::from(u16::from_be_bytes([*high, *low])),
+        _ => 2,
+    };
+    let whole = exif.and_then(|exif| with_exif(&made, place..place, &exif));
+    Ok(whole.unwrap_or(made))
+}
+/// What a picture says of itself, once it's upright, of this size, and only
+/// part of what it was: with neither its small picture nor its maker's own
+/// notes, which may hold others.
+fn cropped_tiff(tiff: &[u8], size: (u32, u32)) -> Option<Vec<u8>> {
+    let little = match tiff.get(..4)? {
+        b"II*\0" => true,
+        b"MM\0*" => false,
+        _ => return None,
+    };
+    let mut made = tiff.to_vec();
+    let short = |made: &[u8], at: usize| {
+        let two = made.get(at..at + 2)?.try_into().ok()?;
+        Some(match little {
+            true => u16::from_le_bytes(two),
+            false => u16::from_be_bytes(two),
+        })
+    };
+    let long = |made: &[u8], at: usize| {
+        let four = made.get(at..at + 4)?.try_into().ok()?;
+        Some(match little {
+            true => u32::from_le_bytes(four),
+            false => u32::from_be_bytes(four),
+        } as usize)
+    };
+    // The entries of the list at a place, each as its tag and its own place.
+    let entries = |made: &[u8], list: usize| {
+        let count = usize::from(short(made, list)?);
+        let places = (0..count).map(|i| list + 2 + 12 * i);
+        places
+            .map(|at| Some((short(made, at)?, at)))
+            .collect::<Option<Vec<_>>>()
+    };
+    let wipe = |made: &mut Vec<u8>, from: usize, long: usize| {
+        let until = from.saturating_add(long).min(made.len());
+        if let Some(bytes) = made.get_mut(from..until) {
+            bytes.fill(0);
+        }
+    };
+    let first = long(&made, 4)?;
+    let list = entries(&made, first)?;
+    let after = first + 2 + 12 * list.len();
+    // The small picture has a list of its own, after the first.
+    let next = long(&made, after).unwrap_or(0);
+    if next != 0 {
+        let small = entries(&made, next)?;
+        let of = |tag: u16| {
+            let entry = small.iter().find(|entry| entry.0 == tag)?;
+            long(&made, entry.1 + 8)
+        };
+        match (of(0x0201), of(0x0202)) {
+            (Some(at), Some(size)) => wipe(&mut made, at, size),
+            // Written some other way, it can't be told where it is.
+            _ => return None,
+        }
+        wipe(&mut made, after, 4);
+    }
+    let more = list.iter().find(|entry| entry.0 == 0x8769);
+    let more = match more {
+        Some(entry) => entries(&made, long(&made, entry.1 + 8)?)?,
+        None => vec![],
+    };
+    for (tag, at) in list.into_iter().chain(more) {
+        let whole = |n: u32| match little {
+            true => n.to_le_bytes(),
+            false => n.to_be_bytes(),
+        };
+        match tag {
+            UPRIGHT => {
+                let one = if little { [1, 0] } else { [0, 1] };
+                made.get_mut(at + 8..at + 10)?.copy_from_slice(&one);
+            }
+            // Its width and height, as whole numbers of four bytes.
+            0xa002 | 0xa003 => {
+                let side = if tag == 0xa002 { size.0 } else { size.1 };
+                let kind = if little { [4, 0] } else { [0, 4] };
+                made.get_mut(at + 2..at + 4)?.copy_from_slice(&kind);
+                made.get_mut(at + 8..at + 12)?.copy_from_slice(&whole(side));
+            }
+            0x927c => {
+                let size = long(&made, at + 4)?;
+                if size > 4 {
+                    let from = long(&made, at + 8)?;
+                    wipe(&mut made, from, size);
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(made)
+}
+
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// A PNG can't say which way up it is where it's sure to be read, so it's
 /// written again: that loses nothing, and what else it says is kept.
-fn turned_png(png: &[u8], quarters: u8) -> io::Result<Vec<u8>> {
+fn turned_png(png: &[u8], quarters: u8, part: Option<[f32; 4]>) -> io::Result<Vec<u8>> {
     use image::{DynamicImage, codecs::png};
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(1 << 30);
@@ -110,12 +275,7 @@ fn turned_png(png: &[u8], quarters: u8) -> io::Result<Vec<u8>> {
         return Err(io::Error::other("A moving picture can't be turned"));
     }
     let picture = DynamicImage::from_decoder(decoder).map_err(io::Error::other)?;
-    let picture = match quarters % 4 {
-        0 => picture,
-        1 => picture.rotate90(),
-        2 => picture.rotate180(),
-        _ => picture.rotate270(),
-    };
+    let picture = remade(picture, quarters, part);
     let mut plain = Vec::new();
     let encoder = png::PngEncoder::new_with_quality(
         &mut plain,
@@ -355,11 +515,58 @@ mod tests {
         // A word from its maker: "tEXt", with its checksum not looked at.
         let word = [&[0, 0, 0, 5][..], b"tEXtA\0you", &[0; 4]].concat();
         png.splice(33..33, word.clone());
-        let made = turned_png(&png, 1).unwrap();
+        let made = turned_png(&png, 1, None).unwrap();
         assert!(made.windows(word.len()).any(|part| part == word));
         let plain: Vec<u8> = [&made[..33], &made[33 + word.len()..]].concat();
         let back = image::load_from_memory(&plain).unwrap();
         assert_eq!(back.rotate270(), image::DynamicImage::ImageRgba16(picture));
+    }
+    #[test]
+    fn a_part_is_cut_from_it_as_it_is_seen_and_nothing_else_is_left() {
+        // Red falls off to the left once it's turned upside down.
+        let turned = turned(&jpeg(), 2).unwrap();
+        let made = cropped_jpeg(&turned, 0, Some([0.5, 0., 1., 0.5])).unwrap();
+        assert_eq!(
+            upright(&made),
+            Some(image::metadata::Orientation::NoTransforms)
+        );
+        let back = image::load_from_memory(&made).unwrap().into_rgb8();
+        assert_eq!(back.dimensions(), (20, 10));
+        assert!(back.get_pixel(0, 5)[0] > 100 && back.get_pixel(19, 5)[0] < 20);
+        // Turned here, it's cut after.
+        let made = cropped_jpeg(&jpeg(), 1, Some([0., 0., 1., 0.25])).unwrap();
+        let back = image::load_from_memory(&made).unwrap();
+        assert_eq!((back.width(), back.height()), (20, 10));
+
+        // Its small picture, and its maker's notes.
+        let list = |tag: u16, kind: u16, count: u32, value: u32| {
+            let mut entry = [tag.to_be_bytes(), kind.to_be_bytes()].concat();
+            entry.extend([count.to_be_bytes(), value.to_be_bytes()].concat());
+            entry
+        };
+        let mut tiff = b"MM\0*\0\0\0\x08".to_vec();
+        tiff.extend([&[0, 1][..], &list(0x8769, 4, 1, 26), &26u32.to_be_bytes()].concat());
+        tiff[22..26].copy_from_slice(&56u32.to_be_bytes());
+        tiff.extend(
+            [
+                &[0, 2][..],
+                &list(0x927c, 7, 6, 86),
+                &list(0xa002, 4, 1, 40),
+            ]
+            .concat(),
+        );
+        tiff.extend([0; 4]);
+        tiff.extend([&[0, 2][..], &list(0x0201, 4, 1, 92), &list(0x0202, 4, 1, 5)].concat());
+        tiff.extend([0; 4]);
+        tiff.extend(b"SECRETSMALL");
+        let made = cropped_tiff(&tiff, (20, 10)).unwrap();
+        assert_eq!(made.len(), tiff.len());
+        assert_eq!(&made[86..], [0; 11]);
+        assert_eq!(
+            (&made[22..26], &made[48..52]),
+            (&[0; 4][..], &[0, 0, 0, 20][..])
+        );
+        assert!(cropped_tiff(b"nothing", (1, 1)).is_none());
     }
     #[test]
     fn nonsense_is_refused() {

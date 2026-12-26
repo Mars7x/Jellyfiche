@@ -445,6 +445,8 @@ impl AssetSource for Assets {
             "redhat" => include_bytes!("../assets/redhat.svg"),
             "ubuntu" => include_bytes!("../assets/ubuntu.svg"),
             "windows" => include_bytes!("../assets/windows.svg"),
+            "ten-back" => include_bytes!("../assets/ten-back.svg"),
+            "ten-on" => include_bytes!("../assets/ten-on.svg"),
             // The rest are Skaera's.
             _ => return skaera::widgets::icons::Assets.load(shared_icon(path)),
         };

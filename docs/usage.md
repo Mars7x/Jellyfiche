@@ -126,7 +126,8 @@ seconds.
 ## Quick look
 
 Press Space on a file to see it over the whole window: pictures, PDFs, videos,
-music and text. On a touchscreen, tap it. Left and Right, or a swipe, go to the next file.
+music, text, spreadsheets, documents, archives, folders, fonts and 3D models. On a
+touchscreen, tap it. Left and Right, or a swipe, go to the next file.
 
 - Swipe down to close it, with a finger or two on a touchpad. In a PDF or a long text,
   go back to the top first.
@@ -148,22 +149,29 @@ music and text. On a touchscreen, tap it. Left and Right, or a swipe, go to the 
   clear.
 - With a finger, hold on a word in a PDF to select it, and drag to take in more. Copy
   comes up as you let go.
+- Ctrl+F finds words in a PDF, a text, a document, a table, or the names in an archive
+  or a folder. Enter goes to the next, and Shift+Enter to the one before. In a scan,
+  it finds more as each page is read.
 - Ctrl+A selects all of a PDF's text. In a scan, that's the pages you've seen.
 - Click or tap a link in a PDF to follow it, to the web or to another of its pages.
   Resting the pointer on one shows its address. Tab goes from link to link.
 - A PDF that has a password asks for it. It isn't kept.
 - A text longer than 16 MB is shown up to there.
 - Space plays or pauses. Comma and full stop go back or on by one frame.
-- Drag along the bar at the foot to find a place, with the pointer, a finger, or two
-  fingers on a touchpad. Hold still and it opens up, and again after a
-  second, to single frames. Push on its end
-  to go further. The mouse wheel goes frame by frame.
+- The buttons beside play, or Shift+Left and Shift+Right, go back or on by ten seconds.
+- The mouse wheel over the bar goes frame by frame.
 - Tab goes round the preview's own buttons. Escape closes it, and leaves you on the
   last file you looked at.
-- The button at the left of the bar has the speed, the sound and the subtitles. It
+- The button at the right of the bar has the speed, the sound and the subtitles. It
   finds a video's own subtitles, and files beside it with the same name.
-- The pencil trims a video or turns a picture or video. Save a copy, or replace the
-  original, which goes to the Trash.
+- The pencil trims a video, crops a picture, and turns either. Drag a corner or an edge
+  of the frame, or the arrow keys on a corner. Save a copy, or replace the original,
+  which goes to the Trash.
+- A cropped JPEG is written again, at a high quality. Only turning one changes nothing
+  in the picture. What was cropped out isn't left in the small picture some hold.
+- A document shows its words, without its pictures or its layout. A spreadsheet shows
+  its values, up to 20,000 rows of a sheet. Older .doc, .xls and .ppt files open in
+  their app.
 
 | Plays | |
 | --- | --- |

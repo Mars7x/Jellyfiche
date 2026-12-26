@@ -236,7 +236,7 @@ impl Browser {
             move || {
                 let name = edited::save(&path, inode, trash.as_deref(), |from, to| {
                     let Some(part) = change.part else {
-                        return edited::turn_picture(from, to, change.turn);
+                        return edited::edit_picture(from, to, change.turn, change.crop);
                     };
                     let size = from.metadata()?.len() as f64;
                     trim::save(from, to, &part, |share| {

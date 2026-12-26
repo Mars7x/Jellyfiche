@@ -350,6 +350,12 @@ pub(crate) fn decode_oriented(data: Vec<u8>) -> io::Result<(image::DynamicImage,
     if data.get(4..8) == Some(b"ftyp") {
         return decode_heic(&data, LARGE_EDGE).map(|image| (image, false));
     }
+    if [&[0, 1, 0, 0][..], b"OTTO", b"true", b"ttcf"]
+        .iter()
+        .any(|start| data.starts_with(start))
+    {
+        return crate::svg_preview::font(data).map(|image| (image, false));
+    }
     let text = data.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&data);
     if text.iter().copied().find(|b| !b.is_ascii_whitespace()) == Some(b'<') {
         return crate::svg_preview::decode(&data).map(|image| (image, false));
