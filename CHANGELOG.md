@@ -52,10 +52,11 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 - Documents, spreadsheets, 3D models, packages and archives are read by a separate,
   locked-down process, as pictures and PDFs are.
-- A video fades in from its thumbnail as it opens, where it used to jump.
+- A video fades in from its thumbnail as it opens, where it used to jump, and starts
+  once it has opened, which makes that smoother.
 - Skipping or dragging to the end of a short video goes all the way to it, and the bar
   is full there.
-- A click hides the controls over a picture or a video, and another shows them.
+- A click or a tap hides the controls over a picture or a video, and another shows them.
 - What's been played no longer comes away from the start of the bar in a video's first
   moments.
 - A trimmed video keeps its sound in step, and cuts exactly where you put the ends.

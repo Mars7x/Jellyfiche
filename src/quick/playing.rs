@@ -74,6 +74,7 @@ pub(super) struct Heard {
 pub(super) struct Opened {
     player: Player,
     strip: Option<Strip>,
+    spreads: bool,
 }
 
 /// How something's set to play: kept while it's closed, as it's gone by.
@@ -97,6 +98,12 @@ pub(crate) struct Playing {
     pub(super) scrub: Scrub,
     /// It was playing when the bar was taken, and goes on once it's let go.
     resumes: bool,
+    /// It plays once it's out of the folder, which that would slow. So until
+    /// it's heard to.
+    awaits: bool,
+    /// Small pictures of all of it are still to be made. On a phone or a
+    /// share, that much isn't read unasked.
+    spreads: bool,
     pub(super) speed: f64,
     pub(super) muted: bool,
     pub(super) track: usize,
@@ -127,14 +134,18 @@ impl Playing {
             .is_some()
             .then(|| Strip::open(file, player.round.clone(), woken).ok())
             .flatten();
-        // On a phone or a share, that much isn't read unasked.
-        if !gvfs(path) {
-            player.spread();
-        }
-        Ok(Opened { player, strip })
+        Ok(Opened {
+            player,
+            strip,
+            spreads: !gvfs(path),
+        })
     }
     pub(super) fn new(opened: Opened) -> Self {
-        let Opened { player, strip } = opened;
+        let Opened {
+            player,
+            strip,
+            spreads,
+        } = opened;
         let length = player.about.length as f64 / SECOND;
         let frame = player
             .about
@@ -142,7 +153,6 @@ impl Playing {
             .as_ref()
             // Sound has none: a tenth of a second is as fine as it goes.
             .map_or(0.1, |picture| picture.frame as f64 / SECOND);
-        player.play();
         Playing {
             wave: None,
             hovered: false,
@@ -156,6 +166,8 @@ impl Playing {
             }),
             scrub: Scrub::new(length, frame),
             resumes: false,
+            awaits: false,
+            spreads,
             speed: 1.,
             muted: false,
             track: 0,
@@ -228,8 +240,28 @@ impl Playing {
     pub(super) fn plays(&self) -> bool {
         match self.scrub.held() {
             true => self.resumes,
-            false => self.last.playing,
+            false => self.last.playing || self.awaits,
         }
+    }
+    /// It's to play, as soon as it's told to [`Self::begin`].
+    pub(super) fn await_landing(&mut self) {
+        self.awaits = true;
+    }
+    /// It's out of the folder.
+    pub(super) fn begin(&mut self) {
+        self.spread();
+        if self.awaits {
+            self.player.play();
+        }
+    }
+    fn spread(&mut self) {
+        if std::mem::take(&mut self.spreads) {
+            self.player.spread();
+        }
+    }
+    #[cfg(test)]
+    pub(super) fn awaits(&self) -> bool {
+        self.awaits
     }
 
     /// Takes what the player says now. Whether more than the frame changed:
@@ -261,6 +293,7 @@ impl Playing {
             || shown.frame.is_some() != self.last.frame.is_some()
             // Still, its time may be told to the frame.
             || !shown.playing && shown.at != self.last.at;
+        self.awaits &= !shown.playing && !shown.failed;
         self.last = shown;
         let said = self.say();
         // Against what was said last, not a moment ago: the bar goes on by
@@ -294,7 +327,8 @@ impl Playing {
     }
 
     pub(super) fn toggle(&mut self) {
-        match self.last.playing {
+        // Not begun yet, it doesn't.
+        match std::mem::take(&mut self.awaits) || self.last.playing {
             true => self.player.pause(),
             false => {
                 self.scrub.set_last(false);
@@ -302,14 +336,18 @@ impl Playing {
             }
         }
     }
+    fn pause(&mut self) {
+        if std::mem::take(&mut self.awaits) || self.last.playing {
+            self.player.pause();
+        }
+    }
     /// Something takes hold of it: it waits, and goes on once it's let go.
     fn hold(&mut self) {
         if !self.scrub.held() {
-            self.resumes = self.last.playing;
+            self.resumes = self.last.playing || self.awaits;
         }
-        if self.last.playing {
-            self.player.pause();
-        }
+        self.spread();
+        self.pause();
     }
     /// The bar's pressed at `x`, by something that takes the handle from this
     /// far.
@@ -395,9 +433,7 @@ impl Playing {
     }
     /// By `frames` on, or back.
     pub(super) fn step(&mut self, frames: i32) {
-        if self.last.playing {
-            self.player.pause();
-        }
+        self.pause();
         self.go(self.scrub.at() + f64::from(frames) * self.frame());
     }
     pub(super) fn go(&mut self, to: f64) {

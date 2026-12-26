@@ -301,6 +301,8 @@ pub(crate) struct QuickView {
     /// What's to be done once it's about there: large pictures take the
     /// graphics card a while, and it would stall on its way.
     waiting: Vec<Later>,
+    /// What plays begins once it's all the way out of its file.
+    begins: bool,
     /// The foot and Edit, coming in once the file has them, and how much of
     /// each shows now.
     came: [Fade; 2],
@@ -369,6 +371,7 @@ impl QuickView {
             dragged: None,
             flight: Flight::new(from),
             waiting: vec![],
+            begins: false,
             came: [0; 2].map(|_| Fade::new(motion::MOVE, 0.)),
             shown: [0.; 2],
             phone: false,
@@ -419,6 +422,11 @@ impl QuickView {
             Content::Playing(playing) => Some(playing.plays()),
             _ => None,
         }
+    }
+    /// Whether it's only to play once it's out of its file.
+    #[cfg(test)]
+    pub(crate) fn awaits(&self) -> bool {
+        matches!(&self.page.content, Content::Playing(playing) if playing.awaits())
     }
     /// How far off its place the page is, and whether it's the last.
     #[cfg(test)]
@@ -607,12 +615,24 @@ impl QuickView {
         }
         self.ask_if_edits(cx);
         match &self.page.content {
-            Content::Playing(playing) => playing.player.play(),
+            Content::Playing(_) => self.play_once_there(),
             // Seen beside another, it's there but not open.
             Content::Leaves(leaves) if !leaves.is_open() => self.page.open_leaves(cx),
             _ => {}
         }
         self.page.load_app(cx);
+    }
+    /// It plays, but not on its way out of a file, which that would slow: it
+    /// shows its first frame until then.
+    fn play_once_there(&mut self) {
+        let Content::Playing(playing) = &mut self.page.content else {
+            return;
+        };
+        playing.await_landing();
+        match self.flight.is_opening() {
+            true => self.begins = true,
+            false => playing.begin(),
+        }
     }
     fn load_page(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.page.follows(cx) {
@@ -824,9 +844,6 @@ impl QuickView {
                     page.content = match opened {
                         Ok(opened) => {
                             let mut playing = Playing::new(opened);
-                            if !shows {
-                                playing.player.pause();
-                            }
                             if let Some(set) = page.set.take() {
                                 playing.set(set);
                             }
@@ -838,6 +855,9 @@ impl QuickView {
                         Err(error) => Content::Nothing("Can't play this", error.to_string()),
                     };
                 });
+                if shows {
+                    view.play_once_there();
+                }
             });
             if let Some(cover) = still.await.flatten() {
                 let _ = this.update(cx, |view, cx| {
@@ -944,6 +964,12 @@ impl QuickView {
 
     fn controls_shown(&self) -> bool {
         self.controls.to() > 0. || self.controls.sample().1
+    }
+    /// The pointer is a finger on the screen.
+    fn is_fingered(&self, cx: &App) -> bool {
+        self.browser
+            .upgrade()
+            .is_some_and(|browser| browser.read(cx).fingered)
     }
     /// The controls come, and go again when nothing's been moved for a while.
     fn wake(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -3357,6 +3383,13 @@ impl Render for QuickView {
             }
             self.load_beside_once_here(cx);
         }
+        if !self.flight.is_opening()
+            && std::mem::take(&mut self.begins)
+            && !self.is_closing()
+            && let Some(playing) = self.playing()
+        {
+            playing.begin();
+        }
         let tall = self.room.height;
         // From its first frame on, too faint to see: the glass takes a while to
         // make, which would hold up the growing later.
@@ -3529,7 +3562,11 @@ impl Render for QuickView {
                 // nothing chosen yet.
                 w.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
                     if phase.capture() {
-                        let _ = pressed.update(cx, |view, _| view.keyboard = false);
+                        let _ = pressed.update(cx, |view, _| {
+                            view.keyboard = false;
+                            // In use, they stay a while longer.
+                            view.moved = motion::now();
+                        });
                         let _ = browser.update(cx, |browser, cx| {
                             if std::mem::take(&mut browser.keyboard) {
                                 cx.notify();
@@ -3573,7 +3610,9 @@ impl Render for QuickView {
                             // Put away by a tap, a hand that shakes doesn't bring
                             // them back.
                             let near = |at| (event.position - at).magnitude() < 6.;
-                            if !view.put_away.is_some_and(near) {
+                            // A finger's tap is told as a pointer that comes
+                            // and goes: it's the tap that counts.
+                            if !view.is_fingered(cx) && !view.put_away.is_some_and(near) {
                                 view.put_away = None;
                                 view.wake(w, cx);
                             }

@@ -471,6 +471,28 @@ fn with_sound() -> tempfile::TempDir {
     fs::write(root.path().join("Silence.wav"), wav).unwrap();
     root
 }
+/// What plays waits until it's out of its file, looking as though it plays.
+#[skaera::test]
+fn it_plays_once_it_has_opened(cx: &mut TestAppContext) {
+    let root = with_sound();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.update(|_, c| c.set_animations_enabled(true));
+    look(w, &browser, "Silence.wav");
+    let quick = quick_of(w, &browser);
+    until(w, |w| {
+        w.update(|_, c| {
+            let quick = quick.read(c);
+            if quick.is_opening() && quick.plays().is_some() {
+                assert!(quick.awaits());
+                assert_eq!(quick.plays(), Some(true));
+            }
+            !quick.is_opening() && quick.plays().is_some()
+        })
+    });
+    until(w, |w| w.update(|_, c| !quick.read(c).awaits()));
+    w.run_until_parked();
+    assert_eq!(w.update(|_, c| quick.read(c).plays()), Some(true));
+}
 /// The seek bar does the same for a pointer, a touchpad and a finger, each of
 /// which says it another way.
 #[skaera::test]
@@ -1780,6 +1802,43 @@ fn a_click_puts_the_controls_away(cx: &mut TestAppContext) {
     click(w);
     to(w, 360.);
     assert!(shown(w), "back by moving");
+}
+
+/// A finger's tap does the same, though it's told as a pointer that comes, and
+/// goes off the window after.
+#[skaera::test]
+fn a_tap_puts_the_controls_away(cx: &mut TestAppContext) {
+    let root = with_picture();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1000.), px(650.)));
+    look(w, &browser, "Lake.jpg");
+    opened(w, &browser);
+    shows_picture(w, &browser);
+    let quick = quick_of(w, &browser);
+    let tap = |w: &mut VisualTestContext| {
+        let (at, away) = (point(px(300.), px(420.)), point(px(-10000.), px(-10000.)));
+        let none = Modifiers::default();
+        w.simulate_event(ScrollWheelEvent {
+            position: at,
+            ..fingers(0., 0., TouchPhase::Started)
+        });
+        w.simulate_mouse_move(at, None, none);
+        w.simulate_click(at, none);
+        w.simulate_mouse_move(away, None, none);
+        w.simulate_event(MouseExitEvent {
+            position: away,
+            pressed_button: None,
+            modifiers: none,
+        });
+        w.run_until_parked();
+        w.update(|_, c| quick.read(c).has_controls())
+    };
+    w.simulate_mouse_move(point(px(500.), px(300.)), None, Modifiers::default());
+    w.simulate_mouse_move(point(px(520.), px(300.)), None, Modifiers::default());
+    assert!(w.update(|_, c| quick.read(c).has_controls()));
+    assert!(!tap(w), "put away");
+    assert!(tap(w), "back");
+    assert!(!tap(w), "and away again");
 }
 
 struct Fading;
