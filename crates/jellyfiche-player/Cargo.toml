@@ -10,7 +10,6 @@ publish = false
 # through the kernel. No GStreamer, FFmpeg or other C library.
 [dependencies]
 filmcraft-ac3 = "=0.9.0"
-pulseaudio = "=0.3.2"
 filmcraft-prores = { version = "=0.9.0", default-features = false }
 oxideav-mpeg12video = "=0.0.15"
 oxideav-dts = { version = "=0.0.4", default-features = false }

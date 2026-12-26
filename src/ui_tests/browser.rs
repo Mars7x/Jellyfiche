@@ -120,6 +120,100 @@ fn startup_viewport_probe(cx: &mut TestAppContext) {
     );
 }
 #[skaera::test]
+fn a_clash_found_late_waits_for_the_dialog_that_is_open(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let dest = root.path().join("dest");
+    fs::create_dir(&dest).unwrap();
+    fs::write(dest.join("note.txt"), b"old").unwrap();
+    fs::write(root.path().join("note.txt"), b"new").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(dest.clone(), w, c));
+    until(w, |w| w.debug_bounds("entry-note.txt").is_some());
+    let files = crate::file_clipboard::Files {
+        items: vec![(root.path().join("note.txt"), None)],
+        cut: false,
+    };
+    w.update(|win, c| {
+        c.write_to_clipboard(files.clipboard().unwrap());
+        browser.update(c, |s, c| {
+            s.dispatch(Cmd::Paste, win, c);
+            // Before it's known what clashes, another dialog is opened.
+            s.dispatch(Cmd::NewFolder, win, c);
+            assert!(s.any_busy(c), "the window doesn't close over it");
+        })
+    });
+    until(w, |w| w.update(|_, c| !browser.read(c).clashes.is_empty()));
+    w.run_until_parked();
+    w.update(|_, c| {
+        assert!(matches!(browser.read(c).surface, Some(Surface::NewFolder)));
+    });
+    // It's asked once that's closed.
+    w.simulate_keystrokes("escape");
+    until(w, |w| {
+        w.update(|_, c| matches!(browser.read(c).surface, Some(Surface::Conflict(..))))
+    });
+}
+#[skaera::test]
+fn a_setting_switched_back_at_once_stays_switched_back(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings");
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().to_owned(), w, c));
+    // Both before the first is known to be saved.
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            s.settings_path = Some(path.clone());
+            s.dispatch(Cmd::SetDoubleClick(true), win, c);
+            s.dispatch(Cmd::SetDoubleClick(false), win, c);
+        })
+    });
+    w.run_until_parked();
+    assert!(!crate::preferences::load(&path).unwrap().double_click);
+    w.update(|_, c| assert!(!browser.read(c).preferences.double_click));
+}
+#[skaera::test]
+fn settings_keep_the_windows_size_and_are_saved_again_after_a_failure(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let kept = tempfile::tempdir().unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().to_owned(), w, c));
+    let folder = kept.path().join("folder");
+    let path = folder.join("settings");
+    // Nothing can be saved where a file is in the way.
+    fs::write(&folder, b"").unwrap();
+    let change = |w: &mut VisualTestContext, cmd: Cmd| {
+        w.update(|win, c| browser.update(c, |s, c| s.dispatch(cmd, win, c)))
+    };
+    w.update(|_, c| {
+        browser.update(c, |s, _| {
+            s.settings_path = Some(path.clone());
+            s.preferences.window_size = Some((900, 700));
+        })
+    });
+    change(w, Cmd::SetDoubleClick(true));
+    until(w, |w| {
+        w.update(|_, c| matches!(browser.read(c).surface, Some(Surface::Notice(_))))
+    });
+    w.simulate_keystrokes("escape");
+    fs::remove_file(&folder).unwrap();
+    change(w, Cmd::ToggleExtensions);
+    until(w, |_| path.exists());
+    until(w, |w| {
+        w.update(|_, c| {
+            browser
+                .read(c)
+                .saved_preferences
+                .lock()
+                .unwrap()
+                .double_click
+        })
+    });
+    let saved = crate::preferences::load(&path).unwrap();
+    assert_eq!(saved.window_size, Some((900, 700)));
+    w.update(|_, c| {
+        let s = browser.read(c);
+        assert!(s.preferences.double_click);
+        assert_eq!(s.preferences.window_size, Some((900, 700)));
+    });
+}
+#[skaera::test]
 fn pasting_onto_an_existing_name_asks_first(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     let dest = root.path().join("dest");
@@ -135,7 +229,7 @@ fn pasting_onto_an_existing_name_asks_first(cx: &mut TestAppContext) {
     };
     w.update(|_, c| c.write_to_clipboard(files.clipboard().unwrap()));
     w.simulate_keystrokes("ctrl-v");
-    w.run_until_parked();
+    until(w, |w| w.debug_bounds("conflict-keep").is_some());
     // Nothing is copied until a choice is made; one clashing item offers no Skip.
     w.update(|_, c| match &browser.read(c).surface {
         Some(Surface::Conflict(_, names)) => {
@@ -408,7 +502,8 @@ fn hidden_files_persist_and_feed_the_first_scan_of_a_new_session(cx: &mut TestAp
     let (next, next_window) = cx.add_window_view(|w, c| {
         let mut s = Browser::with_scan(root.path().into(), initial, w, c);
         s.settings_path = Some(path.clone());
-        s.preferences = prefs;
+        s.preferences = prefs.clone();
+        s.set_saved_preferences(prefs);
         s
     });
     until(next_window, |w| w.debug_bounds("entry-.secret").is_some());

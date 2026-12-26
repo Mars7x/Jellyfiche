@@ -58,7 +58,7 @@ pub(super) fn paint(
     let handle = playing.head(width)().0;
     let (wave, seen) = playing.wave();
     // What's been and the handle go on by themselves as it plays, both by
-    // this, so they never come apart.
+    // the same clock, so they never come apart.
     let on = playing.head(width);
     let now: Rc<dyn Fn() -> Float> = Rc::new(move || {
         let (on, moving) = on();
@@ -77,25 +77,18 @@ pub(super) fn paint(
             corner_radii: round,
             corner_bounds: area,
         };
-        // All of what's been slides in from the left, and is cut to the bar.
-        let slid = Bounds::new(
-            point(area.left() + px(place - width), area.top()),
-            area.size,
-        );
-        // What's there already stays under that, or it would come away from the
-        // left. On its way back to its place, all of it is drawn anew.
+        // On its way back to its place, all of it is drawn anew.
         let back = playing.scrub.astray(Instant::now()).1;
-        let there = if back { handle } else { place.min(handle) };
-        let there = Bounds::new(area.origin, size(px(there), px(tall)));
+        let on = playing.head(width);
         w.with_element_opacity(Some(1. - seen), |w| {
             w.with_content_mask(Some(mask), |w| {
                 w.paint_quad(fill(area, white().opacity(0.24)));
-                w.paint_quad(fill(there, accent));
-                if !back {
-                    w.paint_floating(slid.center(), now.clone(), cx, move |w, _| {
-                        w.paint_quad(fill(slid, accent));
-                    });
-                }
+                w.paint_moving(move |shapes| {
+                    let (on, moving) = if back { (handle, false) } else { on() };
+                    let been = Bounds::new(area.origin, size(px(on), px(tall)));
+                    shapes.paint_quad(fill(been, accent));
+                    moving
+                });
             });
         });
     }

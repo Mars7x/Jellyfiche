@@ -70,7 +70,13 @@ impl Lines {
             let from = rest.floor_char_boundary(BLOCK);
             let end = match rest.len() <= BLOCK {
                 true => None,
-                false => rest[from..].find('\n').map(|at| from + at),
+                // Looked for no further than it would be taken.
+                false => {
+                    let near = &rest.as_bytes()[from..rest.len().min(BLOCK + LONGEST + 1)];
+                    near.iter()
+                        .position(|byte| *byte == b'\n')
+                        .map(|at| from + at)
+                }
             };
             let end = end.unwrap_or(rest.len());
             if end > BLOCK + LONGEST {

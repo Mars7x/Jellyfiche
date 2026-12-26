@@ -292,7 +292,7 @@ impl Browser {
     /// are picked, and Select all.
     pub(super) fn selection_header(&self, cx: &mut Context<Self>) -> Div {
         let (shown, _) = self.select_shown();
-        let count = self.picked_count();
+        let count = properties::grouped(self.picked_count() as u64);
         let style = skaera::widgets::Style::current();
         div()
             .debug_selector(|| "selection-header".into())
@@ -405,31 +405,20 @@ impl Browser {
                 pill
             }
         };
-        vec![
-            grow(self.select_pill(
-                "select-copy",
-                "copy",
-                Some("Copy"),
-                Some(Cmd::Copy(None)),
-                style,
-                cx,
-            )),
-            grow(self.select_pill(
-                "select-cut",
-                "scissors",
-                Some("Cut"),
-                Some(Cmd::Cut(None)),
-                style,
-                cx,
-            )),
-            grow(self.select_pill(
-                "select-trash",
-                "trash-2",
-                Some("Trash"),
-                Some(trash),
-                style,
-                cx,
-            )),
+        let mut pill = |id, icon, name, cmd| {
+            grow(self.select_pill(id, icon, Some(name), Some(cmd), style, cx))
+        };
+        // In the Trash, what's there can only go back, and only whole: what's
+        // inside a folder there goes with it.
+        let mut pills = vec![pill("select-copy", "copy", "Copy", Cmd::Copy(None))];
+        if self.is_trash(&self.here().path) {
+            let restore = Cmd::RestoreItems(None);
+            pills.push(pill("select-restore", "refresh-cw", "Restore", restore));
+        } else if !self.viewing_trash() {
+            pills.push(pill("select-cut", "scissors", "Cut", Cmd::Cut(None)));
+            pills.push(pill("select-trash", "trash-2", "Trash", trash));
+        }
+        pills.push(
             self.select_pill("select-more", "ellipsis", None, None, style, cx)
                 .when(docked, |el| el.opacity(shown))
                 .aria_has_popup(skaera::HasPopup::Menu)
@@ -439,7 +428,8 @@ impl Browser {
                     cx.stop_propagation();
                     s.picks_menu(cx);
                 })),
-        ]
+        );
+        pills
     }
 }
 

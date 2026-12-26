@@ -165,6 +165,12 @@ fn scan(
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
     )?;
+    // FAT makes its numbers up as items are looked at: a listing has others.
+    let numbered = !rustix::fs::fstatfs(&fd).is_ok_and(|fs| {
+        const FAT: u64 = 0x4d44;
+        const EXFAT: u64 = 0x2011_bab0;
+        [FAT, EXFAT].contains(&(fs.f_type as u64))
+    });
     // First read stays small for an interactive prefix; subsequent reads amortize
     // directory syscalls. Retry long records with room for a full u16 record length.
     let mut first = [MaybeUninit::uninit(); 4096];
@@ -196,6 +202,9 @@ fn scan(
         if name == "." || name == ".." || (!hidden && name.as_bytes().starts_with(b".")) {
             continue;
         }
+        if crate::leftovers::is_under_way(name) {
+            continue;
+        }
         bytes += name.len();
         if bytes > MAX_NAME_BYTES || all.len() >= MAX_ENTRIES {
             return Err(io::Error::other("Directory exceeds the listing budget"));
@@ -207,6 +216,14 @@ fn scan(
                 Err(error) => return Err(error.into()),
             },
             known => known,
+        };
+        let inode = match numbered {
+            true => e.ino(),
+            false => match statat(&fd, e.file_name(), AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(metadata) => metadata.st_ino,
+                Err(rustix::io::Errno::NOENT) => continue,
+                Err(_) => e.ino(),
+            },
         };
         let item = Entry {
             version: warm
@@ -225,7 +242,7 @@ fn scan(
                 })
                 .flatten(),
             name: name.to_owned(),
-            inode: listed_inode(path, name, e.ino()),
+            inode: listed_inode(path, name, inode),
             directory: kind == FileType::Directory,
             link: kind == FileType::Symlink,
         };
@@ -389,6 +406,21 @@ mod tests {
         let visible = list(d.path(), false, || false, |_| true).unwrap();
         assert_eq!(visible.len(), 4);
         assert!(visible.iter().all(|e| !e.name.as_bytes().starts_with(b".")));
+    }
+    #[test]
+    fn what_is_being_built_is_not_listed_until_it_is_done() {
+        let d = tempdir().unwrap();
+        let pid = std::process::id();
+        for name in [
+            format!(".jellyfiche-{pid}-0.part"),
+            format!(".jellyfiche-extract-{pid}-aB1"),
+            format!(".jellyfiche-{}-0.part", pid + 1),
+            ".jellyfiche-notes".into(),
+        ] {
+            fs::write(d.path().join(name), []).unwrap();
+        }
+        let items = list(d.path(), true, || false, |_| true).unwrap();
+        assert_eq!(items.len(), 2);
     }
     #[test]
     fn native_names_and_natural_order() {

@@ -205,49 +205,6 @@ fn make(file: &Arc<File>, shared: &Shared, round: &Round, woken: &dyn Fn()) -> i
     }
 }
 
-/// Makes small pictures of a video that isn't open, with rests between them:
-/// there may be others at work. `wants` says which, from its length and how
-/// long a frame shows. `None` if `left` says it's no longer wanted, or it
-/// can't.
-pub fn ahead(
-    file: File,
-    wants: impl FnOnce(Time, Time) -> Vec<Want>,
-    left: impl Fn() -> bool,
-) -> Option<Vec<Arc<Small>>> {
-    const REST: Duration = Duration::from_millis(25);
-    let mut source = Source::open(Arc::new(file)).ok()?;
-    let picture = source.picture.clone();
-    let mut chip = Decoder::open(&picture).ok()?;
-    let mut made: Vec<Arc<Small>> = Vec::new();
-    let (mut before, mut walk) = (None, Walk::default());
-    let _working = Turn::Ahead.take();
-    for want in wants(source.length, picture.frame) {
-        while Turn::Ahead.waits() && !left() {
-            std::thread::sleep(REST);
-        }
-        if left() {
-            return None;
-        }
-        if want.exact {
-            let frame = walk.to(want.at, &mut source, &mut chip, &left).ok()??;
-            let small = shrink(frame, picture.colour, picture.turn, want.size)?;
-            made.push(Arc::new(small));
-            continue;
-        }
-        let key = source.seek(want.at).ok()?;
-        if let Some(last) = made.last().filter(|_| before == Some(key)) {
-            made.push(last.clone());
-            continue;
-        }
-        let frame = chip.alone(source.next().ok()??, LONGEST).ok()??;
-        let small = shrink(&frame, picture.colour, picture.turn, want.size)?;
-        made.push(Arc::new(small));
-        before = Some(key);
-        std::thread::sleep(REST);
-    }
-    Some(made)
-}
-
 /// Goes through a video to one exact frame after another. Those on the way
 /// are decoded once, when it's asked for them in order.
 #[derive(Default)]

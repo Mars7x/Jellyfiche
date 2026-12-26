@@ -790,13 +790,9 @@ impl Picker {
             .entries
             .iter()
             .find(|entry| entry.name == path.as_os_str());
-        listed.cloned().unwrap_or_else(|| Entry {
-            version: None,
-            name: path.as_os_str().to_owned(),
-            inode: 0,
-            directory: self.ask.folders(),
-            link: false,
-        })
+        listed
+            .cloned()
+            .unwrap_or_else(|| at(path, self.ask.folders()))
     }
     /// The first few pictures, one over the next.
     fn stack(&self, entries: &[Entry], window: &mut Window) -> Div {
@@ -838,13 +834,13 @@ impl Picker {
                 let pictures = !self.ask.folders()
                     && many
                         .iter()
-                        .all(|path| crate::view::kind(&self.known(path)) == "image");
+                        .all(|path| crate::view::kind(&at(path, false)) == "image");
                 let word = match (self.ask.folders(), pictures) {
                     (true, _) => "folders",
                     (_, true) => "pictures",
                     _ => "files",
                 };
-                format!("{} {word}", many.len())
+                format!("{} {word}", crate::properties::grouped(many.len() as u64))
             }
         };
         // Kept as it was until the new sizes are read, rather than flashing
@@ -906,6 +902,17 @@ impl Picker {
                 .on_response(answer)
                 .on_close(close),
         )
+    }
+}
+
+/// An item as its path alone has it.
+fn at(path: &Path, directory: bool) -> Entry {
+    Entry {
+        version: None,
+        name: path.as_os_str().to_owned(),
+        inode: 0,
+        directory,
+        link: false,
     }
 }
 

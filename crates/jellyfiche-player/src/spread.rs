@@ -116,7 +116,9 @@ fn make(
             if since.elapsed() > long + LETS_GO {
                 *chip = None;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            // Seldom, once it's waiting on a film that has all it can do.
+            let often = if since.elapsed() < long { 5 } else { 40 };
+            std::thread::sleep(Duration::from_millis(often));
         }
     };
     let mut chip = None;

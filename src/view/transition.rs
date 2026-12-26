@@ -240,6 +240,9 @@ impl Browser {
         let recent = std::mem::replace(&mut tab.recent, location.recent);
         let browse_root = std::mem::replace(&mut self.browse_root, to_list);
         self.stepped = (!on_list && !to_list).then_some(forward);
+        // Its controls are called what those of the page shown are. With a
+        // ring of its own, the focus stays on those.
+        let ring = std::mem::take(&mut self.ring);
         let header = self.header(room, 1., w, cx);
         let page = if self.phone {
             let page = match left {
@@ -270,6 +273,7 @@ impl Browser {
             };
             page_layer().child(page_frame(over, pages, edge, titles))
         };
+        self.ring = ring;
         self.browse_root = browse_root;
         self.stepped = None;
         let tab = self.here_mut();

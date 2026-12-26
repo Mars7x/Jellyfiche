@@ -212,6 +212,8 @@ impl Leaves {
     pub(super) fn after(sizes: &[(f32, f32)], sketch: &Leaves, over: f32) -> Self {
         Leaves {
             sketched: sketch.sketch.then_some(over),
+            // Asked for before it was open.
+            sought: sketch.sought,
             ..Leaves::new(sizes)
         }
     }
@@ -239,6 +241,11 @@ impl Leaves {
     pub(super) fn unread_scans(&self) -> Vec<usize> {
         let drawn = self.drawn.keys().copied();
         drawn.filter(|page| self.scans.contains(page)).collect()
+    }
+    /// The scans still to be read, for what's looked for in every page.
+    pub(super) fn sought_scans(&self) -> Vec<usize> {
+        let scans = self.scans.iter().copied();
+        scans.filter(|_| self.sought).collect()
     }
     /// What a page says and links to, once it's known.
     pub(super) fn read(&mut self, page: usize, words: Words, links: Vec<Link>) {

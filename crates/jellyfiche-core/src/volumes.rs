@@ -198,10 +198,24 @@ fn distro_icon(id: &str) -> Option<&'static str> {
         None
     }
 }
+/// The start of a small file on a drive that may hold anything: not one that's
+/// a link, which would lead to this computer's, or that never ends.
+fn short_text(path: &std::path::Path) -> std::io::Result<String> {
+    use rustix::fs::{Mode, OFlags, open};
+    use std::io::Read;
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let file = std::fs::File::from(open(path, flags, Mode::empty())?);
+    if !file.metadata()?.is_file() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    let mut text = Vec::new();
+    file.take(64 << 10).read_to_end(&mut text)?;
+    Ok(String::from_utf8_lossy(&text).into_owned())
+}
 /// A mounted system's distribution: its name and its icon, from os-release.
 fn distribution(mount: &std::path::Path) -> System {
-    let text = std::fs::read_to_string(mount.join("etc/os-release"))
-        .or_else(|_| std::fs::read_to_string(mount.join("usr/lib/os-release")))
+    let text = short_text(&mount.join("etc/os-release"))
+        .or_else(|_| short_text(&mount.join("usr/lib/os-release")))
         .unwrap_or_default();
     let field = |key: &str| {
         text.lines()
@@ -804,15 +818,9 @@ pub async fn eject(drive: String) -> zbus::Result<()> {
         .iter()
         .any(|(id, i)| id.as_str() == drive && i.contains_key(LOOP))
     {
-        for (id, interfaces) in &objects {
-            let on_image = id.as_str() == drive
-                || interfaces.get(PARTITION).and_then(|p| path(p, "Table")) == Some(drive.as_str());
-            if on_image
-                && mount_points(interfaces.get(FS).and_then(|f| f.get("MountPoints"))).is_some()
-            {
-                call(&bus, id.as_str(), FS, "Unmount", &(Options::new(),)).await?;
-            }
-        }
+        let ours = objects.iter();
+        let ours = ours.filter(|(id, _)| on_image(&objects, id.as_str(), &drive));
+        empty(&bus, &objects, &ours.collect::<Vec<_>>()).await?;
         call(&bus, &drive, LOOP, "Delete", &(Options::new(),)).await?;
         return Ok(());
     }
@@ -828,17 +836,28 @@ pub async fn eject(drive: String) -> zbus::Result<()> {
         .iter()
         .filter(|(_, i)| i.get(BLOCK).is_some_and(on_drive))
         .collect();
-    for (id, interfaces) in &blocks {
+    empty(&bus, &objects, &blocks).await
+}
+/// Unmounts all that's mounted of `blocks`, and locks what was unlocked.
+async fn empty(
+    bus: &Connection,
+    objects: &ManagedObjects,
+    blocks: &[(
+        &zbus::zvariant::OwnedObjectPath,
+        &HashMap<zbus::names::OwnedInterfaceName, Props>,
+    )],
+) -> zbus::Result<()> {
+    for (id, interfaces) in blocks {
         if mount_points(interfaces.get(FS).and_then(|f| f.get("MountPoints"))).is_some() {
-            call(&bus, id.as_str(), FS, "Unmount", &(Options::new(),)).await?;
+            call(bus, id.as_str(), FS, "Unmount", &(Options::new(),)).await?;
         }
     }
-    for (id, interfaces) in &blocks {
+    for (id, interfaces) in blocks {
         let unlocked = objects.values().any(|i| {
             i.get(BLOCK).and_then(|b| path(b, "CryptoBackingDevice")) == Some(id.as_str())
         });
         if interfaces.contains_key(ENCRYPTED) && unlocked {
-            call(&bus, id.as_str(), ENCRYPTED, "Lock", &(Options::new(),)).await?;
+            call(bus, id.as_str(), ENCRYPTED, "Lock", &(Options::new(),)).await?;
         }
     }
     Ok(())

@@ -196,6 +196,21 @@ pub fn window_cols(width: f32, tile: f32) -> usize {
     }
 }
 
+/// How much smaller than `tile` tiles are drawn in a grid `width` wide, for two
+/// to fit across where one would sit between wide margins: down to four fifths.
+pub fn tile_fit(width: f32, tile: f32) -> f32 {
+    let half = (width - 2. * MARGIN - GAP) / 2.;
+    // A hair under, so that rounding doesn't lose the column again.
+    let fit = (half - 0.01) / tile;
+    if (0.8..1.).contains(&fit) { fit } else { 1. }
+}
+
+/// Lets go of a picture, on the graphics card too. A window that's being drawn
+/// isn't among the app's, and would keep it for good: it's done after.
+pub fn let_go_of(picture: std::sync::Arc<skaera::RenderImage>, cx: &mut skaera::App) {
+    cx.defer(move |cx| cx.drop_image(picture, None));
+}
+
 /// The width each column takes in a grid `width` wide: the columns share
 /// it out, each tile centred in its lane, as Files' grid does.
 pub fn lane_width(width: f32, cols: usize) -> f32 {
@@ -244,12 +259,11 @@ pub const FOLDER_GLYPH_EDGE: f32 = 16.;
 /// type (a made-up extension) ends in an ellipsis.
 pub const TAG_MOST: f32 = 110.;
 pub const COLUMN_TAG_MOST: f32 = 70.;
-/// A file's type (its `label`, "PDF") as Skaera's tag beside its name, tinted
-/// by its extension, at most `most` points wide.
+/// A file's type (its `label`, "PDF") as Skaera's tag beside its name, at most
+/// `most` points wide. It's grey: the picture beside it has the type's own
+/// colour, and the few a tag can be tinted disagree with that.
 pub fn type_tag(label: &str, most: f32) -> skaera::widgets::Tag {
-    skaera::widgets::Tag::new(label.to_owned())
-        .tone(skaera::widgets::TagTone::for_extension(label))
-        .max_width(most)
+    skaera::widgets::Tag::new(label.to_owned()).max_width(most)
 }
 /// The type tag on a file's frame, over its picture, which a press moves:
 /// Skaera's tag drawn to read over a picture, tinted by the type's own
@@ -641,6 +655,20 @@ mod tests {
                 last = n;
             }
         }
+    }
+    #[test]
+    fn a_phone_has_two_columns() {
+        let at = |width: f32, tile: f32| {
+            let fit = super::tile_fit(width, tile);
+            (super::window_cols(width, tile * fit), fit)
+        };
+        for width in 320..384 {
+            let (cols, fit) = at(width as f32, super::TILE);
+            assert!(cols == 2 && (0.8..1.).contains(&fit), "{width}: {cols}");
+        }
+        assert_eq!(at(390., super::TILE), (2, 1.));
+        // Zoomed in, one across is what was asked for.
+        assert_eq!(at(360., super::TILE * 1.5), (1, 1.));
     }
     #[test]
     fn compact_columns() {
@@ -1119,7 +1147,7 @@ fn paint_folder_shape(
         cache.push_back((key, image.clone()));
         // A sprite already used by this frame must survive until after paint.
         if let Some((_, evicted)) = evicted {
-            cx.defer(move |cx| cx.drop_image(evicted, None));
+            let_go_of(evicted, cx);
         }
         image
     };

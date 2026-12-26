@@ -180,9 +180,25 @@ fn keep<'a>(file: &File, moov: Bytes<'a>, edit: &Edit) -> io::Result<Vec<Kept<'a
     if moov.find(b"mvex").is_some() {
         return Err(io::ErrorKind::Unsupported.into());
     }
+    // All of it is cut where a frame of the picture begins: each track by its
+    // own nearest would put them out of step.
+    let mut edit = *edit;
+    let of_picture = |trak: &Bytes| {
+        let handler = trak.path(&[b"mdia", b"hdlr"]);
+        handler.is_some_and(|handler| handler.0.get(8..12) == Some(b"vide"))
+    };
+    let mut traks = moov.boxes().filter(|(kind, _)| kind == b"trak");
+    if let Some((_, trak)) = traks.find(|(_, trak)| of_picture(trak)) {
+        (edit.from, edit.until) = at_frames(trak, film_clock, size, &edit)?;
+    }
     let mut kept = Vec::new();
+    let chapters = mp4::chapters(moov);
     for (kind, trak) in moov.boxes().filter(|(kind, _)| kind == b"trak") {
         debug_assert_eq!(&kind, b"trak");
+        // Nor would where its chapters begin.
+        if mp4::numbered(trak).is_ok_and(|number| chapters.contains(&number)) {
+            continue;
+        }
         let handler = trak.path(&[b"mdia", b"hdlr"]);
         let (video, before) = match handler.and_then(|handler| handler.0.get(8..12)) {
             Some(b"vide") => (true, 0),
@@ -191,12 +207,41 @@ fn keep<'a>(file: &File, moov: Bytes<'a>, edit: &Edit) -> io::Result<Vec<Kept<'a
             // Time codes and the like, which would no longer be true.
             _ => continue,
         };
-        kept.extend(keep_track(trak, film_clock, size, edit, (video, before))?);
+        kept.extend(keep_track(trak, film_clock, size, &edit, (video, before))?);
     }
     match kept.iter().any(|kept| kept.video) {
         true => Ok(kept),
         false => Err(io::ErrorKind::Unsupported.into()),
     }
+}
+
+/// The times nearest to an edit's at which a frame begins, or the last ends.
+/// Before the first frame, there's none to begin at, and it stays as it is.
+fn at_frames(trak: Bytes, film_clock: u64, size: u64, edit: &Edit) -> io::Result<(Time, Time)> {
+    let mut frame = 0;
+    let (track, length) = mp4::indexed(trak, film_clock, size, &mut frame)?;
+    let shows = || track.samples.iter().map(|sample| sample.at);
+    let first = shows().min().unwrap_or(0);
+    let shown = shows().filter(|at| *at < track.until);
+    let mut times: Vec<Time> = shown.chain([length]).collect();
+    times.sort_unstable();
+    let nearest = |to: Time| {
+        let after = times.partition_point(|at| *at < to);
+        let near = times[after.saturating_sub(1)..].iter().take(2);
+        near.min_by_key(|at| (**at - to).abs())
+            .copied()
+            .unwrap_or(to)
+    };
+    let from = match edit.from < first {
+        true => edit.from,
+        false => nearest(edit.from),
+    };
+    // Asked for all of it, sound that goes on after the picture is kept too.
+    let until = match edit.until >= length {
+        true => edit.until,
+        false => nearest(edit.until),
+    };
+    Ok((from, until))
 }
 
 fn keep_track<'a>(
@@ -221,7 +266,7 @@ fn keep_track<'a>(
         return Err(io::ErrorKind::Unsupported.into());
     }
     let (track, _) = mp4::indexed(trak, film_clock, size, &mut 0)?;
-    let samples = track.samples;
+    let samples = &track.samples;
     let mut when = vec![When::default(); samples.len()];
     let mut at = 0i64;
     let mut left = when.iter_mut();
@@ -247,27 +292,9 @@ fn keep_track<'a>(
         let ticks = i128::from(time) * i128::from(ticks);
         ((ticks + 500_000_000).div_euclid(1_000_000_000)) as i64
     };
-    let (mut from, mut until) = (
-        tick(edit.from) + start,
-        tick(edit.until).saturating_add(start),
-    );
-    if video {
-        // A frame's own time in seconds is seldom a whole number of them:
-        // the cut is where one begins, within half a frame.
-        let nearest = |to: i64| {
-            let shows = when.iter().map(|one| (one.shows(), i64::from(one.lasts)));
-            let ends = when
-                .iter()
-                .map(|one| one.shows() + i64::from(one.lasts))
-                .max();
-            shows
-                .chain(ends.map(|end| (end, 0)))
-                .map(|(at, lasts)| ((at - to).abs(), lasts, at))
-                .min()
-                .map_or(to, |(_, _, at)| at)
-        };
-        (from, until) = (nearest(from), nearest(until));
-    }
+    // What the film itself cut off stays off.
+    let until = edit.until.min(track.until);
+    let (from, until) = (tick(edit.from) + start, tick(until).saturating_add(start));
     let first = match video {
         true => (0..samples.len()).rfind(|i| samples[*i].key && when[*i].shows() <= from),
         false => {
@@ -385,7 +412,14 @@ fn film(moov: Bytes, kept: &[Kept], turn: u8, media: u64) -> io::Result<Vec<u8>>
                 set_length(&mut header, (16, 24), length)?;
                 inside.extend(boxed(&kind, &[&header]));
             }
-            // What it's called, and by whom.
+            // What it's called, and by whom, but not its chapters.
+            b"udta" if body.find(b"chpl").is_some() => {
+                let others = body.boxes().filter(|(kind, _)| kind != b"chpl");
+                let others: Vec<u8> = others
+                    .flat_map(|(kind, body)| boxed(&kind, &[body.0]))
+                    .collect();
+                inside.extend(boxed(&kind, &[&others]));
+            }
             b"udta" | b"meta" => inside.extend(boxed(&kind, &[body.0])),
             _ => {}
         }
@@ -674,6 +708,64 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, 10);
+    }
+    #[test]
+    fn a_file_cut_short_ends_with_its_last_whole_frame() {
+        let (path, file) = made();
+        let whole = file.metadata().unwrap().len();
+        let mut bytes = vec![0; whole as usize];
+        file.read_exact_at(&mut bytes, 0).unwrap();
+        // Its index first, as in a film that's still coming down, then all
+        // but the last three frames and a half.
+        let ftyp = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
+        let moov = bytes[ftyp + 48..].to_vec();
+        let (first, frames) = (ftyp + moov.len() + 8, &bytes[ftyp + 8..ftyp + 48]);
+        let old = (ftyp as u32 + 8).to_be_bytes();
+        let mut moov = moov;
+        let at = moov.windows(4).position(|at| at == b"stco").unwrap() + 12;
+        assert_eq!(moov[at..at + 4], old);
+        moov[at..at + 4].copy_from_slice(&(first as u32).to_be_bytes());
+        let mdat = [&48u32.to_be_bytes()[..], b"mdat", &frames[..26]].concat();
+        file.set_len(0).unwrap();
+        let cut = [&bytes[..ftyp], &moov, &mdat].concat();
+        file.write_all_at(&cut, 0).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let mut film = crate::source::Source::open(Arc::new(file)).unwrap();
+        let mut count = 0;
+        while film.next().unwrap().is_some() {
+            count += 1;
+        }
+        assert_eq!(count, 6);
+        assert!(
+            (film.length - 6 * FRAME).abs() < 1_000_000,
+            "{}",
+            film.length
+        );
+    }
+    #[test]
+    fn chapters_are_not_subtitles_and_are_left_out_of_a_part() {
+        let track = |number: u32, more: &[u8]| {
+            let header = [&[0; 12][..], &number.to_be_bytes(), &[0; 68]].concat();
+            boxed(b"trak", &[&boxed(b"tkhd", &[&header]), more])
+        };
+        let names = boxed(b"tref", &[&boxed(b"chap", &[&3u32.to_be_bytes()])]);
+        let about = [boxed(b"chpl", &[&[1; 9]]), boxed(b"name", &[b"Harbour"])].concat();
+        let moov = [
+            track(1, &names),
+            track(2, &[]),
+            track(3, &[]),
+            boxed(b"udta", &[&about]),
+        ]
+        .concat();
+        assert_eq!(mp4::chapters(Bytes(&moov)), [3]);
+        let film = film(Bytes(&moov), &[], 0, 0).unwrap();
+        assert_eq!(
+            film,
+            boxed(
+                b"moov",
+                &[&boxed(b"udta", &[&boxed(b"name", &[b"Harbour"])])]
+            )
+        );
     }
     #[test]
     fn it_stops_when_told_to() {

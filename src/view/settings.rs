@@ -891,6 +891,5 @@ impl FolderList {
     }
 }
 
-/// Ids for the default sort order menu's rows.
 /// How wide Settings is, where the window has room.
 pub(crate) const SETTINGS_WIDTH: f32 = skaera::widgets::preferences::dialog::WIDTH;

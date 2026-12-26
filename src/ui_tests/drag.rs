@@ -576,6 +576,7 @@ fn a_native_drag_dropped_in_the_window_moves(cx: &mut TestAppContext) {
                 epoch: s.epoch,
                 parent: root.path().into(),
                 sources: vec![(photos.name, photos.inode)].into(),
+                names: Default::default(),
             });
             s.dispatch(
                 Cmd::ImportFiles(vec![root.path().join("photos")], Some(target)),
@@ -800,6 +801,7 @@ fn own_drags_are_taken_only_where_a_drop_would_do_something(cx: &mut TestAppCont
                 epoch: s.epoch,
                 parent: s.here().path.clone(),
                 sources: vec![(dragged.name, dragged.inode)].into(),
+                names: Default::default(),
             });
             // Declined, so the compositor animates a drop there back: on the
             // dragged folder, on a file, and between tiles.
@@ -813,6 +815,11 @@ fn own_drags_are_taken_only_where_a_drop_would_do_something(cx: &mut TestAppCont
             assert!(s.own_drop_accepted());
             s.hovered = None;
             s.over_places(true, c);
+        })
+    });
+    w.run_until_parked();
+    w.update(|_, c| {
+        browser.update(c, |s, _| {
             assert!(s.own_drop_accepted());
             s.drag_files = None;
         })

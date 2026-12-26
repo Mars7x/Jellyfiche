@@ -8,12 +8,12 @@
 use crate::{
     Time, avi, flv, mp4,
     own::Own,
+    pulse,
     source::{Container, Place, container},
     stream,
     stretch::{Pair, Stretch},
 };
 use oxideav_dts::{CoreStreamDecoder, parse_frame_header};
-use pulseaudio::{Client, PlaybackSource, PlaybackStream, protocol};
 use rusty_aac::AacDecoder;
 use rusty_opus::multistream::{ChannelLayout, OpusMSDecoder};
 use std::{
@@ -25,8 +25,6 @@ use std::{
         atomic::{AtomicBool, Ordering::Relaxed},
         mpsc::{Receiver, Sender, TryRecvError, channel},
     },
-    task::{Context, Poll, Wake, Waker},
-    thread::Thread,
     time::{Duration, Instant},
 };
 use symphonia::core::{
@@ -41,6 +39,22 @@ use symphonia::core::{
 const AHEAD: f64 = 0.4;
 /// What the server keeps, in seconds: small enough to stop at once.
 const SERVER: f64 = 0.12;
+/// The most the server takes at a time, in moments.
+const BLOCK: u64 = 8192;
+/// Longer than it takes to play one, and to be heard.
+const STOPPED: Duration = Duration::from_millis(250);
+
+/// Whether all `had` moments of a sound have been heard: the server's taken
+/// `read` of them, plays them `late` moments after, and has had no more for
+/// `still` since.
+///
+/// PipeWire takes whole blocks, and never says it's had the part of one that a
+/// sound ends with: it's over once the last whole one is.
+fn is_over(had: u64, read: u64, late: f64, still: Duration) -> bool {
+    // Speakers that were asleep take a while to begin.
+    let quiet = if read > 0 { STOPPED } else { 16 * STOPPED };
+    read as f64 - late >= had as f64 - 1. || had.saturating_sub(read) < BLOCK && still > quiet
+}
 
 /// A track of sound, to choose by its language.
 #[derive(Clone, Debug, PartialEq)]
@@ -166,15 +180,15 @@ fn play(mut reader: Reader, asked: &Receiver<Ask>, now: &Now, muted: &Arc<Atomic
         match ask {
             Ok(Ask::Play { from, speed, ask }) => {
                 drop(run.take());
-                if server.is_none() {
-                    server = Client::from_env(c"Jellyfiche").ok();
+                // The one there was may have been restarted since.
+                if server.as_ref().is_none_or(pulse::Server::gone) {
+                    server = pulse::Server::connect("Jellyfiche").ok();
                 }
                 run = server.as_ref().and_then(|server| {
                     reader.seek(from)?;
                     Run::start(server, reader.rate, (from, speed, ask), muted.clone())
                 });
                 if run.is_none() {
-                    // The server may have been restarted: afresh next time.
                     server = None;
                 }
             }
@@ -198,8 +212,6 @@ fn play(mut reader: Reader, asked: &Receiver<Ask>, now: &Now, muted: &Arc<Atomic
 #[derive(Default)]
 struct Queue {
     pairs: VecDeque<Pair>,
-    /// The server's wait for some, once it's had them all.
-    waits: Option<Waker>,
     /// Pairs the server has had.
     had: u64,
     /// There's no more to come.
@@ -214,52 +226,28 @@ struct Run {
     rate: u32,
     stretch: Stretch,
     queue: Shared,
-    stream: PlaybackStream,
+    stream: pulse::Stream,
+    /// The server's been told there's no more.
+    told: bool,
     /// When the server was last asked how far it's got.
     asked: Option<Instant>,
-}
-impl Drop for Run {
-    fn drop(&mut self) {
-        let _ = wait_for(self.stream.clone().delete());
-    }
+    /// How far that was, in bytes, and since when.
+    got: (i64, Instant),
 }
 impl Run {
     fn start(
-        server: &Client,
+        server: &pulse::Server,
         rate: u32,
         (from, speed, ask): (Time, f64, u64),
         muted: Arc<AtomicBool>,
     ) -> Option<Self> {
         let queue = Shared::default();
-        let mut props = protocol::Props::new();
-        props.set(protocol::Prop::MediaRole, c"video");
-        props.set(
-            protocol::Prop::ApplicationIconName,
-            c"io.github.Mars7x.Jellyfiche",
-        );
-        let params = protocol::PlaybackStreamParams {
-            sample_spec: protocol::SampleSpec {
-                format: protocol::SampleFormat::Float32Le,
-                channels: 2,
-                sample_rate: rate,
-            },
-            channel_map: protocol::ChannelMap::stereo(),
-            sink_name: Some(protocol::DEFAULT_SINK.to_owned()),
-            // The volume the desktop remembers for it.
-            cvolume: None,
-            buffer_attr: protocol::stream::BufferAttr {
-                target_length: (f64::from(rate) * SERVER) as u32 * PAIR as u32,
-                ..Default::default()
-            },
-            props,
-            ..Default::default()
-        };
-        let feed = Feed {
-            queue: queue.clone(),
-            muted,
-            level: 1.,
-        };
-        let stream = wait_for(server.create_playback_stream(params, feed))?;
+        let about = [
+            ("media.role", "video"),
+            ("application.icon_name", "io.github.Mars7x.Jellyfiche"),
+        ];
+        let ahead = (f64::from(rate) * SERVER) as u32 * PAIR as u32;
+        let stream = server.play(rate, ahead, &about, feed(queue.clone(), muted))?;
         Some(Run {
             ask,
             from,
@@ -268,7 +256,9 @@ impl Run {
             stretch: Stretch::new(speed, rate),
             queue,
             stream,
+            told: false,
             asked: None,
+            got: (0, Instant::now()),
         })
     }
 
@@ -288,12 +278,21 @@ impl Run {
             queue = lock(&self.queue.0);
             queue.pairs.extend(made);
             queue.last = !more;
-            if let Some(waits) = queue.waits.take() {
-                waits.wake();
-            }
             drop(queue);
+            self.stream.more();
         }
-        let due = |asked: Instant| asked.elapsed() > Duration::from_millis(400);
+        // All of a very short sound may be less than the server waits for
+        // before it starts.
+        let queue = lock(&self.queue.0);
+        let all = queue.last && queue.pairs.is_empty();
+        drop(queue);
+        if all && !self.told {
+            self.told = true;
+            self.stream.last();
+        }
+        // Sooner near its end, to know it.
+        let every = Duration::from_millis(if all { 100 } else { 400 });
+        let due = |asked: Instant| asked.elapsed() > every;
         if self.asked.is_none_or(due) {
             return self.listen(now);
         }
@@ -302,86 +301,69 @@ impl Run {
 
     /// Asks the server how far it's got; false once that's the end.
     fn listen(&mut self, now: &Now) -> bool {
-        let Some(said) = wait_for(self.stream.timing_info()) else {
+        let Some(said) = self.stream.progress() else {
             return false;
         };
-        let late = said.sink_usec as f64 / 1e6 * f64::from(self.rate);
-        let heard = said.read_offset.max(0) as f64 / PAIR as f64 - late;
+        let late = said.late as f64 / 1e6 * f64::from(self.rate);
+        let heard = said.read.max(0) as f64 / PAIR as f64 - late;
+        if said.read != self.got.0 {
+            self.got = (said.read, Instant::now());
+        }
+        let queue = lock(&self.queue.0);
+        let (had, all) = (queue.had, queue.last && queue.pairs.is_empty());
+        drop(queue);
+        let read = said.read.max(0) as u64 / PAIR as u64;
+        // Since what it last took was heard, on speakers that lag.
+        let lag = Duration::from_micros(said.late);
+        let still = self.got.1.elapsed().saturating_sub(lag);
+        if all && is_over(had, read, late, still) {
+            now.set(Heard {
+                ask: self.ask,
+                at: Some((self.at(had as f64), Instant::now(), 0.)),
+                ended: true,
+            });
+            return false;
+        }
         if heard <= 0. {
             // Not a sound yet: soon.
             return true;
         }
         self.asked = Some(Instant::now());
-        let queue = lock(&self.queue.0);
-        let ended = queue.last && queue.pairs.is_empty() && heard >= queue.had as f64 - 1.;
-        let at = self.from + (heard / f64::from(self.rate) * self.speed * 1e9) as Time;
         now.set(Heard {
             ask: self.ask,
-            at: Some((at, Instant::now(), self.speed)),
-            ended,
+            at: Some((self.at(heard), Instant::now(), self.speed)),
+            ended: false,
         });
-        !ended
+        true
+    }
+
+    /// The time in the file of a moment of its sound, by how many are before it.
+    fn at(&self, heard: f64) -> Time {
+        self.from + (heard / f64::from(self.rate) * self.speed * 1e9) as Time
     }
 }
 /// A pair's bytes.
 const PAIR: usize = 8;
 
-/// What the server takes its sound from.
-struct Feed {
-    queue: Shared,
-    muted: Arc<AtomicBool>,
-    /// How loud, on its way to silence or back.
-    level: f32,
-}
-impl PlaybackSource for Feed {
-    fn poll_read(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        bytes: &mut [u8],
-    ) -> Poll<usize> {
-        let shared = self.queue.clone();
-        let mut queue = lock(&shared.0);
-        let count = queue.pairs.len().min(bytes.len() / PAIR);
-        if count == 0 && !queue.last {
-            queue.waits = Some(cx.waker().clone());
-            return Poll::Pending;
-        }
+/// Gives the server its sound from the queue, silenced or not.
+fn feed(queue: Shared, muted: Arc<AtomicBool>) -> pulse::Feed {
+    // How loud, on its way to silence or back.
+    let mut level = 1f32;
+    Box::new(move |bytes| {
+        let mut waiting = lock(&queue.0);
+        let count = waiting.pairs.len().min(bytes.len() / PAIR);
         // Over a few milliseconds, so muting doesn't click.
-        let wanted = if self.muted.load(Relaxed) { 0. } else { 1. };
-        for (bytes, pair) in bytes
-            .as_chunks_mut::<PAIR>()
-            .0
-            .iter_mut()
-            .zip(queue.pairs.drain(..count))
-        {
-            self.level += (wanted - self.level) * 0.004;
-            bytes[..4].copy_from_slice(&(pair[0] * self.level).to_le_bytes());
-            bytes[4..].copy_from_slice(&(pair[1] * self.level).to_le_bytes());
+        let wanted = if muted.load(Relaxed) { 0. } else { 1. };
+        let places = bytes.as_chunks_mut::<PAIR>().0;
+        for (bytes, pair) in places.iter_mut().zip(waiting.pairs.drain(..count)) {
+            level += (wanted - level) * 0.004;
+            bytes[..4].copy_from_slice(&(pair[0] * level).to_le_bytes());
+            bytes[4..].copy_from_slice(&(pair[1] * level).to_le_bytes());
         }
-        queue.had += count as u64;
-        shared.1.notify_one();
-        Poll::Ready(count * PAIR)
-    }
-}
-
-/// Waits for the server's answer on this thread; None if it doesn't come.
-fn wait_for<T, E>(answer: impl Future<Output = Result<T, E>>) -> Option<T> {
-    struct Unpark(Thread);
-    impl Wake for Unpark {
-        fn wake(self: Arc<Self>) {
-            self.0.unpark();
-        }
-    }
-    let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
-    let mut answer = std::pin::pin!(answer);
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(2) {
-        if let Poll::Ready(said) = answer.as_mut().poll(&mut Context::from_waker(&waker)) {
-            return said.ok();
-        }
-        std::thread::park_timeout(Duration::from_millis(100));
-    }
-    None
+        waiting.had += count as u64;
+        queue.1.notify_one();
+        count * PAIR
+    })
 }
 
 impl MediaSource for Place {
@@ -523,6 +505,30 @@ fn format(file: Arc<File>) -> io::Result<Box<dyn FormatReader>> {
         .map_err(io::Error::other)
 }
 
+/// Old HE-AAC says half its rate, and its first frame the whole.
+fn true_rate(file: &Arc<File>, id: u32, decoder: &Decoder, rate: u32) -> u32 {
+    let Decoder::Aac(_, config) = decoder else {
+        return rate;
+    };
+    let Some(mut probe) = aac(config).filter(|_| rate <= 24_000) else {
+        return rate;
+    };
+    let Ok(mut format) = format(file.clone()) else {
+        return rate;
+    };
+    for _ in 0..64 {
+        let Ok(Some(packet)) = format.next_packet() else {
+            break;
+        };
+        if packet.track_id == id
+            && let Ok(sound) = probe.decode(&packet.data, None)
+        {
+            return sound.sample_rate;
+        }
+    }
+    rate
+}
+
 impl Reader {
     pub fn open(file: Arc<File>) -> io::Result<Self> {
         let mut format = format(file.clone())?;
@@ -556,27 +562,7 @@ impl Reader {
         let length = length.filter(|length| *length > 0);
         let length = length.or_else(|| mp4::lasts(&file, first).ok());
         let song = song(&mut *format);
-        // Old HE-AAC says half its rate, and its first frame the whole.
-        let rate = match &decoder {
-            Decoder::Aac(_, config) if rate <= 24_000 => {
-                let mut probe = aac(config).ok_or(io::ErrorKind::Unsupported)?;
-                let mut heard = rate;
-                for _ in 0..64 {
-                    let Ok(Some(packet)) = format.next_packet() else {
-                        break;
-                    };
-                    if packet.track_id == first
-                        && let Ok(sound) = probe.decode(&packet.data, None)
-                    {
-                        heard = sound.sample_rate;
-                        break;
-                    }
-                }
-                format = self::format(file.clone())?;
-                heard
-            }
-            _ => rate,
-        };
+        let rate = true_rate(&file, first, &decoder, rate);
         Ok(Reader {
             song,
             decoder,
@@ -599,6 +585,7 @@ impl Reader {
     fn choose(&mut self, id: u32) {
         let track = self.format.tracks().iter().find(|t| t.id == id);
         if let Some((decoder, rate)) = track.and_then(decoder) {
+            let rate = true_rate(&self.file, id, &decoder, rate);
             (self.decoder, self.rate, self.track) = (decoder, rate, id);
         }
     }
@@ -670,7 +657,11 @@ impl Reader {
         let early = (self.from - at) as f64 / 1e9 * f64::from(self.rate);
         let early = (early.max(0.) as usize).min(self.pairs.len());
         if std::mem::take(&mut self.fresh) && at > self.from {
-            let late = (at - self.from) as f64 / 1e9 * f64::from(self.rate);
+            // No longer than all of it, whatever it says.
+            // Its length leaves out what it waits before it begins.
+            let waits = (-self.start()).max(0);
+            let most = self.length.map_or(LOOKED_THROUGH, |all| all + waits);
+            let late = (at - self.from).min(most) as f64 / 1e9 * f64::from(self.rate);
             self.quiet = late as usize;
             return true;
         }
@@ -943,6 +934,21 @@ mod tests {
         for channels in 1..=8 {
             assert_eq!(heard(&Spread::film(channels)).len(), channels);
         }
+    }
+    #[test]
+    fn a_sound_is_over_once_its_last_block_is() {
+        let moment = Duration::from_millis(1);
+        // All of it's been taken, but not all heard yet; then it has.
+        assert!(!is_over(9000, 9000, 1500., moment));
+        assert!(is_over(9000, 9000, 0., moment));
+        // The rest of the last block is never said to be taken.
+        assert!(!is_over(43200, 40960, 800., moment));
+        assert!(is_over(43200, 40960, 800., 2 * STOPPED));
+        // A server that's stopped well before the end has only stalled.
+        assert!(!is_over(90000, 40960, 0., Duration::from_secs(5)));
+        // One that's shorter than a block has longer to begin.
+        assert!(!is_over(2400, 0, 0., 8 * STOPPED));
+        assert!(is_over(2400, 0, 0., 17 * STOPPED));
     }
     #[test]
     fn all_channels_at_once_are_no_louder_than_one() {

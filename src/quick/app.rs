@@ -27,8 +27,7 @@ pub(super) fn default_for(path: &Path) -> Option<String> {
     named(&entry)
 }
 fn said(command: &mut Command) -> Option<String> {
-    let out = command
-        .env("LC_ALL", "C.UTF-8")
+    let out = crate::network::in_english(command)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()

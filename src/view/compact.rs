@@ -88,12 +88,21 @@ impl Browser {
     }
 
     /// A folder's name as a page's title.
-    pub(super) fn folder_title(&self, path: &Path) -> String {
+    pub(crate) fn folder_title(&self, path: &Path) -> String {
         if *path == self.home {
             return "Home".into();
         }
         if path.as_os_str() == "/" {
             return "Filesystem".into();
+        }
+        // A Trash's folder on the disk is called "files".
+        if self.is_trash(path) {
+            return "Trash".into();
+        }
+        // A phone's or camera's is a long address.
+        let mut devices = self.devices.iter();
+        if let Some(device) = devices.find(|d| d.path.as_deref() == Some(path)) {
+            return device.name.clone();
         }
         if let Some(d) = self
             .drives
@@ -124,14 +133,7 @@ impl Browser {
         else {
             return Some(("Browse".into(), Cmd::BrowseRoot));
         };
-        let name = if last.path == self.home {
-            "Home".into()
-        } else {
-            last.path
-                .file_name()
-                .map_or_else(|| label(last.path.as_os_str()), label)
-        };
-        Some((name, Cmd::Back))
+        Some((self.folder_title(&last.path), Cmd::Back))
     }
 
     /// Where the page coming in has got to, or None once it's in.
@@ -183,6 +185,9 @@ impl Browser {
     ) -> Option<Stateful<Div>> {
         let mut slide = self.page_slide.take()?;
         let old = slide.old.take();
+        // Its controls are called what the next page's are. With a ring of
+        // its own, the focus and the ring are only on the page coming in.
+        let ring = std::mem::take(&mut self.ring);
         let page = old.as_ref().map(|old| {
             let head = match old {
                 OldPage::Browse => PhoneHead {
@@ -218,6 +223,7 @@ impl Browser {
                 )
                 .child(div().absolute().inset_0().occlude())
         });
+        self.ring = ring;
         slide.old = old;
         self.page_slide = Some(slide);
         page

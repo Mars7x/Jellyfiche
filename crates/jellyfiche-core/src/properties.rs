@@ -16,8 +16,29 @@ pub fn human_size(bytes: u64) -> String {
     }
     format!("{value:.1} {}", UNITS[unit])
 }
-/// A list-view date: "14:05" today, "Yesterday", "15 Nov" this year, and
-/// "15 Nov 2024" before that, all in local time.
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+/// The year, month and day of `date`, "2026-12-24".
+fn day_of(date: &str) -> Option<(&str, &'static str, &str)> {
+    let mut fields = date.splitn(3, '-');
+    let (year, month, day) = (fields.next()?, fields.next()?, fields.next()?);
+    let month = MONTHS.get(month.parse::<usize>().ok()?.checked_sub(1)?)?;
+    Some((year, month, day.trim_start_matches('0')))
+}
+/// A list-view date: "14:05" today, "Yesterday", "Nov 15" this year, and
+/// "Nov 15, 2024" before that, all in local time.
 pub fn short_date(mtime: i64, now: i64) -> String {
     let parts = |t: i64| crate::linux::local_date(t).ok();
     let (Some(then), Some(today)) = (parts(mtime), parts(now)) else {
@@ -30,25 +51,28 @@ pub fn short_date(mtime: i64, now: i64) -> String {
     if parts(now - 86_400).is_some_and(|y| y.starts_with(date)) {
         return "Yesterday".into();
     }
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let mut fields = date.split('-');
-    let (Some(year), Some(month), Some(day)) = (fields.next(), fields.next(), fields.next()) else {
+    let Some((year, month, day)) = day_of(date) else {
         return date.into();
     };
-    let month = month
-        .parse::<usize>()
-        .ok()
-        .and_then(|m| MONTHS.get(m.wrapping_sub(1)))
-        .copied()
-        .unwrap_or("");
-    let day = day.trim_start_matches('0');
-    if today.starts_with(year) {
-        format!("{day} {month}")
-    } else {
-        format!("{day} {month} {year}")
+    let month = &month[..3];
+    match today.split('-').next() == Some(year) {
+        true => format!("{month} {day}"),
+        false => format!("{month} {day}, {year}"),
     }
+}
+/// A date in full, "December 24, 2026, 23:32", in local time.
+fn full_date(mtime: i64) -> io::Result<String> {
+    let then = crate::linux::local_date(mtime)?;
+    let (date, time) = then.split_once('T').unwrap_or((&then, ""));
+    Ok(match (day_of(date), time.get(..5)) {
+        (Some((year, month, day)), Some(time)) => format!("{month} {day}, {year}, {time}"),
+        _ => then.replace('T', " "),
+    })
+}
+/// "1 item", "6,000 items"
+pub fn items(n: usize) -> String {
+    let word = crate::names::items_word(n);
+    format!("{} {word}", grouped(n as u64))
 }
 /// "12,345": digits grouped in thousands.
 pub fn grouped(n: u64) -> String {
@@ -70,12 +94,7 @@ pub struct Total {
 }
 impl Total {
     pub fn describe(&self) -> String {
-        format!(
-            "{}, {} {}",
-            human_size(self.bytes),
-            grouped(self.items),
-            crate::names::items_word(self.items as usize)
-        )
+        format!("{}, {}", human_size(self.bytes), items(self.items as usize))
     }
 }
 /// A folder's size as Properties shows it.
@@ -98,13 +117,7 @@ impl Measured {
     /// The count alone, for the top of a drive, where Used gives the room
     /// it takes: "145,577 items".
     pub fn describe_items(&self) -> String {
-        let items = |t: &Total| {
-            format!(
-                "{} {}",
-                grouped(t.items),
-                crate::names::items_word(t.items as usize)
-            )
-        };
+        let items = |t: &Total| items(t.items as usize);
         match self {
             Self::Counting(t) if t.items == 0 => "Counting…".into(),
             Self::Counting(t) => format!("{}…", items(t)),
@@ -142,9 +155,26 @@ pub fn measure(
     }
     let device = st.st_dev;
     let mut total = Total::default();
-    let mut stack = vec![root];
+    // Each folder on the way to this one, with those in it still to be added:
+    // open one inside another, never all of a folder's at once.
+    let mut stack: Vec<(fs::File, Vec<std::ffi::OsString>)> = Vec::new();
+    let mut next = Some(root);
     let mut last = std::time::Instant::now();
-    while let Some(dir) = stack.pop() {
+    loop {
+        let Some(dir) = next.take() else {
+            let Some((dir, folders)) = stack.last_mut() else {
+                break;
+            };
+            match folders.pop().map(|name| open(dir, &name)) {
+                Some(Ok(child)) => next = Some(child),
+                // Too many are open: what's left out would be missing from it.
+                Some(Err(e)) if e.raw_os_error() == Some(24) => return Err(e),
+                Some(Err(_)) => {}
+                None => drop(stack.pop()),
+            }
+            continue;
+        };
+        let mut folders = Vec::new();
         for entry in sys::Dir::read_from(&dir)? {
             let entry = entry?;
             let name = entry.file_name().to_bytes();
@@ -158,9 +188,7 @@ pub fn measure(
             total.items += 1;
             match sys::FileType::from_raw_mode(st.st_mode) {
                 sys::FileType::Directory if st.st_dev == device => {
-                    if let Ok(child) = open(&dir, name) {
-                        stack.push(child);
-                    }
+                    folders.push(name.to_owned());
                 }
                 sys::FileType::Directory => {}
                 _ => total.bytes += st.st_size as u64,
@@ -172,6 +200,7 @@ pub fn measure(
                 }
             }
         }
+        stack.push((dir, folders));
     }
     Ok(total)
 }
@@ -285,7 +314,7 @@ pub fn read(path: &Path, inode: u64) -> io::Result<Details> {
             } else if m.is_dir() {
                 "Folder"
             } else if m.is_file() {
-                "Regular file"
+                "File"
             } else {
                 "Special file"
             }
@@ -326,10 +355,7 @@ pub fn read(path: &Path, inode: u64) -> io::Result<Details> {
             rows.push(("Free", human_size(space.free)));
         }
     }
-    rows.push((
-        "Modified",
-        crate::linux::local_date(m.mtime())?.replace('T', " "),
-    ));
+    rows.push(("Modified", full_date(m.mtime())?));
     let bits = m.mode();
     let rwx: String = (0..9)
         .map(|i| {
@@ -341,10 +367,13 @@ pub fn read(path: &Path, inode: u64) -> io::Result<Details> {
         })
         .collect();
     rows.push(("Permissions", format!("{rwx} ({:04o})", bits & 0o7777)));
-    rows.push((
-        "Owner / group",
-        format!("UID {} — GID {}", m.uid(), m.gid()),
-    ));
+    let owner = crate::linux::user_name(m.uid()).unwrap_or_else(|| format!("user {}", m.uid()));
+    let group = crate::linux::group_name(m.gid()).unwrap_or_else(|| format!("group {}", m.gid()));
+    // Someone's own group has their name.
+    rows.push(match owner == group {
+        true => ("Owner and group", owner),
+        false => ("Owner and group", format!("{owner}, {group}")),
+    });
     Ok(Details(rows, drive))
 }
 
@@ -359,10 +388,13 @@ mod tests {
         assert_eq!(short_date(now - 86_400, now), "Yesterday");
         let earlier = short_date(now - 40 * 86_400, now);
         assert!(
-            earlier.ends_with("Oct") || earlier.ends_with("Sep"),
+            earlier.starts_with("Oct ") || earlier.starts_with("Sep "),
             "{earlier}"
         );
-        assert!(short_date(now - 400 * 86_400, now).ends_with("2024"));
+        assert!(short_date(now - 400 * 86_400, now).ends_with(", 2024"));
+        let full = full_date(now).unwrap();
+        assert!(full.starts_with("November 1"), "{full}");
+        assert!(full.contains(", 2025, "), "{full}");
     }
     #[test]
     fn sizes_read_like_gnome() {

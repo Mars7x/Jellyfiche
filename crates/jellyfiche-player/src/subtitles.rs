@@ -14,6 +14,8 @@ use std::{
 
 /// The largest file of subtitles read. A film's are about a hundred kilobytes.
 const LARGEST: u64 = 16 << 20;
+/// The most said at one time, in bytes: more than fits on a screen.
+const FULL: usize = 2000;
 /// The most lines kept of one track.
 const MOST: usize = 50_000;
 /// How long one shows that doesn't say.
@@ -30,6 +32,8 @@ pub(crate) enum Written {
 
 struct Line {
     until: Time,
+    /// It didn't say when, and goes once another comes.
+    guessed: bool,
     words: String,
 }
 struct Track {
@@ -71,24 +75,40 @@ impl Subtitles {
         if words.is_empty() || track.lines.len() >= MOST {
             return;
         }
-        let until = at.saturating_add(lasts.unwrap_or(SHOWS));
+        let (until, guessed) = (at.saturating_add(lasts.unwrap_or(SHOWS)), lasts.is_none());
         // Two at one time are both said.
         match track.lines.get_mut(&at) {
+            Some(line) if line.words.len() > FULL => {}
             Some(line) if !line.words.split('\n').any(|said| words.contains(said)) => {
                 line.words = format!("{}\n{words}", line.words);
                 line.until = line.until.max(until);
             }
             Some(_) => {}
             None => {
-                track.lines.insert(at, Line { until, words });
+                track.lines.insert(
+                    at,
+                    Line {
+                        until,
+                        guessed,
+                        words,
+                    },
+                );
             }
         }
     }
     /// What a track says at a time.
     pub fn at(&self, track: usize, at: Time) -> Option<String> {
         let tracks = self.tracks();
-        let (_, line) = tracks.get(track)?.lines.range(..=at).next_back()?;
-        (at < line.until).then(|| line.words.clone())
+        // One that began before another did may still be up.
+        let lines = tracks.get(track)?.lines.range(..=at).rev().take(16);
+        // One that didn't say how long it is goes when the next comes.
+        let mut said: Vec<&str> = lines
+            .enumerate()
+            .filter(|(after, (_, line))| at < line.until && (*after == 0 || !line.guessed))
+            .map(|(_, (_, line))| &*line.words)
+            .collect();
+        said.reverse();
+        (!said.is_empty()).then(|| said.join("\n"))
     }
 
     /// Reads the subtitles in files beside a video: `Film.srt`, or
@@ -270,6 +290,11 @@ fn untagged(text: &str) -> String {
         let named = tag.starts_with(|c: char| c == '/' || c.is_ascii_alphanumeric());
         match tag.find('>') {
             Some(end) if named => rest = &tag[end + 1..],
+            // Nor does any after it end.
+            None => {
+                rest = &rest[at..];
+                break;
+            }
             // "I <3 you" is said as it is.
             _ => {
                 plain.push('<');
@@ -366,6 +391,29 @@ mod tests {
         assert_eq!(said.at(track, SECOND).as_deref(), Some("One\nTwo"));
         assert_eq!(said.at(track, 3 * SECOND), None);
         assert_eq!(said.at(track + 1, SECOND), None);
+        // One that comes while another's still up doesn't take it away.
+        said.line(track, 4 * SECOND, Some(4 * SECOND), "Long".into());
+        said.line(track, 5 * SECOND, Some(SECOND), "Short".into());
+        assert_eq!(said.at(track, 5 * SECOND).as_deref(), Some("Long\nShort"));
+        assert_eq!(said.at(track, 6 * SECOND).as_deref(), Some("Long"));
+        // One that doesn't say how long it is goes as the next comes.
+        said.line(track, 20 * SECOND, None, "First".into());
+        said.line(track, 21 * SECOND, None, "Next".into());
+        assert_eq!(said.at(track, 20 * SECOND).as_deref(), Some("First"));
+        assert_eq!(said.at(track, 22 * SECOND).as_deref(), Some("Next"));
+    }
+    #[test]
+    fn a_great_many_lines_at_once_take_no_time() {
+        let since = std::time::Instant::now();
+        let said = Subtitles::default();
+        let track = said.add("");
+        for n in 0..MOST {
+            said.line(track, SECOND, Some(SECOND), format!("Sign number {n}"));
+        }
+        assert!(said.at(track, SECOND).unwrap().len() < 2 * FULL);
+        let open = "<a".repeat(200_000);
+        assert_eq!(untagged(&open), open);
+        assert!(since.elapsed().as_secs() < 5);
     }
     #[test]
     fn old_files_from_windows_are_read() {

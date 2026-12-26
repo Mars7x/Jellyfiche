@@ -672,6 +672,33 @@ fn while_editing_the_arrows_stay_on_the_file_and_escape_stops(cx: &mut TestAppCo
 }
 
 #[skaera::test]
+fn whats_being_saved_isnt_changed_meanwhile(cx: &mut TestAppContext) {
+    let root = with_picture();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    look(w, &browser, "Lake.jpg");
+    shows_picture(w, &browser);
+    click(w, "quick-edit");
+    let quick = w.update(|_, c| browser.read(c).quick.clone().unwrap());
+    let turned =
+        |w: &mut VisualTestContext| w.update(|_, c| quick.read(c).change().map(|c| c.turn));
+    click(w, "quick-turn");
+    assert_eq!(turned(w), Some(3));
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    w.update(|_, c| quick.update(c, |quick, c| quick.saving(Some(stop.clone()), c)));
+    click(w, "quick-turn");
+    click(w, "quick-reset");
+    assert_eq!(turned(w), Some(3));
+    // It couldn't be saved, and can be changed again.
+    // Escape stops the saving, and the edit is still there to be changed.
+    w.simulate_keystrokes("escape");
+    assert!(stop.load(std::sync::atomic::Ordering::Acquire));
+    assert!(w.update(|_, c| quick.read(c).change()).is_some());
+    w.update(|_, c| quick.update(c, |quick, c| quick.saving(None, c)));
+    click(w, "quick-turn");
+    assert_eq!(turned(w), Some(2));
+}
+
+#[skaera::test]
 fn its_controls_fit_a_phone(cx: &mut TestAppContext) {
     let root = with_picture();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
@@ -1513,7 +1540,32 @@ fn words_are_found_in_a_table_and_brought_into_view(cx: &mut TestAppContext) {
         w.update(|_, c| quick.read(c).found()) == Some((1, 1))
     });
     assert!(depth(w, &browser) > px(10_000.));
-    assert!(w.update(|_, c| quick.read(c).table_across()) > 1000.);
+    let across = w.update(|_, c| quick.read(c).table_across());
+    assert!(across > 1000.);
+    // The keyboard goes along it too.
+    w.simulate_keystrokes("escape escape shift-left");
+    assert!(w.update(|_, c| quick.read(c).table_across()) < across);
+}
+
+#[skaera::test]
+fn a_file_that_comes_beside_the_one_shown_can_be_gone_to(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("a.txt"), "a").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    look(w, &browser, "a.txt");
+    opened(w, &browser);
+    let quick = quick_of(w, &browser);
+    // The watch waits a moment for a burst of changes to settle.
+    let next = |w: &mut VisualTestContext| {
+        w.cx.executor()
+            .advance_clock(std::time::Duration::from_millis(100));
+        w.update(|_, c| quick.read(c).has_next())
+    };
+    assert!(!next(w));
+    fs::write(root.path().join("b.txt"), "b").unwrap();
+    until(w, |w| next(w));
+    fs::remove_file(root.path().join("b.txt")).unwrap();
+    until(w, |w| !next(w));
 }
 
 #[skaera::test]
@@ -1545,6 +1597,47 @@ fn an_archive_and_a_folder_list_what_is_in_them(cx: &mut TestAppContext) {
     until(w, |w| {
         w.update(|_, c| browser.read(c).entries.iter().any(|e| e.name == "in"))
     });
+}
+
+/// One that's been gone past has its Open with button still: the focus is on the one of
+/// the file shown, only.
+#[skaera::test]
+fn a_file_beside_the_one_shown_shares_no_focus_with_it(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    for name in ["a.dat", "b.dat"] {
+        fs::write(root.path().join(name), [0, 1, 2, 0, 255]).unwrap();
+    }
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1000.), px(650.)));
+    // The next file's there at once: a test's window runs no frames.
+    w.update(|_, c| {
+        c.set_animations_enabled(false);
+        browser.update(c, |s, _| s.animations = false);
+    });
+    look(w, &browser, "a.dat");
+    until(w, |w| w.debug_bounds("quick-does").is_some());
+    w.simulate_keystrokes("right");
+    until(w, |w| names(w, &browser).as_deref() == Some("b.dat"));
+    until(w, |w| w.debug_bounds("quick-name-beside").is_none());
+    until(w, |w| w.debug_bounds("quick-does").is_some());
+    let middle = point(px(500.), px(325.));
+    w.simulate_mouse_move(middle, None, Modifiers::default());
+    w.simulate_event(ScrollWheelEvent {
+        position: middle,
+        delta: ScrollDelta::Pixels(point(px(300.), px(0.))),
+        touch_phase: TouchPhase::Moved,
+        ..Default::default()
+    });
+    w.run_until_parked();
+    assert!(w.debug_bounds("quick-name-beside").is_some());
+    let ring = w.update(|_, c| browser.read(c).ring.clone());
+    w.update(|win, _| ring.existing(&"quick-does".into()).unwrap().focus(win));
+    w.update(|window, _| window.refresh());
+    w.run_until_parked();
+    let named = w
+        .a11y_focused()
+        .and_then(|node| node.label().map(str::to_owned));
+    assert_eq!(named.as_deref(), Some("Open with"));
 }
 
 #[skaera::test]
@@ -1620,5 +1713,38 @@ fn ten_seconds_on_and_back(cx: &mut TestAppContext) {
     click(w, "quick-back");
     w.simulate_keystrokes("shift-left shift-left shift-left");
     assert!(at(w) < 1.5, "{}", at(w));
+    assert_eq!(names(w, &browser).as_deref(), Some("Silence.wav"));
+}
+
+/// The press that opens it may last, and the key repeats itself meanwhile.
+#[skaera::test]
+fn space_held_down_stops_a_sound_once(cx: &mut TestAppContext) {
+    let root = with_sound();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    look(w, &browser, "Silence.wav");
+    opened(w, &browser);
+    let quick = quick_of(w, &browser);
+    let plays = |w: &mut VisualTestContext| w.update(|_, c| quick.read(c).plays().unwrap());
+    let space = |w: &mut VisualTestContext, is_held| {
+        w.simulate_event(skaera::KeyDownEvent {
+            keystroke: skaera::Keystroke::parse("space").unwrap(),
+            is_held,
+            keycode: None,
+        });
+        w.run_until_parked();
+    };
+    until(w, |w| plays(w));
+    space(w, true);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    w.run_until_parked();
+    assert!(plays(w), "the press that opened it");
+    space(w, false);
+    until(w, |w| !plays(w));
+    for _ in 0..3 {
+        space(w, true);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    w.run_until_parked();
+    assert!(!plays(w));
     assert_eq!(names(w, &browser).as_deref(), Some("Silence.wav"));
 }

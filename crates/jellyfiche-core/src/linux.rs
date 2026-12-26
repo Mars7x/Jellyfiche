@@ -10,6 +10,30 @@ use std::{
 pub fn fd_path(fd: impl AsFd) -> PathBuf {
     PathBuf::from(format!("/proc/self/fd/{}", fd.as_fd().as_raw_fd()))
 }
+/// Has pages, photos and frames go back to the system as they're let go of.
+/// Call it before starting a thread. On its own, the GNU allocator keeps as
+/// much as the largest thing it's freed, once for each thread: eight openings
+/// of one PDF left 150 MB behind.
+#[allow(unsafe_code)]
+pub fn keep_little_memory() {
+    const LARGE: libc::c_int = 4 << 20;
+    // They take no pointers; without them, it's only as it was.
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, LARGE);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, LARGE);
+    }
+}
+/// Gives back what smaller things have left behind. It takes a few
+/// milliseconds: keep it off the UI thread.
+#[allow(unsafe_code)]
+pub fn give_memory_back() {
+    // It takes no pointer and changes nothing that's in use.
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
 #[allow(unsafe_code)]
 pub fn local_date(now: libc::time_t) -> io::Result<String> {
     let mut t = std::mem::MaybeUninit::<libc::tm>::uninit();
@@ -29,6 +53,70 @@ pub fn local_date(now: libc::time_t) -> io::Result<String> {
         t.tm_min,
         t.tm_sec
     ))
+}
+
+/// The name of user `id`, if the system has one for them.
+#[allow(unsafe_code)]
+pub fn user_name(id: u32) -> Option<String> {
+    let mut entry = std::mem::MaybeUninit::<libc::passwd>::uninit();
+    named(|room, found| {
+        let mut to = std::ptr::null_mut();
+        // It writes the entry, and its words into `room`, both of which
+        // outlive what's read here.
+        unsafe {
+            let error = libc::getpwuid_r(
+                id,
+                entry.as_mut_ptr(),
+                room.as_mut_ptr(),
+                room.len(),
+                &mut to,
+            );
+            if error == 0 && !to.is_null() {
+                *found = Some(
+                    std::ffi::CStr::from_ptr((*to).pw_name)
+                        .to_string_lossy()
+                        .into(),
+                );
+            }
+            error
+        }
+    })
+}
+/// The name of group `id`, if the system has one for it.
+#[allow(unsafe_code)]
+pub fn group_name(id: u32) -> Option<String> {
+    let mut entry = std::mem::MaybeUninit::<libc::group>::uninit();
+    named(|room, found| {
+        let mut to = std::ptr::null_mut();
+        // As in `user_name`.
+        unsafe {
+            let error = libc::getgrgid_r(
+                id,
+                entry.as_mut_ptr(),
+                room.as_mut_ptr(),
+                room.len(),
+                &mut to,
+            );
+            if error == 0 && !to.is_null() {
+                *found = Some(
+                    std::ffi::CStr::from_ptr((*to).gr_name)
+                        .to_string_lossy()
+                        .into(),
+                );
+            }
+            error
+        }
+    })
+}
+/// Asks with more room for as long as there's too little.
+fn named(
+    mut ask: impl FnMut(&mut [libc::c_char], &mut Option<String>) -> libc::c_int,
+) -> Option<String> {
+    let (mut room, mut found) = (vec![0; 1 << 10], None);
+    while ask(&mut room, &mut found) == libc::ERANGE && room.len() < 1 << 20 {
+        room = vec![0; room.len() * 4];
+    }
+    found
 }
 
 /// Renames `old` in `old_dir` to `new` in `new_dir`, never over something

@@ -17,6 +17,7 @@ use std::{
     os::fd::{AsFd, OwnedFd},
     sync::{
         Arc,
+        atomic::{AtomicU32, Ordering::Relaxed},
         mpsc::{Receiver, Sender, channel},
     },
     time::Duration,
@@ -32,6 +33,8 @@ const PACKETS: u32 = 6;
 /// sixteen a frame can wait for those before it. Given many more,
 /// Snapdragon's decoder now and then ends a VP9 video in the middle.
 const INSIDE: i64 = 20;
+/// How many given after a frame can come out before it.
+const LATEST: i64 = 16;
 
 /// What the chip gives back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,10 +152,16 @@ impl Chip {
         if beyond(picture) {
             return Err(io::ErrorKind::Unsupported.into());
         }
-        let device = (0..64)
-            .filter_map(|n| k::open(&format!("/dev/video{n}")))
-            .find(|device| k::decodes(device, coded))
+        // The one that did it last first: a laptop's cameras are among them,
+        // and looking at those wakes them.
+        static LAST: AtomicU32 = AtomicU32::new(0);
+        let last = LAST.load(Relaxed);
+        let (n, device) = std::iter::once(last)
+            .chain((0..64).filter(|n| *n != last))
+            .filter_map(|n| Some((n, k::open(&format!("/dev/video{n}"))?)))
+            .find(|(_, device)| k::decodes(device, coded))
             .ok_or(io::ErrorKind::Unsupported)?;
+        LAST.store(n, Relaxed);
         let (prefix, sets, deep) = configuration(picture)?;
         let (back_to, back) = channel();
         let mut chip = Chip {
@@ -260,6 +269,8 @@ impl Chip {
             if done.used > 0 {
                 self.returned += 1;
             }
+            // Those long before it aren't coming, whatever became of them.
+            self.returned = self.returned.max(done.number - LATEST);
             // Not wanted, or not whole: straight back.
             let at = self.times.remove(&done.number);
             let Some(at) = at.filter(|_| done.used > 0 && !done.broken) else {

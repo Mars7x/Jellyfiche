@@ -1,10 +1,13 @@
 //! XML read a bit at a time, however long it is.
-use quick_xml::{Reader, escape::resolve_predefined_entity, events::Event};
+use crate::reading::Source;
+use quick_xml::{
+    Reader,
+    escape::{resolve_predefined_entity, unescape_with},
+    events::Event,
+};
 use std::{
-    fs::File,
     io::{self, BufRead, BufReader, Read},
     ops::ControlFlow,
-    path::Path,
 };
 
 pub(crate) enum Bit<'a> {
@@ -31,25 +34,30 @@ pub(crate) fn walk(
         let event = reader.read_event_into(&mut buffer);
         let goes_on = match event.map_err(io::Error::other)? {
             Event::Start(tag) => {
-                let given = tag.attributes().filter_map(Result::ok).map(|given| {
-                    let value = String::from_utf8_lossy(&given.value);
-                    let value = quick_xml::escape::unescape(&value)
-                        .map_or_else(|_| value.to_string(), |value| value.into_owned());
-                    (named(given.key.local_name().as_ref()), value)
-                });
+                // Unchecked for being given twice: that takes longer the more there are.
+                let mut given = tag.attributes();
+                let given = given
+                    .with_checks(false)
+                    .filter_map(Result::ok)
+                    .map(|given| {
+                        let value = String::from_utf8_lossy(&given.value);
+                        let value = quick_xml::escape::unescape(&value)
+                            .map_or_else(|_| value.to_string(), |value| value.into_owned());
+                        (named(given.key.local_name().as_ref()), value)
+                    });
                 let given: Vec<_> = given.collect();
                 each(Bit::Open(&named(tag.local_name().as_ref()), &given))
             }
             Event::End(tag) => each(Bit::Close(&named(tag.local_name().as_ref()))),
-            Event::Text(text) => each(Bit::Text(&String::from_utf8_lossy(&text))),
+            Event::Text(text) => {
+                let text = String::from_utf8_lossy(&text);
+                let known = |name: &str| Some(resolve_predefined_entity(name).unwrap_or(""));
+                match unescape_with(&text, known) {
+                    Ok(text) => each(Bit::Text(&text)),
+                    Err(_) => each(Bit::Text(&text)),
+                }
+            }
             Event::CData(text) => each(Bit::Text(&String::from_utf8_lossy(&text))),
-            Event::GeneralRef(sign) => match sign.resolve_char_ref() {
-                Ok(Some(letter)) => each(Bit::Text(letter.encode_utf8(&mut [0; 4]))),
-                _ => match resolve_predefined_entity(&String::from_utf8_lossy(&sign)) {
-                    Some(sign) => each(Bit::Text(sign)),
-                    None => ControlFlow::Continue(()),
-                },
-            },
             Event::Eof => return Ok(()),
             _ => ControlFlow::Continue(()),
         };
@@ -65,10 +73,10 @@ pub(crate) fn given<'a>(all: &'a [(String, String)], name: &str) -> Option<&'a s
 }
 
 /// A document that's an archive of parts.
-pub(crate) struct Parts(zip::ZipArchive<BufReader<File>>);
+pub(crate) struct Parts(zip::ZipArchive<BufReader<Box<dyn Source>>>);
 impl Parts {
-    pub(crate) fn open(path: &Path) -> io::Result<Self> {
-        let mut file = BufReader::new(File::open(path)?);
+    pub(crate) fn open(input: Box<dyn Source>) -> io::Result<Self> {
+        let mut file = BufReader::new(input);
         crate::extract::zip_budget(&mut file)?;
         let parts = zip::ZipArchive::new(file).map_err(io::Error::other)?;
         Ok(Parts(parts))

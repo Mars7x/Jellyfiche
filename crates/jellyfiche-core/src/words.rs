@@ -1,6 +1,9 @@
 //! What a document says, as plain text: Word, OpenDocument and slides.
-use crate::xml::{Bit, Parts, given};
-use std::{io, ops::ControlFlow, path::Path};
+use crate::{
+    reading::Source,
+    xml::{Bit, Parts, given},
+};
+use std::{io, ops::ControlFlow};
 
 /// The most text that's kept.
 const MOST: usize = 16 << 20;
@@ -10,8 +13,8 @@ pub fn reads(key: &str) -> bool {
     matches!(key, "DOCX" | "ODT" | "PPTX" | "ODP")
 }
 /// Its text, and whether there's more.
-pub fn read(path: &Path) -> io::Result<(String, bool)> {
-    let mut parts = Parts::open(path)?;
+pub(crate) fn read(input: Box<dyn Source>) -> io::Result<(String, bool)> {
+    let mut parts = Parts::open(input)?;
     let mut slides: Vec<(usize, String)> = parts
         .names()
         .filter_map(|name| {
@@ -101,7 +104,11 @@ impl Text {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
+    use std::{io::Write, path::Path};
+
+    fn read(path: &Path) -> io::Result<(String, bool)> {
+        super::read(Box::new(std::fs::File::open(path)?))
+    }
 
     fn made(name: &str, parts: &[(&str, &str)]) -> (tempfile::TempDir, std::path::PathBuf) {
         let folder = tempfile::tempdir().unwrap();

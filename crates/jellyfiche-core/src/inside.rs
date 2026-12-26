@@ -5,7 +5,7 @@ use std::{
     collections::HashMap,
     ffi::OsStr,
     fs::File,
-    io::{self, Read},
+    io::{self, BufReader, Read, Seek},
     path::Path,
     time::{Duration, Instant},
 };
@@ -137,23 +137,44 @@ impl Tree {
     }
 }
 
-/// What's in an archive of any kind that can be extracted.
-pub fn archive(path: &Path) -> io::Result<Inside> {
+/// Whether an archive is in more than one file.
+pub(crate) fn is_split(path: &Path) -> io::Result<bool> {
+    let (folder, name) = place(path)?;
+    let plan = archive_input::plan(&folder, name, &|| false)?;
+    Ok(plan.parts.len() > 1)
+}
+fn place(path: &Path) -> io::Result<(File, &OsStr)> {
     let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
     let name = path.file_name().ok_or_else(invalid)?;
-    let folder = File::open(path.parent().ok_or_else(invalid)?)?;
+    Ok((File::open(path.parent().ok_or_else(invalid)?)?, name))
+}
+/// What's in an archive that's in more than one file.
+pub(crate) fn split(path: &Path) -> io::Result<Inside> {
+    let (folder, name) = place(path)?;
     let plan = archive_input::plan(&folder, name, &|| false)?;
-    let (kind, suffix) = extract::format(&plan.name).ok_or_else(invalid)?;
     let inode = std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(path)?);
     let mut input = archive_input::Input::open(&folder, &plan, name, inode)?;
     if plan.split_zip {
         input.normalize_zip()?;
     }
+    let volumes = input.volumes();
+    archive(&plan.name, input, || volumes)
+}
+/// What's in an archive of any kind that can be extracted, by its whole name.
+/// `volumes` are its files, for a kind that reads them itself.
+pub(crate) fn archive(
+    name: &OsStr,
+    mut input: impl Read + Seek,
+    volumes: impl FnOnce() -> io::Result<Vec<Box<dyn unrar_rs::archive::ReadSeek>>>,
+) -> io::Result<Inside> {
+    let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
+    let (kind, suffix) = extract::format(name).ok_or_else(invalid)?;
     let mut tree = Tree::default();
     match kind {
         "zip" => {
+            let mut input = BufReader::new(input);
             extract::zip_budget(&mut input)?;
-            let mut zip = zip::ZipArchive::new(&mut input).map_err(io::Error::other)?;
+            let mut zip = zip::ZipArchive::new(input).map_err(io::Error::other)?;
             for at in 0..zip.len() {
                 let file = zip.by_index_raw(at).map_err(io::Error::other)?;
                 if !tree.put(file.name(), file.is_dir(), Some(file.size())) {
@@ -162,18 +183,19 @@ pub fn archive(path: &Path) -> io::Result<Inside> {
             }
         }
         "7z" => {
+            // Only what lists its files, which is small, is unpacked.
             let none = sevenz_rust2::Password::empty();
             let archive =
-                sevenz_rust2::ArchiveReader::new_with_memory_limit(input, none, 128 * 1024)
+                sevenz_rust2::Archive::read_with_memory_limit(&mut input, &none, 32 * 1024)
                     .map_err(io::Error::other)?;
-            for file in &archive.archive().files {
+            for file in &archive.files {
                 if !tree.put(&file.name, file.is_directory, Some(file.size)) {
                     break;
                 }
             }
         }
         "rar" => {
-            let archive = unrar_rs::RarArchive::open_volumes(input.volumes()?);
+            let archive = unrar_rs::RarArchive::open_volumes(volumes()?);
             let mut archive = archive.map_err(io::Error::other)?;
             for at in 0..archive.len() {
                 let member = archive.by_index(at).map_err(io::Error::other)?;
@@ -187,11 +209,11 @@ pub fn archive(path: &Path) -> io::Result<Inside> {
         "tar" => tarred(&mut input, &mut tree)?,
         kind => match kind.strip_prefix("single-") {
             Some(_) => {
-                let bytes = plan.name.as_encoded_bytes();
+                let bytes = name.as_encoded_bytes();
                 let stem = String::from_utf8_lossy(&bytes[..bytes.len() - suffix]).into_owned();
                 tree.put(&stem, false, None);
             }
-            None => tarred(extract::unpacked(kind, &mut input)?, &mut tree)?,
+            None => tarred(extract::unpacked(kind, BufReader::new(input))?, &mut tree)?,
         },
     }
     Ok(tree.listed())
@@ -199,8 +221,11 @@ pub fn archive(path: &Path) -> io::Result<Inside> {
 fn tarred(input: impl Read, tree: &mut Tree) -> io::Result<()> {
     let started = Instant::now();
     let mut through = 0;
-    for entry in tar::Archive::new(input).entries()? {
-        let entry = match entry {
+    // The next one's name, where it's too long for its own place, and size.
+    let (mut long, mut size) = (None, None);
+    let mut archive = tar::Archive::new(input.take(THROUGH));
+    for entry in archive.entries()?.raw(true) {
+        let mut entry = match entry {
             Ok(entry) => entry,
             // What was read of it already is worth having.
             Err(_) if !tree.nodes.is_empty() => {
@@ -209,12 +234,35 @@ fn tarred(input: impl Read, tree: &mut Tree) -> io::Result<()> {
             }
             Err(error) => return Err(error),
         };
-        let name = String::from_utf8_lossy(&entry.path_bytes()).into_owned();
-        let directory = entry.header().entry_type().is_dir();
-        if !tree.put(&name, directory, Some(entry.size())) {
-            return Ok(());
+        let kind = entry.header().entry_type();
+        through = entry.size().saturating_add(through);
+        if kind.is_gnu_longname() || kind.is_pax_local_extensions() {
+            // However long it says it is, no more than a name is read.
+            let mut said = Vec::new();
+            entry.by_ref().take(1 << 20).read_to_end(&mut said)?;
+            if kind.is_gnu_longname() {
+                said.truncate(said.iter().position(|b| *b == 0).unwrap_or(said.len()));
+                long = Some(said);
+            } else {
+                let mut said = extract::pax(&said).unwrap_or_default();
+                long = said.remove(b"path".as_slice()).or(long);
+                let given = said.remove(b"size".as_slice());
+                size = given.and_then(|size| String::from_utf8(size).ok()?.parse().ok());
+            }
+        } else if !kind.is_gnu_longlink() && !kind.is_pax_global_extensions() {
+            let name = long.take();
+            let name = name.unwrap_or_else(|| entry.path_bytes().into_owned());
+            let whole: Option<u64> = size.take();
+            let name = String::from_utf8_lossy(&name);
+            if !tree.put(&name, kind.is_dir(), whole.or(Some(entry.size()))) {
+                return Ok(());
+            }
+            // Longer than its place for that holds: what follows isn't found.
+            if whole.is_some_and(|whole| whole != entry.size()) {
+                tree.more = true;
+                return Ok(());
+            }
         }
-        through += entry.size();
         if through > THROUGH || started.elapsed() > LASTS {
             tree.more = true;
             return Ok(());
@@ -230,8 +278,8 @@ pub struct Package {
     pub version: String,
     pub about: String,
 }
-pub fn package(path: &Path) -> io::Result<Package> {
-    let mut file = io::BufReader::new(File::open(path)?);
+pub(crate) fn package(input: impl Read) -> io::Result<Package> {
+    let mut file = BufReader::new(input);
     let mut start = [0; 8];
     file.read_exact(&mut start)?;
     let unknown = || io::Error::from(io::ErrorKind::InvalidData);
@@ -245,7 +293,7 @@ pub fn package(path: &Path) -> io::Result<Package> {
         let word = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
         let name = word(&head[..16]);
         let size: u64 = word(&head[48..58]).parse().map_err(|_| unknown())?;
-        let mut part = file.by_ref().take(size + size % 2);
+        let mut part = file.by_ref().take(size.saturating_add(size % 2));
         let Some(rest) = name.trim_end_matches('/').strip_prefix("control.tar") else {
             io::copy(&mut part, &mut io::sink())?;
             continue;
@@ -254,7 +302,7 @@ pub fn package(path: &Path) -> io::Result<Package> {
             Some(kind) => extract::unpacked(kind, part)?,
             None => Box::new(part),
         };
-        for entry in tar::Archive::new(input).entries()? {
+        for entry in tar::Archive::new(input.take(16 << 20)).entries()? {
             let entry = entry?;
             if entry.path()?.file_name() == Some(OsStr::new("control")) {
                 let mut words = String::new();
@@ -280,6 +328,12 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    fn archive(path: &Path) -> io::Result<Inside> {
+        let open = || File::open(path);
+        super::archive(path.file_name().unwrap(), open()?, || {
+            Ok(vec![Box::new(open()?)])
+        })
+    }
     fn said(inside: &Inside) -> Vec<String> {
         let rows = inside.rows.iter();
         rows.map(|row| {
@@ -372,7 +426,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("tides.deb");
         std::fs::write(&path, all).unwrap();
-        let package = package(&path).unwrap();
+        let package = package(File::open(&path).unwrap()).unwrap();
         assert_eq!(
             (&*package.name, &*package.version, &*package.about),
             ("tides", "2.4", "Tide times")

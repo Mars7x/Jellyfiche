@@ -405,6 +405,7 @@ fn default_sort_order_menu_opens_in_the_dialog(cx: &mut TestAppContext) {
                 epoch: s.epoch,
                 parent: s.here().path.clone(),
                 sources: Vec::new().into(),
+                names: Default::default(),
             });
             assert!(s.looks_active(win), "a file drag keeps it active");
             s.drag_files = None;

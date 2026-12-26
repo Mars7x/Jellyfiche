@@ -94,9 +94,11 @@ fn modal_shortcuts_and_virtual_layout(cx: &mut TestAppContext) {
             let first = window.debug_bounds("entry-a.txt").unwrap();
             let second = window.debug_bounds("entry-b.txt").unwrap();
 
-            // Tiles are drawn at the default zoom (design::BASE_ZOOM).
+            // Tiles are drawn at the default zoom (design::BASE_ZOOM), or a
+            // little smaller on a phone, for two to fit across.
             let tile = crate::design::TILE * crate::design::BASE_ZOOM;
-            assert_eq!(first.size.width, px(tile));
+            let tile = tile * crate::design::tile_fit(width, tile);
+            assert!((f32::from(first.size.width) - tile).abs() < 0.6);
             let left = if width >= 600. {
                 crate::design::SIDEBAR_W
             } else {

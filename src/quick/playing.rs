@@ -76,6 +76,15 @@ pub(super) struct Opened {
     strip: Option<Strip>,
 }
 
+/// How something's set to play: kept while it's closed, as it's gone by.
+#[derive(Clone, Copy)]
+pub(super) struct Set {
+    speed: f64,
+    muted: bool,
+    track: usize,
+    said: Option<usize>,
+}
+
 pub(crate) struct Playing {
     pub(super) player: Rc<Player>,
     pub(super) length: f64,
@@ -394,6 +403,25 @@ impl Playing {
         // Into the frame, as its start may be rounded to the one before.
         let to = ((self.scrub.at() + self.frame() / 4.) * SECOND) as i64;
         self.player.pass_near(to, self.within());
+    }
+    pub(super) fn as_set(&self) -> Set {
+        Set {
+            speed: self.speed,
+            muted: self.muted,
+            track: self.track,
+            said: self.said,
+        }
+    }
+    /// As it was before it was closed.
+    pub(super) fn set(&mut self, set: Set) {
+        self.set_muted(set.muted);
+        if set.speed != self.speed {
+            self.set_speed(set.speed);
+        }
+        if set.track != self.track {
+            self.set_track(set.track);
+        }
+        self.said = set.said;
     }
     pub(super) fn set_speed(&mut self, speed: f64) {
         self.speed = speed;

@@ -357,14 +357,14 @@ impl Browser {
         let visual = self.drag_visual.as_ref()?;
         let drag = self.drag_files.as_ref()?;
         let path = self.here().path.join(name);
-        drag.sources
-            .iter()
-            .any(|(n, _)| drag.parent.join(n) == path)
-            .then(|| {
-                // Dimming over the drag's first moments.
-                let t = (motion::elapsed(visual.start).as_secs_f32() / 0.12).clamp(0., 1.);
-                1. - (1. - dnd::LEFT_BEHIND) * t
-            })
+        // Named from the folder they were dragged from, or in full.
+        let within = path.strip_prefix(&drag.parent).ok();
+        let named = |path: &Path| drag.names.contains(path.as_os_str());
+        (within.is_some_and(named) || named(&path)).then(|| {
+            // Dimming over the drag's first moments.
+            let t = (motion::elapsed(visual.start).as_secs_f32() / 0.12).clamp(0., 1.);
+            1. - (1. - dnd::LEFT_BEHIND) * t
+        })
     }
 
     /// The countdown on the target while a drag rests on it: how full its
@@ -522,16 +522,30 @@ impl Browser {
             })
     }
 
+    /// Whether item `name` is chosen in the view shown, by its name there.
+    pub(crate) fn is_chosen(&self, name: &std::ffi::OsStr) -> bool {
+        if self.here().recent {
+            self.recent_selected.contains_key(Path::new(name))
+        } else if self.showing_results() {
+            let path = self.here().path.join(name);
+            self.search_selected.contains_key(&path)
+        } else {
+            self.here().selected.contains_key(name)
+        }
+    }
+
+    /// What item `name`'s frame fades into: what's under it.
+    pub(super) fn behind(&self, name: &std::ffi::OsStr) -> u32 {
+        match self.is_chosen(name) {
+            true => FILE_SELECTED(),
+            false => MAIN(),
+        }
+    }
+
     /// The colour under item `name`'s frame: its fill as Skaera's grid and
     /// list draw it, chosen, under the pointer, both or neither.
     pub(crate) fn tile_colour(&self, name: &std::ffi::OsStr) -> u32 {
-        let selected = self.here().selected.contains_key(name)
-            || self.showing_results()
-                && self.search_selected.iter().any(|(path, _)| {
-                    path.strip_prefix(&self.here().path)
-                        .is_ok_and(|p| p == name)
-                });
-        match (selected, self.hovered.as_deref() == Some(name)) {
+        match (self.is_chosen(name), self.hovered.as_deref() == Some(name)) {
             (true, true) => FILE_SELECTED_HOVER(),
             (true, false) => FILE_SELECTED(),
             (false, true) => FILE_HOVER(),
@@ -672,11 +686,29 @@ impl Browser {
     /// The drag comes over the sidebar, or leaves it.
     pub(crate) fn over_places(&mut self, inside: bool, cx: &mut Context<Self>) {
         self.drop_on_places = inside;
-        // Asked of the files once, as the drag comes in.
-        self.drag_pins = inside
-            && !self.viewing_trash()
-            && self.dragged_paths(cx).iter().any(|path| self.can_pin(path));
+        self.drag_pins = false;
         cx.notify();
+        if !inside || self.viewing_trash() {
+            return;
+        }
+        // Asked of the files once, as the drag comes in, and of the disk
+        // elsewhere: there may be thousands, or it may be slow.
+        let mut paths = self.dragged_paths(cx);
+        paths.retain(|path| self.may_pin(path));
+        let drag = self.drag_generation;
+        let found = cx
+            .background_executor()
+            .spawn(async move { paths.iter().any(|path| path.is_dir()) });
+        cx.spawn(async move |this, cx| {
+            let pins = found.await;
+            let _ = this.update(cx, |s, cx| {
+                if s.drop_on_places && s.drag_generation == drag {
+                    s.drag_pins = pins;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Whether `folder`, in the sidebar, would take `paths`: not into
@@ -726,7 +758,15 @@ impl Browser {
         self.drop_on_places = false;
         let Some((_, folder, at)) = self.drag_place.take() else {
             self.cancel_file_drop(w, cx);
-            self.dispatch(Cmd::Pin(paths), w, cx);
+            let folders = cx.background_executor().spawn(async move {
+                let folders = paths.into_iter().filter(|path| path.is_dir());
+                folders.collect::<Vec<_>>()
+            });
+            cx.spawn_in(w, async move |this, cx| {
+                let folders = folders.await;
+                let _ = this.update_in(cx, |s, w, cx| s.dispatch(Cmd::Pin(folders), w, cx));
+            })
+            .detach();
             return;
         };
         let target = folder
@@ -750,7 +790,6 @@ impl Browser {
         self.frame_bounds
             .borrow_mut()
             .insert(target.name.clone(), at);
-        let paths = paths.into_iter().take(1025).collect();
         self.dispatch(Cmd::ImportFiles(paths, Some(target)), w, cx);
     }
 
@@ -1016,6 +1055,7 @@ impl Browser {
                                 forced,
                                 epoch: *generation,
                                 parent,
+                                names: DragFiles::names(&sources),
                                 sources: sources.into(),
                             },
                             stack,

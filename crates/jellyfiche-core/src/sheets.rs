@@ -1,13 +1,34 @@
 //! What's in a spreadsheet, as it's read: Excel, OpenDocument, and values
 //! with commas or tabs between.
-use crate::xml::{Bit, Parts, given};
-use std::{collections::HashMap, io, ops::ControlFlow, path::Path};
+use crate::{
+    reading::Source,
+    xml::{Bit, Parts, given},
+};
+use std::{collections::HashMap, io, ops::ControlFlow};
 
-/// The most rows and columns of a sheet, cells of them all, and letters of one.
+/// The most rows and columns of a sheet, and letters of a cell.
 pub const ROWS: usize = 20_000;
 const COLUMNS: usize = 256;
-const CELLS: usize = 1_000_000;
 const LETTERS: usize = 1000;
+/// The most sheets, and cells and letters of them all.
+const SHEETS: usize = 256;
+const CELLS: usize = 1_000_000;
+const ALL: usize = 32 << 20;
+
+/// How many more cells and letters there's room for.
+struct Left {
+    cells: usize,
+    letters: usize,
+}
+impl Left {
+    const ALL: Self = Left {
+        cells: CELLS,
+        letters: ALL,
+    };
+    fn none(&self) -> bool {
+        self.cells == 0 || self.letters == 0
+    }
+}
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Sheet {
@@ -17,11 +38,11 @@ pub struct Sheet {
     pub cut: bool,
 }
 impl Sheet {
-    fn put(&mut self, row: usize, column: usize, mut words: String, left: &mut usize) {
+    fn put(&mut self, row: usize, column: usize, mut words: String, left: &mut Left) {
         if words.is_empty() {
             return;
         }
-        if row >= ROWS || column >= COLUMNS || *left == 0 {
+        if row >= ROWS || column >= COLUMNS || left.none() {
             self.cut = true;
             return;
         }
@@ -32,11 +53,14 @@ impl Sheet {
             self.rows.resize(row + 1, vec![]);
         }
         let cells = &mut self.rows[row];
-        if cells.len() <= column {
+        // Empty ones on the way to it take room too.
+        let more = (column + 1).saturating_sub(cells.len());
+        if more > 0 {
             cells.resize(column + 1, String::new());
         }
+        left.cells = left.cells.saturating_sub(more);
+        left.letters = left.letters.saturating_sub(words.len());
         cells[column] = words;
-        *left -= 1;
     }
 }
 
@@ -44,8 +68,8 @@ impl Sheet {
 pub fn reads(key: &str) -> bool {
     matches!(key, "XLSX" | "XLSM" | "ODS")
 }
-pub fn read(path: &Path) -> io::Result<Vec<Sheet>> {
-    let mut parts = Parts::open(path)?;
+pub(crate) fn read(input: Box<dyn Source>) -> io::Result<Vec<Sheet>> {
+    let mut parts = Parts::open(input)?;
     let excel = parts.names().any(|name| name == "xl/workbook.xml");
     let sheets = match excel {
         true => excel_sheets(&mut parts)?,
@@ -59,7 +83,7 @@ pub fn read(path: &Path) -> io::Result<Vec<Sheet>> {
 
 /// Values with something between, quoted or not.
 pub fn values(text: &str) -> Sheet {
-    let (mut sheet, mut left) = (Sheet::default(), CELLS);
+    let (mut sheet, mut left) = (Sheet::default(), Left::ALL);
     // What there's most of in the first line is what's between them.
     let first = text.lines().next().unwrap_or_default();
     let between = [',', '\t', ';', '|'].into_iter().rev();
@@ -251,8 +275,8 @@ fn excel_sheets(parts: &mut Parts) -> io::Result<Vec<Sheet>> {
             goes_on
         })?;
     }
-    let (mut sheets, mut left) = (vec![], CELLS);
-    for (name, id) in named {
+    let (mut sheets, mut left) = (vec![], Left::ALL);
+    for (name, id) in named.into_iter().take(SHEETS) {
         // A chart by itself has no cells.
         let Some(part) = leads.get(&id).filter(|part| part.contains("worksheets")) else {
             continue;
@@ -268,7 +292,7 @@ fn excel_sheets(parts: &mut Parts) -> io::Result<Vec<Sheet>> {
                 Bit::Open("row", all) => {
                     let row = given(all, "r").and_then(|row| row.parse::<usize>().ok());
                     at = (row.map_or(at.0, |row| row.saturating_sub(1)), 0);
-                    if at.0 >= ROWS || left == 0 {
+                    if at.0 >= ROWS || left.none() {
                         sheet.cut = true;
                         return ControlFlow::Break(());
                     }
@@ -309,7 +333,7 @@ fn excel_sheets(parts: &mut Parts) -> io::Result<Vec<Sheet>> {
 }
 
 fn open_sheets(parts: &mut Parts) -> io::Result<Vec<Sheet>> {
-    let (mut sheets, mut left) = (Vec::<Sheet>::new(), CELLS);
+    let (mut sheets, mut left) = (Vec::<Sheet>::new(), Left::ALL);
     let (mut at, mut rows, mut columns) = ((0, 0), 1, 1);
     let (mut words, mut within, mut noted) = (String::new(), false, false);
     parts.walk("content.xml", |bit| {
@@ -372,9 +396,9 @@ fn open_sheets(parts: &mut Parts) -> io::Result<Vec<Sheet>> {
             }
             _ => {}
         }
-        match left {
-            0 => ControlFlow::Break(()),
-            _ => ControlFlow::Continue(()),
+        match left.none() || sheets.len() > SHEETS {
+            true => ControlFlow::Break(()),
+            false => ControlFlow::Continue(()),
         }
     })?;
     Ok(sheets)
@@ -395,7 +419,7 @@ mod tests {
             zip.write_all(words.as_bytes()).unwrap();
         }
         zip.finish().unwrap();
-        read(&path)
+        read(Box::new(std::fs::File::open(&path)?))
     }
     #[test]
     fn values_are_told_apart_whatever_is_between_and_however_quoted() {

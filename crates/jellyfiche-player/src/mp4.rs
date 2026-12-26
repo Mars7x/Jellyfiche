@@ -23,7 +23,13 @@ pub(crate) struct Track {
     pub samples: Vec<Sample>,
     /// Which are keyframes, by when they show.
     keys: Vec<(Time, usize)>,
+    /// Where the film ends: what shows from then on isn't part of it, though
+    /// others may be made from it.
+    pub until: Time,
 }
+/// The most samples of a track: days of film. A few bytes can say there are
+/// thousands of millions.
+pub(crate) const SAMPLES: usize = 8 << 20;
 #[derive(Clone, Copy)]
 pub(crate) struct Sample {
     pub offset: u64,
@@ -38,8 +44,26 @@ impl Track {
         keys.sort_unstable();
         match keys.is_empty() {
             true => Err(bad("No keyframe")),
-            false => Ok(Track { samples, keys }),
+            false => Ok(Track {
+                samples,
+                keys,
+                until: Time::MAX,
+            }),
         }
+    }
+    /// Without what's past the end of a file that was cut short, and how long
+    /// it is then.
+    pub fn there(mut self, end: u64, length: Time, frame: Time) -> io::Result<(Self, Time)> {
+        let past = |sample: &Sample| sample.offset.saturating_add(sample.size.into()) > end;
+        let Some(first) = self.samples.iter().position(past) else {
+            return Ok((self, length));
+        };
+        self.samples.truncate(first);
+        let last = self.samples.iter().map(|sample| sample.at).max();
+        let length = last.map_or(0, |last| length.min(last + frame));
+        let until = self.until;
+        let track = Track::new(self.samples)?;
+        Ok((Track { until, ..track }, length))
     }
     pub fn key_before(&self, to: Time) -> usize {
         let after = self.keys.partition_point(|(at, _)| *at <= to);
@@ -198,7 +222,11 @@ pub(crate) fn subtitles(file: &File, said: &Subtitles) -> io::Result<()> {
     let mut header = moov.find(b"mvhd").ok_or_else(|| bad("No header"))?;
     let film_clock = clock(&mut header)?.0;
     let size = file.metadata()?.len();
+    let chapters = chapters(moov);
     for (kind, trak) in moov.boxes() {
+        if numbered(trak).is_ok_and(|number| chapters.contains(&number)) {
+            continue;
+        }
         let handler = trak.path(&[b"mdia", b"hdlr"]);
         let handler = handler.and_then(|handler| handler.0.get(8..12));
         if &kind != b"trak" || !matches!(handler, Some(b"sbtl" | b"text" | b"subt")) {
@@ -304,7 +332,17 @@ pub(crate) fn lasts(file: &File, wanted: u32) -> io::Result<Time> {
     let (_, trak) = trak.ok_or_else(missing)?;
     Ok(gathered(file, trak, defaults, film_clock)?.1)
 }
-fn numbered(trak: Bytes) -> io::Result<u32> {
+/// The numbers of the tracks that hold the names of a film's chapters. They're
+/// text as subtitles are, but not something said.
+pub(crate) fn chapters(moov: Bytes) -> Vec<u32> {
+    let traks = moov.boxes().filter(|(kind, _)| kind == b"trak");
+    traks
+        .filter_map(|(_, trak)| trak.path(&[b"tref", b"chap"]))
+        .flat_map(|numbers| numbers.0.as_chunks().0)
+        .map(|number| u32::from_be_bytes(*number))
+        .collect()
+}
+pub(crate) fn numbered(trak: Bytes) -> io::Result<u32> {
     let mut about = trak.find(b"tkhd").ok_or_else(|| bad("No header"))?;
     let long = about.u32()? >> 24 == 1;
     about.take(if long { 16 } else { 8 })?;
@@ -336,6 +374,10 @@ fn gathered(
     while at + 8 <= end {
         let (kind, size, before) = outermost(file, at, end)?;
         if &kind == b"moof" && size <= INDEX {
+            // Cut short in the middle of one, what's before it is there.
+            if at + size > end {
+                break;
+            }
             let mut moof = vec![0; (size - before) as usize];
             file.read_exact_at(&mut moof, at + before)?;
             let moof = Bytes(&moof);
@@ -386,6 +428,9 @@ fn piece(
     for (_, mut run) in traf.boxes().filter(|(kind, _)| kind == b"trun") {
         let marks = run.u32()?;
         let count = run.u32()?;
+        if samples.len() + count as usize > SAMPLES {
+            return Err(bad("Too many frames"));
+        }
         if marks & 1 != 0 {
             offset = base.saturating_add_signed((run.u32()? as i32).into());
         }
@@ -442,7 +487,7 @@ pub(crate) fn indexed(
     if each == 0 && sizes.0.len() / 4 < count {
         return Err(bad("Fewer sizes than frames"));
     }
-    if count as u64 > file_size {
+    if count as u64 > file_size || count > SAMPLES {
         return Err(bad("More frames than bytes"));
     }
     let mut samples: Vec<Sample> = Vec::with_capacity(count);
@@ -493,13 +538,16 @@ pub(crate) fn indexed(
         .rows::<12>()?
         .map(|row| (number(&row[..4]) as usize, number(&row[4..8]) as usize))
         .collect();
-    let mut left = samples.iter_mut();
+    let mut left = samples.iter_mut().peekable();
     for (i, (first, each)) in runs.iter().enumerate() {
         let end = runs
             .get(i + 1)
             .map_or(chunks.len(), |next| next.0.saturating_sub(1));
         let held = chunks.get(first.saturating_sub(1)..end).unwrap_or_default();
         for chunk in held {
+            if left.peek().is_none() {
+                break;
+            }
             let mut offset = *chunk;
             for sample in left.by_ref().take(*each) {
                 sample.offset = offset;
@@ -528,7 +576,38 @@ pub(crate) fn indexed(
     let last = samples.iter().map(|sample| sample.at).max().unwrap_or(0);
     *each_lasts = (time(when) / count.max(1) as i64).max(1);
     let length = time(length as i64).min(last + *each_lasts).max(last);
-    Ok((Track::new(samples)?, length))
+    // It may also say where to stop, which cuts the end off as well.
+    let Some(shown) = lasts_for(trak, film_clock).filter(|shown| *shown < length) else {
+        return Ok((Track::new(samples)?, length));
+    };
+    let kept = samples.iter().rposition(|sample| sample.at < shown);
+    samples.truncate(kept.map_or(samples.len(), |last| last + 1));
+    let mut track = Track::new(samples)?;
+    track.until = shown;
+    Ok((track, shown))
+}
+/// How long a track shows from where the film starts, if it's in one piece
+/// that says so.
+fn lasts_for(trak: Bytes, film_clock: u64) -> Option<Time> {
+    let mut list = trak.path(&[b"edts", b"elst"])?;
+    let long = list.u32().ok()? >> 24 == 1;
+    let (mut before, mut shown) = (0u64, None);
+    for _ in 0..list.u32().ok()?.min(16) {
+        let (length, from) = match long {
+            true => (list.u64().ok()?, list.u64().ok()? as i64),
+            false => (list.u32().ok()?.into(), i64::from(list.u32().ok()? as i32)),
+        };
+        list.u32().ok()?;
+        match from {
+            -1 if shown.is_none() => before = before.saturating_add(length),
+            -1 => {}
+            _ if shown.is_some() || length == 0 => return None,
+            _ => shown = Some(length),
+        }
+    }
+    let ticks = u128::from(before.saturating_add(shown?));
+    // Rounded to the film's clock, which may be coarse: not a frame less.
+    Time::try_from((ticks + 1) * 1_000_000_000 / u128::from(film_clock)).ok()
 }
 
 /// The moment of the track, in its own ticks, that shows first.

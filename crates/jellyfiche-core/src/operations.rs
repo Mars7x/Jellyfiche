@@ -1,6 +1,7 @@
 //! File operations that never overwrite in place. Copies appear only when
 //! complete; replaced items go to Trash; a move between drives removes only
 //! originals that are unchanged since they were copied.
+use crate::progress::Doing;
 use rustix::fs::{self, AtFlags, CWD, Mode, OFlags};
 use std::{
     ffi::OsStr,
@@ -16,6 +17,18 @@ fn leaf(name: &OsStr) -> io::Result<()> {
         Err(io::ErrorKind::InvalidInput.into())
     }
 }
+/// The most items chosen for one job.
+pub const MOST_CHOSEN: usize = 1 << 14;
+/// Whether a job can take this many items, and why not.
+pub fn chosen(items: usize) -> io::Result<()> {
+    match items {
+        0 => Err(io::Error::other("Nothing’s chosen")),
+        1..=MOST_CHOSEN => Ok(()),
+        _ => Err(io::Error::other(
+            "That’s more than 16,384 items. Take them in parts, or the folder they’re in.",
+        )),
+    }
+}
 fn directory(path: &Path) -> io::Result<File> {
     Ok(File::from(fs::open(
         path,
@@ -24,8 +37,7 @@ fn directory(path: &Path) -> io::Result<File> {
     )?))
 }
 fn synced(parent: &File) -> io::Result<()> {
-    parent
-        .sync_all()
+    crate::settle::folder(parent)
         .map_err(|e| io::Error::other(format!("Item published; directory sync failed: {e}")))
 }
 pub fn mkdir(parent: &Path, name: &OsStr) -> io::Result<()> {
@@ -313,6 +325,7 @@ impl<E: Into<io::Error>> From<E> for Halt {
 fn ends_the_job(error: &io::Error) -> bool {
     use rustix::io::Errno;
     error.kind() == io::ErrorKind::Interrupted
+        || crate::settle::failed()
         || Errno::from_io_error(error).is_some_and(|e| {
             matches!(
                 e,
@@ -335,6 +348,7 @@ fn reason(error: &io::Error) -> String {
         Some(Errno::NOENT) => "It isn't there any more".into(),
         Some(Errno::IO) => "The drive couldn't read or write it".into(),
         Some(Errno::FBIG) => "It's too large for this drive".into(),
+        Some(Errno::EXIST) => "Another item here has its name on this drive".into(),
         Some(Errno::NAMETOOLONG | Errno::INVAL) => "Its name can't be used here".into(),
         _ => error.to_string(),
     }
@@ -351,6 +365,8 @@ struct Copier<'a, C: Fn() -> bool> {
     left: Vec<(Vec<std::ffi::OsString>, crate::progress::Skipped)>,
     /// A failure further in was already asked about.
     settled: bool,
+    /// From a phone or share (GVfs), which numbers its files afresh.
+    renumbered: bool,
 }
 impl<C: Fn() -> bool> Copier<'_, C> {
     /// [`Copier::entry`] for something in a folder being copied: if it fails,
@@ -364,6 +380,9 @@ impl<C: Fn() -> bool> Copier<'_, C> {
     ) -> io::Result<()> {
         use crate::progress::{Answer, Skipped};
         let (depth, copied, left) = (parents.len(), self.copied.len(), self.left.len());
+        // On a drive that sees no difference between "a" and "A", its name may
+        // be taken by another item, copied already: that one isn't its to remove.
+        let free = fs::statat(dest, name, AtFlags::SYMLINK_NOFOLLOW).is_err();
         loop {
             let Err(error) = self.entry(src, name, dest, name, parents) else {
                 return Ok(());
@@ -381,7 +400,8 @@ impl<C: Fn() -> bool> Copier<'_, C> {
             let source = self.from.join(place.iter().collect::<std::path::PathBuf>());
             let reason = reason(&error);
             let answer = crate::progress::ask(source.clone(), &reason, self.moving, self.cancelled);
-            if matches!(answer, Some(Answer::Skip { .. } | Answer::Retry))
+            if free
+                && matches!(answer, Some(Answer::Skip { .. } | Answer::Retry))
                 && fs::statat(dest, name, AtFlags::SYMLINK_NOFOLLOW).is_ok()
             {
                 discard_staged(dest, name)?;
@@ -399,7 +419,7 @@ impl<C: Fn() -> bool> Copier<'_, C> {
                         Skipped {
                             source,
                             into,
-                            moving: self.moving,
+                            doing: Doing::of(self.moving),
                             reason,
                         },
                     ));
@@ -454,7 +474,7 @@ impl<C: Fn() -> bool> Copier<'_, C> {
             }
             fs::FileType::Directory => {
                 let from = open_dir(src, name)?;
-                if fs::fstat(&from)?.st_ino != st.st_ino {
+                if !self.renumbered && fs::fstat(&from)?.st_ino != st.st_ino {
                     return Err(io::Error::other("Folder changed during copy"));
                 }
                 fs::mkdirat(dest, target, Mode::from_raw_mode(0o700))?;
@@ -465,13 +485,15 @@ impl<C: Fn() -> bool> Copier<'_, C> {
                     self.child(&from, &child, &to, parents)?;
                 }
                 parents.pop();
-                let modified = std::fs::FileTimes::new().set_modified(
-                    std::time::UNIX_EPOCH
-                        + std::time::Duration::new(st.st_mtime as u64, st.st_mtime_nsec as u32),
-                );
                 // Some filesystems (FAT on USB sticks) keep no times; best effort.
-                let _ = to.set_times(modified);
-                to.sync_all()?;
+                if let Ok(modified) = from.metadata().and_then(|m| m.modified()) {
+                    let _ = to.set_times(std::fs::FileTimes::new().set_modified(modified));
+                }
+                if self.moving {
+                    let mode = (st.st_mode & 0o777) | 0o700;
+                    keep_permissions(&from, &to, mode);
+                }
+                crate::settle::folder(&to)?;
             }
             _ => {
                 return Err(io::Error::other("A special file, which can't be copied"));
@@ -494,7 +516,7 @@ impl<C: Fn() -> bool> Copier<'_, C> {
             Mode::empty(),
         )?);
         let before = source.metadata()?;
-        if before.ino() != st.st_ino {
+        if !self.renumbered && before.ino() != st.st_ino {
             return Err(io::Error::other("Copy source changed"));
         }
         let mut out = File::from(fs::openat(
@@ -526,13 +548,35 @@ impl<C: Fn() -> bool> Copier<'_, C> {
         {
             return Err(io::Error::other("Source changed during copy"));
         }
-        // Owner-only, keeping the owner's execute bit; FAT ignores modes.
-        let _ = out.set_permissions(std::fs::Permissions::from_mode(
-            (before.mode() & 0o700) | 0o600,
-        ));
+        // A copy is its owner's only, and keeps their execute bit. What's moved
+        // stays as it was, as it does within a drive. FAT ignores modes.
+        match self.moving {
+            true => keep_permissions(&source, &out, before.mode() & 0o777),
+            false => {
+                let mode = (before.mode() & 0o700) | 0o600;
+                let _ = out.set_permissions(std::fs::Permissions::from_mode(mode));
+            }
+        }
         let _ = out.set_times(std::fs::FileTimes::new().set_modified(before.modified()?));
-        out.sync_all()
+        crate::settle::file(&out, count)
     }
+}
+/// Gives `to` the permissions `mode` that `from` has, for the same group. Where
+/// it can't have that group, or `from` has a list of who may open it, which
+/// isn't copied, the group gets none: it might be others than before.
+fn keep_permissions(from: &File, to: &File, mode: u32) {
+    let group = |file: &File| file.metadata().map(|about| about.gid());
+    let same = match (group(from), group(to)) {
+        (Ok(from), Ok(there)) if from == there => true,
+        (Ok(from), Ok(_)) => fs::fchown(to, None, Some(rustix::fs::Gid::from_raw(from))).is_ok(),
+        _ => false,
+    };
+    let listed = fs::fgetxattr(from, "system.posix_acl_access", &mut [0u8; 0][..]).is_ok();
+    let mode = match same && !listed {
+        true => mode,
+        false => mode & 0o707,
+    };
+    let _ = to.set_permissions(std::fs::Permissions::from_mode(mode));
 }
 /// Removes a staging tree this process built. It is under a hidden name only
 /// Jellyfiche uses, so everything in it is ours.
@@ -561,13 +605,14 @@ pub(crate) fn discard_staged(dest: &File, staged: &OsStr) -> io::Result<()> {
 /// but only those still exactly as copied. Folders are removed only once
 /// empty, so anything added meanwhile keeps its folder.
 fn remove_copied(src: &File, copied: &[Copied]) -> io::Result<()> {
+    let renumbered = crate::watch::gvfs(&std::fs::read_link(crate::linux::fd_path(src))?);
     for item in copied.iter().rev() {
         let mut dir = src.try_clone()?;
         for parent in &item.parents {
             dir = open_dir(&dir, parent)?;
         }
         let st = fs::statat(&dir, &item.name, AtFlags::SYMLINK_NOFOLLOW)?;
-        let unchanged = st.st_ino == item.inode
+        let unchanged = (renumbered || st.st_ino == item.inode)
             && item
                 .content
                 .is_none_or(|c| c == (st.st_size as u64, st.st_mtime, st.st_mtime_nsec));
@@ -584,7 +629,7 @@ fn remove_copied(src: &File, copied: &[Copied]) -> io::Result<()> {
         };
         fs::unlinkat(&dir, &item.name, flags)?;
     }
-    src.sync_all()
+    crate::settle::folder(src)
 }
 /// Copies or moves `name` from `src` into `dest` as `target`. A copy is
 /// built under a hidden name and appears only once complete; cancelling or
@@ -607,7 +652,9 @@ fn transfer(
         return Err(io::ErrorKind::Interrupted.into());
     }
     let st = fs::statat(src, name, AtFlags::SYMLINK_NOFOLLOW)?;
-    if inode.is_some_and(|i| i != st.st_ino) {
+    let from = std::fs::read_link(crate::linux::fd_path(src))?;
+    let listed = |i| crate::catalog::listed_inode_matches(&from.join(name), i, st.st_ino);
+    if inode.is_some_and(|i| !listed(i)) {
         return Err(io::Error::other("Source changed").into());
     }
     let folder = is_dir(&st);
@@ -650,6 +697,8 @@ fn transfer(
         let dest_path = std::fs::read_link(crate::linux::fd_path(dest))?;
         crate::trash::put(&dest_path, &target, existing, &trash_home()?).map(|_| ())
     };
+    // What was replaced comes back if nothing took its place after all.
+    let recorded = crate::undo::recorded();
     if moving && same_device(src, dest)? {
         // Across drives the copy goes first; replacing waits until it is done.
         if let Some(existing) = replace.take() {
@@ -663,7 +712,10 @@ fn transfer(
                     return synced(src).map_err(Halt::settled);
                 }
                 Err(rustix::io::Errno::XDEV) => (),
-                Err(e) => return Err(e.into()),
+                Err(e) => {
+                    crate::undo::take_back(recorded)?;
+                    return Err(e.into());
+                }
             }
         }
     }
@@ -672,7 +724,8 @@ fn transfer(
         cancelled,
         entries: 0,
         copied: Vec::new(),
-        from: std::fs::read_link(crate::linux::fd_path(src))?,
+        renumbered: crate::watch::gvfs(&from),
+        from,
         becomes: std::fs::read_link(crate::linux::fd_path(dest))?.join(&target),
         moving,
         left: Vec::new(),
@@ -680,6 +733,7 @@ fn transfer(
     };
     let built = copier
         .entry(src, name, dest, &staged, &mut Vec::new())
+        .and_then(|()| crate::settle::before_naming(dest))
         .and_then(|()| match replace {
             Some(existing) => trash_existing(existing),
             None => Ok(()),
@@ -694,12 +748,15 @@ fn transfer(
         });
     if let Err(e) = built {
         discard(dest, &staged);
+        crate::undo::take_back(recorded)?;
         return Err(Halt {
             error: e,
             settled: copier.settled,
         });
     }
-    crate::undo::created(dest, &target);
+    if !moving {
+        crate::undo::created(dest, &target);
+    }
     let Copier { copied, left, .. } = copier;
     // A folder that something was left out of stays, holding it.
     let gone: Vec<_> = copied
@@ -715,10 +772,19 @@ fn transfer(
     crate::progress::skipped(left.into_iter().map(|(_, skipped)| skipped));
     synced(dest).map_err(Halt::settled)?;
     if moving {
+        // Not before the copy's sure to be there.
+        crate::settle::settle().map_err(Halt::settled)?;
         remove_copied(src, &gone)
             .map_err(|e| Halt::settled(other(format!("Copied, but the original was kept: {e}"))))?;
+        crate::undo::carried(src, name, dest, &target);
     }
     Ok(())
+}
+/// Moves `name` back from `src` to where it was before a move between drives:
+/// into `dest` as `target`, with a number if something there has that name.
+pub(crate) fn carry_back(src: &File, name: &OsStr, dest: &File, target: &OsStr) -> io::Result<()> {
+    let conflict = Conflict::KeepBoth;
+    transfer(src, name, None, dest, target, true, conflict, &|| false).map_err(|halt| halt.error)
 }
 /// Bytes in the regular files at or under `name`, links not followed, for
 /// progress. Unreadable parts count as nothing; counting stops at `MAX_ENTRIES`.
@@ -837,7 +903,7 @@ fn tracked(
                 skipped([Skipped {
                     source: path.to_owned(),
                     into: into.to_owned(),
-                    moving,
+                    doing: Doing::of(moving),
                     reason,
                 }]);
                 return Ok(());
@@ -885,12 +951,12 @@ pub fn retry(items: &[crate::progress::Skipped], cancelled: impl Fn() -> bool) -
             place,
             &item.source,
             &item.into,
-            item.moving,
+            item.doing == Doing::Moving,
             &cancelled,
             || {
                 let (from, name) = source(&item.source)?;
                 let dest = directory(&item.into)?;
-                let (moving, conflict) = (item.moving, Conflict::KeepBoth);
+                let (moving, conflict) = (item.doing == Doing::Moving, Conflict::KeepBoth);
                 transfer(
                     &from, &name, None, &dest, &name, moving, conflict, &cancelled,
                 )
@@ -992,9 +1058,7 @@ pub fn import_files(
     conflict: Conflict,
     cancelled: impl Fn() -> bool,
 ) -> io::Result<()> {
-    if paths.is_empty() || paths.len() > 1024 {
-        return Err(io::Error::other("Drop requires 1–1024 files"));
-    }
+    chosen(paths.len())?;
     let dest = File::from(fs::open(
         target,
         OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::RDONLY | OFlags::CLOEXEC,
@@ -1034,9 +1098,7 @@ pub fn paste_files(
     conflict: Conflict,
     cancelled: impl Fn() -> bool,
 ) -> io::Result<()> {
-    if items.is_empty() || items.len() > 1024 {
-        return Err(io::Error::other("Paste requires 1–1024 items"));
-    }
+    chosen(items.len())?;
     let dest = directory(target)?;
     paste_into(items, target, &dest, cut, conflict, cancelled)
 }
@@ -1549,6 +1611,7 @@ mod transfer_tests {
             moving: true,
             left: Vec::new(),
             settled: false,
+            renumbered: false,
         };
         copier
             .entry(
@@ -1639,9 +1702,9 @@ mod transfer_tests {
                         asked.push(question.path.file_name().unwrap().to_str().unwrap().into());
                         between(n);
                         shared.lock().unwrap().answer(answers[n]);
-                        while shared.lock().unwrap().question.as_ref() == Some(&question)
-                            && !over.load(std::sync::atomic::Ordering::Acquire)
-                        {
+                        // Until it's taken: the next may be the same again.
+                        let taken = || shared.lock().unwrap().answer.is_none();
+                        while !taken() && !over.load(std::sync::atomic::Ordering::Acquire) {
                             std::thread::yield_now();
                         }
                     }
@@ -1749,6 +1812,118 @@ mod transfer_tests {
         assert!(!folder.join("keep.txt").exists() && !folder.join("inner/also.txt").exists());
         assert!(folder.join("a.sock").exists() && folder.join("inner/b.sock").exists());
         assert_eq!(fs::read(to.join("photos/inner/also.txt")).unwrap(), b"also");
+    }
+    /// A drive that sees "README" as "Readme" has the first when the second
+    /// comes, which then isn't the copy's to remove.
+    #[test]
+    fn what_a_name_clashes_with_is_kept() {
+        use crate::progress::Answer;
+        let t = tempdir().unwrap();
+        let (from, to) = (t.path().join("from"), t.path().join("to"));
+        for dir in [&from, &to] {
+            fs::create_dir(dir).unwrap();
+        }
+        fs::write(from.join("README"), b"second").unwrap();
+        fs::write(to.join("README"), b"first, as Readme").unwrap();
+        for answers in [
+            &[Answer::Skip { alike: false }][..],
+            &[Answer::Retry, Answer::Skip { alike: false }],
+        ] {
+            let (src, dest) = (directory(&from).unwrap(), directory(&to).unwrap());
+            let mut copier = Copier {
+                cancelled: &|| false,
+                entries: 0,
+                copied: Vec::new(),
+                from: from.clone(),
+                becomes: to.clone(),
+                moving: true,
+                left: Vec::new(),
+                settled: false,
+                renumbered: false,
+            };
+            let (result, asked, _) = answering(
+                answers,
+                |_| {},
+                || copier.child(&src, "README".as_ref(), &dest, &mut Vec::new()),
+            );
+            result.unwrap();
+            assert_eq!(asked.len(), answers.len());
+            assert_eq!(fs::read(to.join("README")).unwrap(), b"first, as Readme");
+            assert_eq!((copier.copied.len(), copier.left.len()), (0, 1));
+        }
+    }
+    #[test]
+    fn a_move_between_drives_is_undone_and_done_again() {
+        let t = tempdir().unwrap();
+        let (from, to) = (t.path().join("from"), t.path().join("to"));
+        for dir in [&from, &to] {
+            fs::create_dir(dir).unwrap();
+        }
+        fs::create_dir(from.join("album")).unwrap();
+        let file = from.join("album/one.jpg");
+        fs::write(&file, b"one").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        // From before 1970, as some cameras and archives have it.
+        let old = std::time::UNIX_EPOCH - std::time::Duration::from_secs(90_000);
+        let times = fs::FileTimes::new().set_modified(old);
+        fs::File::open(from.join("album"))
+            .unwrap()
+            .set_times(times)
+            .unwrap();
+        TEST_CROSS_DEVICE.with(|c| c.set(true));
+        let history = crate::undo::History::default();
+        let (moved, steps) = crate::undo::capture(|| {
+            let items = [(from.join("album"), None)];
+            paste_files(&items, &to, true, Conflict::Fail, || false)
+        });
+        crate::undo::remember(&history, steps);
+        let there = (
+            !from.join("album").exists(),
+            to.join("album/one.jpg").exists(),
+        );
+        let mode = fs::metadata(to.join("album/one.jpg")).unwrap().mode() & 0o777;
+        let time = fs::metadata(to.join("album")).unwrap().modified().unwrap();
+        let undone = crate::undo::run(&history);
+        let back = (fs::read(&file).ok(), !to.join("album").exists());
+        let redone = crate::undo::redo(&history);
+        let again = (
+            !from.join("album").exists(),
+            to.join("album/one.jpg").exists(),
+        );
+        TEST_CROSS_DEVICE.with(|c| c.set(false));
+        moved.unwrap();
+        undone.unwrap();
+        redone.unwrap();
+        assert_eq!((there, again), ((true, true), (true, true)));
+        assert_eq!((mode, time), (0o644, old));
+        assert_eq!(back, (Some(b"one".to_vec()), true));
+    }
+    /// The item there comes back if what was to replace it can't be moved.
+    #[test]
+    fn what_was_to_be_replaced_comes_back_if_nothing_takes_its_place() {
+        let t = tempdir().unwrap();
+        let (from, to) = (t.path().join("from"), t.path().join("to"));
+        for dir in [&from, &to] {
+            fs::create_dir(dir).unwrap();
+            fs::write(
+                dir.join("a.txt"),
+                dir.file_name().unwrap().as_encoded_bytes(),
+            )
+            .unwrap();
+        }
+        let may = |mode| fs::set_permissions(&from, fs::Permissions::from_mode(mode)).unwrap();
+        may(0o500);
+        let (result, steps) = with_trash(&t.path().join("data/Trash"), || {
+            crate::undo::capture(|| {
+                let items = [(from.join("a.txt"), None)];
+                paste_files(&items, &to, true, Conflict::Replace, || false)
+            })
+        });
+        may(0o700);
+        assert!(result.is_err());
+        assert_eq!(fs::read(to.join("a.txt")).unwrap(), b"to");
+        assert_eq!(fs::read(from.join("a.txt")).unwrap(), b"from");
+        assert!(steps.is_empty());
     }
     #[test]
     fn one_of_several_items_can_be_skipped() {

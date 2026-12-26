@@ -3,12 +3,11 @@
 use super::{Content, HEADER, Lines, MARGIN, QuickView, Room, dark, down, edit::BLUE};
 use crate::{Cmd, design::icon, view::Scroll};
 use jellyfiche_core::{
-    extract,
     inside::{self, Inside},
+    names,
+    reading::{self, Reading},
     sheets::{self, Sheet},
-    solid,
     volumes::volume_size,
-    words,
 };
 use skaera::widgets::{Button, ButtonSize, Style, Toggle, ToggleGroup};
 use skaera::{
@@ -51,7 +50,7 @@ impl Rows {
                     true => "folder",
                     false => crate::file_types::icon(&key),
                 },
-                name: row.name.into(),
+                name: names::label(row.name.as_ref()).into(),
                 depth: row.depth,
                 size: row.size.map(volume_size),
             }
@@ -160,34 +159,47 @@ pub(super) fn read(path: &Path, directory: bool) -> Option<Made> {
             Err(error) => nothing(&error.to_string()),
         });
     }
-    if sheets::reads(&key) || matches!(&*key, "CSV" | "TSV") {
-        let sheets = match sheets::reads(&key) {
-            true => sheets::read(path).ok()?,
-            false => vec![sheets::values(&crate::quick_text(path).ok()?.0)],
-        };
-        let filled = sheets.iter().any(|sheet| !sheet.rows.is_empty());
-        return filled.then(|| Made::Table(Box::new(Table::new(sheets))));
+    let read = if matches!(&*key, "CSV" | "TSV") {
+        Reading::Sheets(vec![sheets::values(&crate::quick_text(path).ok()?.0)])
+    } else if !reading::reads(path) {
+        return None;
+    } else if cfg!(test) {
+        reading::read_here(path).ok()?
+    } else {
+        reading::read("/proc/self/exe".as_ref(), path).ok()?
+    };
+    match read {
+        Reading::Sheets(sheets) => {
+            let filled = sheets.iter().any(|sheet| !sheet.rows.is_empty());
+            filled.then(|| Made::Table(Box::new(Table::new(sheets))))
+        }
+        Reading::Words(text, cut) => (!text.is_empty()).then(|| {
+            let mut lines = Lines::new(&text, cut);
+            lines.prose = true;
+            Made::Text(Box::new(lines))
+        }),
+        Reading::Model(picture) => Some(Made::Picture(picture)),
+        Reading::Package(package) => {
+            let size = std::fs::metadata(path).map_or(0, |about| about.len());
+            let version = format!("Version {}, {}", line(&package.version), volume_size(size));
+            Some(Made::Package(
+                line(&package.name),
+                line(&package.about),
+                version,
+            ))
+        }
+        Reading::Inside(inside) => {
+            (!inside.rows.is_empty()).then(|| Made::Rows(Box::new(Rows::new(inside))))
+        }
     }
-    if words::reads(&key) {
-        let (text, cut) = words::read(path).ok().filter(|read| !read.0.is_empty())?;
-        let mut lines = Lines::new(&text, cut);
-        lines.prose = true;
-        return Some(Made::Text(Box::new(lines)));
-    }
-    if solid::draws(&key) {
-        return solid::draw(path).ok().map(Made::Picture);
-    }
-    if key == "DEB" {
-        let package = inside::package(path).ok()?;
-        let size = std::fs::metadata(path).map_or(0, |about| about.len());
-        let version = format!("Version {}, {}", package.version, volume_size(size));
-        return Some(Made::Package(package.name, package.about, version));
-    }
-    if extract::supported(name) {
-        let inside = inside::archive(path).ok()?;
-        return (!inside.rows.is_empty()).then(|| Made::Rows(Box::new(Rows::new(inside))));
-    }
-    None
+}
+/// What a file says of itself, short enough for a line, and with nothing in it
+/// that turns the words round it about.
+fn line(words: &str) -> String {
+    let plain = words.chars().filter(|letter| {
+        !letter.is_control() && !matches!(letter, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    });
+    plain.take(200).collect()
 }
 /// What's said of a file that can't be shown: its type and how large it is.
 pub(super) fn plainly(path: &Path, kind: &str) -> String {
@@ -275,7 +287,14 @@ impl QuickView {
             .into_any_element()
     }
     /// A button over the foot that does what's most wanted with a file.
-    pub(super) fn does(&self, label: &'static str, cmd: Cmd, cx: &mut Context<Self>) -> AnyElement {
+    /// `shows`, it's on the file shown, rather than one beside it.
+    pub(super) fn does(
+        &self,
+        label: &'static str,
+        cmd: Cmd,
+        shows: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let button = Button::new("quick-does")
             .label(label)
             .pill()
@@ -284,7 +303,7 @@ impl QuickView {
             .on_click(cx.listener(move |view, _, w, cx| view.send(cmd.clone(), w, cx)))
             .build(&dark(cx))
             .debug_selector(|| "quick-does".into());
-        self.ring
+        self.ring_for(shows)
             .control(button, "quick-does".into(), 22., cx)
             .into_any_element()
     }
@@ -352,7 +371,7 @@ impl QuickView {
                 (!trashed && !entry.link).then_some(("Extract", extract))
             }
         };
-        let does = does.map(|(label, cmd)| self.does(label, cmd, cx));
+        let does = does.map(|(label, cmd)| self.does(label, cmd, shows, cx));
         let height = (count + usize::from(rows.more)) as f32 * tall;
         self.scrolled(&page.scroll, height, shown, does, style)
     }
@@ -413,6 +432,14 @@ impl QuickView {
                         let until = mark.end.min(within.end);
                         (from < until).then(|| (from - begun..until - begun, *lit))
                     });
+                    // A heading's over its numbers, which end their column.
+                    let mut under = sheet.rows[1..].iter().take(8);
+                    let number = match heads {
+                        true => under
+                            .find_map(|row| row.get(column).filter(|cell| !cell.is_empty()))
+                            .is_some_and(|cell| is_number(cell)),
+                        false => is_number(words),
+                    };
                     // On one line, whatever it's in the cell.
                     let line = words.replace(['\n', '\r', '\t'], " ");
                     let line = StyledText::new(line).with_highlights(marks);
@@ -425,7 +452,7 @@ impl QuickView {
                             .px(px(PAD))
                             .flex()
                             .items_center()
-                            .when(is_number(words), |cell| cell.justify_end())
+                            .when(number, |cell| cell.justify_end())
                             .child(div().min_w_0().truncate().child(line)),
                     )
                 });
@@ -449,22 +476,22 @@ impl QuickView {
             shown.push(self.cut(count, tall, MARGIN + PAD, style));
         }
         let height = (count + usize::from(sheet.cut)) as f32 * tall;
-        let sheets = (table.sheets.len() > 1).then(|| self.sheets(table, cx));
+        let sheets = (table.sheets.len() > 1).then(|| self.sheets(table, shows, cx));
         self.scrolled(&page.scroll, height, shown, sheets, style)
     }
     /// The names of its sheets, to go from one to another.
-    fn sheets(&self, table: &Table, cx: &mut Context<Self>) -> AnyElement {
+    fn sheets(&self, table: &Table, shows: bool, cx: &mut Context<Self>) -> AnyElement {
         let mut style = dark(cx);
         style.accent = skaera::rgb(BLUE).into();
         let group = table.sheets.iter().enumerate();
         let group = group.fold(
             ToggleGroup::new("quick-sheets").round(),
             |group, (at, sheet)| {
-                let name = sheet.name.clone();
+                let name = line(&sheet.name);
                 group.toggle(Toggle::new(format!("quick-sheet-{at}"), name))
             },
         );
-        let ring = self.ring.clone();
+        let ring = self.ring_for(shows);
         let group = group
             .label("Sheets")
             .active(table.at)
@@ -504,7 +531,9 @@ impl QuickView {
             return false;
         };
         if event.touch_phase != skaera::TouchPhase::Moved {
-            return std::mem::take(&mut table.along);
+            // Whoever had its start hears its end too.
+            table.along = false;
+            return false;
         }
         let by = event.delta.pixel_delta(px(20.)).map(f32::from);
         // With Shift, a wheel that only goes up and down goes along.
@@ -523,6 +552,17 @@ impl QuickView {
         // A wheel has no fingers to lift.
         table.along = matches!(event.delta, skaera::ScrollDelta::Pixels(_));
         table.across = to;
+        cx.notify();
+        true
+    }
+    /// Shift with an arrow key goes along one. Whether a table shows.
+    pub(super) fn step_table(&mut self, on: bool, cx: &mut Context<Self>) -> bool {
+        let (room, scale) = (self.room, self.zoom.now().scale);
+        let Content::Table(table) = &mut self.page.content else {
+            return false;
+        };
+        let by = room.width * if on { 0.5 } else { -0.5 };
+        table.across = (table.across + by).clamp(0., table.over(room, scale));
         cx.notify();
         true
     }

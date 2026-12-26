@@ -388,3 +388,61 @@ fn a_swipe_to_recent_shows_its_files_as_it_comes(cx: &mut TestAppContext) {
     assert!(w.debug_bounds("recent-swiped").is_none());
     assert_eq!(w.debug_bounds("recent-page").unwrap(), there);
 }
+
+/// Both pages of a slide have a Back button. The focus is on the one coming
+/// in, only (Skaera checks as it draws that one control has it).
+#[skaera::test]
+fn the_page_a_slide_leaves_shares_no_focus_with_the_next(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let phone = size(px(390.), px(800.));
+    let (browser, w) = inside_child(cx, root.path(), phone, 0.);
+    fs::create_dir(root.path().join("child/deeper")).unwrap();
+    go(w, &browser, root.path().join("child"));
+    // The slide stays where it starts: the test's window runs no frames.
+    w.update(|win, c| {
+        c.set_animations_enabled(true);
+        browser.update(c, |s, c| {
+            s.animations = true;
+            s.dispatch(Cmd::Go(root.path().join("child/deeper")), win, c);
+            assert!(s.page_slide.is_some());
+        });
+    });
+    w.run_until_parked();
+    w.update(|win, c| {
+        let ring = browser.read(c).ring.clone();
+        ring.existing(&"page-back".into()).unwrap().focus(win);
+    });
+    draw(w);
+    let named = w
+        .a11y_focused()
+        .and_then(|node| node.label().map(str::to_owned));
+    assert_eq!(named.as_deref(), Some("Back"));
+    w.update(|_, c| assert!(browser.read(c).page_slide.is_some()));
+}
+
+/// Nor does one a swipe uncovers: its header has the same controls.
+#[skaera::test]
+fn the_page_a_swipe_uncovers_shares_no_focus_with_the_one_shown(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let (browser, w) = inside_child(cx, root.path(), size(px(1000.), px(500.)), 0.);
+    go(w, &browser, root.path().join("child"));
+    let mut clock = TestClock::freeze();
+    let pages = w.debug_bounds("swiped-page").unwrap();
+    let step = f32::from(pages.size.width) / 10.;
+    fingers(w, &mut clock, pages.center(), &[(step, 0.); 3]);
+    assert!(w.debug_bounds("departing-child").is_some());
+    let focused = |w: &mut VisualTestContext| {
+        w.update(|win, c| {
+            let ring = browser.read(c).ring.clone();
+            ring.existing(&"location".into()).unwrap().is_focused(win)
+        })
+    };
+    w.update(|win, c| {
+        let ring = browser.read(c).ring.clone();
+        ring.existing(&"location".into()).unwrap().focus(win);
+    });
+    draw(w);
+    assert!(focused(w));
+    lift(w, &mut clock, pages.center());
+    assert!(focused(w));
+}

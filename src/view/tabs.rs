@@ -81,6 +81,18 @@ impl KeptTab {
 }
 
 impl Browser {
+    /// The tabs not shown that were left in one of `places` go to `home`.
+    pub(crate) fn leave_behind(&mut self, places: &[PathBuf]) {
+        let home = self.home.clone();
+        let behind = self.tabs.all.iter_mut();
+        for kept in behind.filter_map(|tab| tab.kept.as_mut()) {
+            let path = &kept.here.path;
+            if places.iter().any(|place| path.starts_with(place)) {
+                *kept = KeptTab::new(home.clone(), &kept.here);
+            }
+        }
+    }
+
     /// Whether the strip of tabs shows: with more than one, and not at phone
     /// width, whose tabs are its pages.
     pub(crate) fn tabs_shown(&self) -> bool {
@@ -286,6 +298,10 @@ impl Browser {
 
     /// Moves a tab along the strip.
     fn move_tab(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        // One may have closed since the strip was drawn.
+        if from.max(to) >= self.tabs.count() {
+            return;
+        }
         let shown = self.tabs.id(self.tabs.shown);
         let tab = self.tabs.all.remove(from);
         self.tabs.all.insert(to, tab);
@@ -303,11 +319,10 @@ impl Browser {
                 if here.recent {
                     return (tab.id, "Recent".into(), "clock");
                 }
-                if self.trash_view.as_ref() == Some(&here.path) {
-                    return (tab.id, "Trash".into(), "trash-2");
-                }
                 let icon = if here.path == self.home {
                     "house"
+                } else if self.is_trash(&here.path) {
+                    "trash-2"
                 } else {
                     let place = self.places.iter().find(|place| place.path == here.path);
                     place.map_or("folder", |place| place.icon)
@@ -347,8 +362,12 @@ impl Browser {
             return None;
         }
         let style = cx.global::<skaera::widgets::Style>().clone();
-        let bar = self
-            .tab_labels()
+        let labels = self.tab_labels();
+        // By number: two clicks can come before the strip's drawn again, and
+        // the second still means the tab it was on.
+        let ids: Rc<[u64]> = labels.iter().map(|(id, ..)| *id).collect();
+        let closing = ids.clone();
+        let bar = labels
             .into_iter()
             .fold(
                 TabBar::new(self.tab_strip_id(), &self.tabs.bar, width),
@@ -358,12 +377,12 @@ impl Browser {
             .touch(self.touch)
             .label("Folders")
             .list_open(self.menu_button_open(LIST))
-            .on_activate(cx.listener(|s, index: &usize, w, cx| {
-                s.show_tab(s.tabs.id(*index), w, cx);
+            .on_activate(cx.listener(move |s, index: &usize, w, cx| {
+                s.show_tab(ids[*index], w, cx);
                 s.focus.focus(w);
             }))
-            .on_close(cx.listener(|s, index: &usize, w, cx| {
-                s.close_tab(s.tabs.id(*index), w, cx);
+            .on_close(cx.listener(move |s, index: &usize, w, cx| {
+                s.close_tab(closing[*index], w, cx);
             }))
             .on_move(
                 cx.listener(|s, (from, to): &(usize, usize), _, cx| s.move_tab(*from, *to, cx)),

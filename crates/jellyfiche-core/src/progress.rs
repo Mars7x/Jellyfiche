@@ -59,13 +59,26 @@ pub enum Answer {
     Retry,
     Stop,
 }
+/// What an item was left out of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Doing {
+    Copying,
+    Moving,
+    /// There's no trying it again.
+    Extracting,
+}
+impl Doing {
+    pub(crate) fn of(moving: bool) -> Self {
+        if moving { Self::Moving } else { Self::Copying }
+    }
+}
 /// An item left out of a copy or move, and what it takes to try it again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Skipped {
     pub source: PathBuf,
     /// The folder it was going into.
     pub into: PathBuf,
-    pub moving: bool,
+    pub doing: Doing,
     pub reason: String,
 }
 

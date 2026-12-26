@@ -2,6 +2,7 @@
 use super::browser::*;
 use super::quick_text;
 use crate::{Browser, Cmd, Surface};
+use jellyfiche_core::selection::ItemIdentity;
 use skaera::{TestAppContext, VisualTestContext};
 use std::{fs, time::Duration};
 #[skaera::test]
@@ -472,7 +473,16 @@ fn quick_look_from_search_steps_results_and_returns_to_them(cx: &mut TestAppCont
     until(w, |w| {
         w.update(|_, c| browser.read(c).search_hits.len() == 2)
     });
-    w.simulate_keystrokes("down space");
+    w.simulate_keystrokes("down");
+    w.update(|_, c| {
+        browser.update(c, |s, _| {
+            let hit = s.search_hits[0].clone();
+            let path = root.path().join(&hit.path);
+            s.search_selected
+                .pick_only(Some(ItemIdentity::new(path, hit.inode)));
+        })
+    });
+    w.simulate_keystrokes("space");
     w.run_until_parked();
     let shown = |w: &mut VisualTestContext| {
         w.update(|_, c| match &browser.read(c).surface {
@@ -499,6 +509,9 @@ fn quick_look_from_search_steps_results_and_returns_to_them(cx: &mut TestAppCont
         assert_eq!(s.search_text, "note");
         assert_eq!(s.search_hits.len(), 2);
         assert_eq!(s.result_index, Some(1));
+        // It's the one chosen now, for what's done next.
+        let chosen: Vec<_> = s.search_selected.keys().collect();
+        assert_eq!(chosen, [&root.path().join("deep/note-b.txt")]);
     });
 }
 #[skaera::test]
@@ -629,6 +642,85 @@ fn search_toggle_refocus_and_file_activation(cx: &mut TestAppContext) {
     w.update(|_, c| assert!(browser.read(c).surface.is_none()));
     w.simulate_click(magnifier, Default::default());
     w.update(|_, c| assert!(matches!(browser.read(c).surface, Some(Surface::Search))));
+}
+#[skaera::test]
+fn a_result_that_isnt_trashed_is_found_again(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("note.txt"), []).unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().to_owned(), w, c));
+    until(w, |w| w.update(|_, c| browser.read(c).entries.len() == 1));
+    w.simulate_keystrokes("ctrl-f n o t e");
+    w.cx.executor().advance_clock(Duration::from_millis(120));
+    until(w, |w| {
+        w.update(|_, c| browser.read(c).search_hits.len() == 1)
+    });
+    w.update(|w, c| {
+        browser.update(c, |s, c| {
+            s.trash_home = Some(home.path().join("Trash"));
+            // Another file has taken its name since: it isn't trashed.
+            let hit = &mut s.search_hits[0];
+            hit.inode += 1;
+            let items = vec![(root.path().join(&hit.path), hit.inode)];
+            s.dispatch(Cmd::TrashPaths(items.into()), w, c);
+            assert!(s.search_hits.is_empty());
+        })
+    });
+    until(w, |w| w.update(|_, c| !browser.read(c).busy));
+    w.cx.executor().advance_clock(Duration::from_millis(120));
+    until(w, |w| {
+        w.update(|_, c| browser.read(c).search_hits.len() == 1)
+    });
+    assert!(root.path().join("note.txt").exists());
+}
+#[skaera::test]
+fn a_space_before_the_next_word_finds_what_was_found(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir(root.path().join("sub")).unwrap();
+    for name in ["report-1.txt", "sub/report-2.txt", "other.txt"] {
+        fs::write(root.path().join(name), []).unwrap();
+    }
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().to_owned(), w, c));
+    until(w, |w| w.update(|_, c| browser.read(c).entries.len() == 3));
+    w.simulate_keystrokes("ctrl-f space");
+    // Nothing's looked for yet.
+    w.update(|_, c| assert!(!browser.read(c).showing_results()));
+    w.simulate_keystrokes("r e p o r t space");
+    w.cx.executor().advance_clock(Duration::from_millis(120));
+    until(w, |w| {
+        w.update(|_, c| browser.read(c).search_hits.len() == 2)
+    });
+    // It's kept as it was typed.
+    w.update(|_, c| assert_eq!(browser.read(c).search_text, " report "));
+}
+#[skaera::test]
+fn another_name_for_a_trashed_file_stays_among_the_results(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let (one, two) = (
+        root.path().join("note-a.txt"),
+        root.path().join("note-b.txt"),
+    );
+    fs::write(&one, []).unwrap();
+    fs::hard_link(&one, &two).unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().to_owned(), w, c));
+    until(w, |w| w.update(|_, c| browser.read(c).entries.len() == 2));
+    w.simulate_keystrokes("ctrl-f n o t e");
+    w.cx.executor().advance_clock(Duration::from_millis(120));
+    until(w, |w| {
+        w.update(|_, c| browser.read(c).search_hits.len() == 2)
+    });
+    w.update(|w, c| {
+        browser.update(c, |s, c| {
+            s.trash_home = Some(home.path().join("Trash"));
+            let items = vec![(one.clone(), s.search_hits[0].inode)];
+            s.dispatch(Cmd::TrashPaths(items.into()), w, c);
+            assert_eq!(s.search_hits.len(), 1);
+            assert!(two.ends_with(&s.search_hits[0].path));
+        })
+    });
+    until(w, |w| w.update(|_, c| !browser.read(c).busy));
+    assert!(!one.exists() && two.exists());
 }
 #[skaera::test]
 fn ctrl_a_chooses_every_search_result_outside_the_field(cx: &mut TestAppContext) {

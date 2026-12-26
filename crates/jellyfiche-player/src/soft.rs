@@ -111,6 +111,7 @@ impl Soft {
             first: None,
             references: 0,
             some: false,
+            missed: 0,
         };
         let stopped = stop.clone();
         std::thread::Builder::new()
@@ -309,6 +310,8 @@ struct Work {
     references: u8,
     /// A frame has come out.
     some: bool,
+    /// How many packets have been too damaged to read.
+    missed: u32,
 }
 impl Work {
     fn decode(&mut self, given: Given) -> io::Result<()> {
@@ -316,6 +319,12 @@ impl Work {
         let done = self.with(&mut decoder, given);
         self.decoder = decoder;
         done
+    }
+    /// A packet was too damaged to read. That's a blemish, unless nothing
+    /// has come of the first few.
+    fn gives_up(&mut self) -> bool {
+        self.missed += 1;
+        !self.some && self.missed >= 8
     }
     fn with(&mut self, decoder: &mut Decoder, given: Given) -> io::Result<()> {
         let Some(packet) = given.packet else {
@@ -338,7 +347,6 @@ impl Work {
             }
             self.references += 1;
         }
-        let broken = |_| io::ErrorKind::InvalidData;
         match decoder {
             Decoder::H264 {
                 decoder,
@@ -373,7 +381,10 @@ impl Work {
                 }
             }
             Decoder::Vp9(decoder) => {
-                decoder.push(&packet.bytes, Some(at)).map_err(broken)?;
+                let pushed = decoder.push(&packet.bytes, Some(at));
+                if pushed.is_err() && self.gives_up() {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
                 while let Ok(frame) = decoder.next_frame() {
                     self.vp9(&frame)?;
                 }
@@ -415,12 +426,17 @@ impl Work {
                     bit_depth: Some(10),
                     threads: false,
                 };
-                match kept {
+                let made = match kept {
                     Some(frame) => prores::decode_frame_into(&packet.bytes, &options, frame),
                     None => prores::decode_frame_with(&packet.bytes, &options)
                         .map(|frame| *kept = Some(Box::new(frame))),
+                };
+                if let Err(error) = made {
+                    return match self.gives_up() {
+                        true => Err(io::Error::other(error)),
+                        false => Ok(()),
+                    };
                 }
-                .map_err(io::Error::other)?;
                 if let Some(frame) = kept {
                     let across = usize::from(frame.chroma == prores::ChromaFormat::Yuv422);
                     let wide = frame.chroma_width() as usize;

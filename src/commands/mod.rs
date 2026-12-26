@@ -190,6 +190,7 @@ impl Browser {
                 self.close(w);
                 self.slide_page(-1.);
                 self.browse_root = true;
+                self.browse_free_for.clear();
                 self.list_over = true;
                 self.focus.focus(w);
                 cx.notify();
@@ -213,10 +214,20 @@ impl Browser {
                 } else {
                     // On its own tab, Browse goes back to its list.
                     self.browse_root = true;
+                    self.browse_free_for.clear();
                     self.list_over = false;
                 }
                 self.slide_page(0.);
                 self.focus.focus(w);
+                cx.notify();
+            }
+            // These aren't there at once: a drive is mounted first. The list
+            // stays until they are.
+            Cmd::BrowseOpen(cmd) if self.opens_late(&cmd) => {
+                self.browse_root = false;
+                self.dispatch(*cmd, w, cx);
+                self.browse_root = true;
+                self.browse_free_for.clear();
                 cx.notify();
             }
             Cmd::BrowseOpen(cmd) => {
@@ -341,10 +352,11 @@ impl Browser {
                 };
                 let subject = match &*items {
                     [(path, _)] => label(path.file_name().unwrap_or_default()),
-                    _ => format!("{} items", items.len()),
+                    _ => properties::items(items.len()),
                 };
-                let gone: std::collections::HashSet<u64> =
-                    items.iter().map(|(_, inode)| *inode).collect();
+                // By path: another name for the same file stays.
+                let gone: std::collections::HashSet<PathBuf> =
+                    items.iter().map(|(path, _)| path.clone()).collect();
                 let cancel = self.cancel.clone();
                 self.operation_with_feedback(
                     format!("Moving {subject} to Trash"),
@@ -374,11 +386,13 @@ impl Browser {
                 // The results are gone; drop them from the list. The picks
                 // stay when they weren't what went.
                 let picked = self.picked_paths();
-                if !self.select || picked.iter().any(|(_, inode)| gone.contains(inode)) {
+                if !self.select || picked.iter().any(|(path, _)| gone.contains(path)) {
                     self.search_selected.clear();
                     self.leave_select();
                 }
-                self.search_hits.retain(|h| !gone.contains(&h.inode));
+                let here = self.here().path.clone();
+                self.search_hits
+                    .retain(|h| !gone.contains(&here.join(&h.path)));
                 self.result_index = self
                     .result_index
                     .filter(|_| self.keyboard && !self.search_hits.is_empty())
@@ -406,14 +420,35 @@ impl Browser {
                 let Some((at, e)) = self.quick_next(current, step) else {
                     return;
                 };
-                // The keyboard is on it once this closes.
+                // The keyboard is on it once this closes. If the one it came
+                // from was chosen, alone, it is instead: what's done next is
+                // to the one last seen.
+                let (was, tick) = ((current.name.clone(), current.inode), self.select);
                 if let Some(saved) = self.quick_search.as_mut() {
                     saved.index = Some(at);
+                    if !saved.select
+                        && let [chosen] = &mut saved.selected[..]
+                        && *chosen == (saved.path.join(&was.0), was.1)
+                    {
+                        *chosen = (saved.path.join(&e.name), e.inode);
+                    }
                 } else if self.here().recent {
+                    let was = ItemIdentity::new(Path::new(&was.0), was.1);
+                    if !tick
+                        && self.recent_selected.len() == 1
+                        && self.recent_selected.contains(was)
+                    {
+                        self.pick_only(crate::view::item::Source::Recent(at), Some(&e));
+                    }
                     self.recent_focus = Some(at);
                     // In sight, for it to go back into.
                     self.reveal_recent(at);
                 } else {
+                    let selected = &self.here().selected;
+                    let was = ItemIdentity::new(was.0.as_os_str(), was.1);
+                    if !tick && selected.len() == 1 && selected.contains(was) {
+                        self.pick_only(crate::view::item::Source::Folder, Some(&e));
+                    }
                     self.here_mut().focus = Some(e.name.clone());
                     self.reveal_row(at / self.cols.max(1), false);
                 }
@@ -422,7 +457,7 @@ impl Browser {
                 cx.notify();
             }
             Cmd::Pin(paths) => {
-                let paths: Vec<_> = paths.into_iter().filter(|p| self.can_pin(p)).collect();
+                let paths: Vec<_> = paths.into_iter().filter(|p| self.may_pin(p)).collect();
                 if paths.is_empty() {
                     return;
                 }
@@ -553,6 +588,25 @@ impl Browser {
                     }
                 }
                 self.open(Surface::Inspect(e), w, cx)
+            }
+            Cmd::InspectPlace(path) => {
+                // Away from the window: a drive may be asleep, or a share gone.
+                let read = cx
+                    .background_executor()
+                    .spawn(async move { properties_entry(&path) });
+                cx.spawn_in(w, async move |this, cx| {
+                    let read = read.await;
+                    let _ = this.update_in(cx, |s, w, cx| {
+                        match read {
+                            // Something else was opened meanwhile.
+                            _ if s.surface.as_ref().is_some_and(Surface::is_dialog) => {}
+                            Ok(entry) => s.open(Surface::Inspect(entry), w, cx),
+                            Err(error) => s.trouble = Some(error.to_string()),
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
             }
             Cmd::Location => {
                 if matches!(self.surface, Some(Surface::Location))
@@ -730,8 +784,14 @@ impl Browser {
                     }
                 };
                 stop(&self.operations);
+                self.checking.clear();
+                self.clashes.clear();
                 if let Some(pane) = &self.pane {
-                    stop(&pane.read(cx).operations);
+                    pane.update(cx, |pane, _| {
+                        stop(&pane.operations);
+                        pane.checking.clear();
+                        pane.clashes.clear();
+                    });
                 }
             }
             Cmd::SelectAll if self.here().recent => {
@@ -849,4 +909,17 @@ impl Browser {
             w.remove_window()
         }
     }
+}
+/// An entry Properties can open for a sidebar folder. It is named by its full
+/// path, which Properties joins onto the current folder unchanged.
+fn properties_entry(path: &Path) -> std::io::Result<Entry> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(path)?;
+    Ok(Entry {
+        name: path.as_os_str().to_os_string(),
+        inode: meta.ino(),
+        directory: meta.is_dir(),
+        link: meta.is_symlink(),
+        version: None,
+    })
 }

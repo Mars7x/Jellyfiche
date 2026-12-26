@@ -110,8 +110,10 @@ The UI thread never touches the filesystem while drawing.
   are more.
 - Only the items in view are built. Previews are asked for as items come into
   view, and dropped from the queue as they leave it.
-- One inotify watch follows the folder shown. Network filesystems don't report
-  changes, so they are read again every 3 seconds.
+- One inotify watch follows the folder shown (`folder_watch.rs`). Network filesystems
+  don't report changes, so they are read again every 3 seconds.
+- Settings change in the window at once and are written on a thread, one after
+  another. Closing waits for the last (`finish_saving`).
 - Work that's no longer wanted is dropped when it reports. A call already stuck
   in the kernel can't be stopped.
 
@@ -176,7 +178,7 @@ whole again. HDR video is converted to normal range.
 | MP4 and MOV containers | Jellyfiche's own reader, `mp4.rs` |
 | MKV and WebM containers | `matroska-demuxer` for what's in them, and `matroska.rs` for the packets |
 | SVG, without linked or embedded pictures | `resvg` |
-| Windows program icons | `object` and `image` |
+| Windows program icons | Jellyfiche's own reader, `exe_icon.rs`, and `image` |
 | PDFs' first pages | `pdf.rs`, by the worker that draws them for Quick look |
 | Album covers, AppImage icons, camera raw | `embedded.rs`, `raw_preview.rs` |
 
@@ -186,6 +188,9 @@ whole again. HDR video is converted to normal range.
   again without the list, and what's there is looked for.
 - A `.ts` is TypeScript or a recording, which its first bytes tell. A worker is only
   started for a recording. One needs H.264 for a preview.
+- What's in an archive, a document, a spreadsheet, a package or a 3D model is read by a
+  worker too (`reading.rs`), with 1 GiB of memory and 12 seconds. An archive in
+  several parts is read in Jellyfiche itself, as a worker gets only one file.
 - From phones, cameras and servers, files are fetched two at a time, and one that
   failed isn't tried again. A video over 40 MB from a camera gets no preview.
 - Previews are kept in `~/.cache/jellyfiche/thumbnails/v2/large`. Past 512 MB, the
@@ -264,6 +269,7 @@ frame, and each part below is on a thread of its own.
 | Decoding by the processor | `soft.rs` |
 | Choosing between the two | `decode.rs` |
 | Sound, and speed without a change of pitch | `sound.rs`, `stretch.rs` |
+| The desktop's sound server | `pulse.rs` |
 | The small pictures a video is trimmed on | `strip.rs` |
 | The frames round a finger on the seek bar | `reel.rs` |
 | Subtitles | `subtitles.rs` |
@@ -321,7 +327,7 @@ frame, and each part below is on a thread of its own.
   of each frame as it shows. The controls are drawn again once a second.
 - A pointer over the bar has the reel's decoder opened, so a press has a picture at
   once. A finger on the screen gives no such notice.
-- The bar has 32 small pictures of the whole film, however wide it is (`film.rs`).
+- The bar has 32 small pictures of the whole film, however wide it is (`strip.rs`).
   They come spread over all of it first and fade in, and once kept are there from the
   start. Quick look makes those of the videos on either side ahead, and no others.
   Opened up, the bar uses the frames `reel.rs` has.
@@ -335,7 +341,11 @@ frame, and each part below is on a thread of its own.
   HDR, so six seconds of that at 60 frames a second take about two. The frames on the
   way show until then.
 - Trimming keeps the frames as they are. A part that begins between keyframes keeps
-  those before it, and an edit list hides them.
+  those before it, and an edit list hides them. Both ends are moved to where a frame of
+  the picture begins, and every track is cut there.
+- An index can say it has thousands of millions of frames in a few bytes. No track has
+  more than `SAMPLES`.
+- After its last try fails, a player waits. Play, or going somewhere, opens it again.
 - Unlike previews, this runs in Jellyfiche's own process. Its decoders are Rust, and one
   that panics ends its thread and the playing, and not the app.
 

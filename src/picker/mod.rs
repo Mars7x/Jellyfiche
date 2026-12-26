@@ -70,6 +70,8 @@ pub(crate) struct Setup {
     pub memory: Option<PathBuf>,
     /// The folder the app usually uses ([`usual`]).
     pub usual: Option<PathBuf>,
+    /// The folder the app suggests, if it's there.
+    pub suggested: Option<PathBuf>,
 }
 
 /// The drives there are, kept up to date for as long as the picker runs.
@@ -112,6 +114,7 @@ impl Setup {
             lately: Vec::new(),
             memory: usual::file(),
             usual: None,
+            suggested: ask.folder.clone().filter(|folder| folder.is_dir()),
             home,
         };
         if recent::history_enabled() == Some(false)
@@ -248,10 +251,9 @@ impl Picker {
             let _ = withdrawn.recv().await;
             let _ = this.update_in(cx, |s: &mut Self, window, cx| s.cancel(window, cx));
         });
-        let folder = ask
-            .folder
+        let folder = setup
+            .suggested
             .clone()
-            .filter(|folder| folder.is_dir())
             .or_else(|| setup.usual.clone())
             .or_else(|| setup.downloads.clone())
             .unwrap_or_else(|| setup.home.clone());
@@ -582,13 +584,14 @@ impl Picker {
     fn choose_through(&mut self, to: usize, cx: &mut Context<Self>) {
         let from = self.anchor.unwrap_or(to);
         let mut chosen = self.chosen.clone();
+        let had: HashSet<_> = self.chosen.iter().map(|path| path.as_os_str()).collect();
         for entry in self
             .entries
             .iter()
             .take(from.max(to) + 1)
             .skip(from.min(to))
         {
-            if self.choosable(entry) && !self.is_chosen(entry) {
+            if self.choosable(entry) && !had.contains(&*entry.name) {
                 chosen.push(entry.name.clone().into());
             }
         }
@@ -641,7 +644,7 @@ impl Picker {
         let (Some(field), Some(name)) = (&self.name, path.file_name()) else {
             return;
         };
-        let name = crate::names::label(name);
+        let name = request::written(name);
         field.update(cx, |field, cx| field.set_text(name, cx));
         self.focus_name(window, cx);
         cx.notify();

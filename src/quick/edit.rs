@@ -21,7 +21,14 @@ use skaera::{
     MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollWheelEvent, Size, TouchPhase,
     Window, canvas, div, fill, point, prelude::*, px, size, white,
 };
-use std::{f32::consts::FRAC_PI_2, time::Instant};
+use std::{
+    f32::consts::FRAC_PI_2,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
 
 /// How long a turn takes, springing a little past and back.
 const TURN: f32 = 0.55;
@@ -92,7 +99,7 @@ pub(super) struct Editing {
     pub(super) place: Bounds<Pixels>,
     /// Where a finger that drags it has got to.
     finger: Option<Point<Pixels>>,
-    pub(super) saving: bool,
+    pub(super) saving: Option<Arc<AtomicBool>>,
 }
 impl Editing {
     fn new(playing: Option<&Playing>, animate: bool) -> Self {
@@ -110,7 +117,7 @@ impl Editing {
             crop: playing.is_none().then(Crop::new),
             place: Bounds::default(),
             finger: None,
-            saving: false,
+            saving: None,
         }
     }
     pub(super) fn change(&self) -> Option<Change> {
@@ -125,7 +132,11 @@ impl Editing {
             let (from, until) = trim.part();
             Edit {
                 from: (from * 1e9) as i64,
-                until: (until * 1e9) as i64,
+                // Sound that goes on after the last frame stays with it.
+                until: match trim.to_the_end() {
+                    true => i64::MAX / 4,
+                    false => (until * 1e9) as i64,
+                },
                 turn,
             }
         });
@@ -172,7 +183,12 @@ impl QuickView {
     pub(crate) fn change(&self) -> Option<Change> {
         self.edit.as_ref()?.change()
     }
-    pub(crate) fn saving(&mut self, saving: bool, cx: &mut Context<Self>) {
+    /// What's being saved isn't changed meanwhile.
+    pub(super) fn is_saving(&self) -> bool {
+        self.edit.as_ref().is_some_and(|edit| edit.saving.is_some())
+    }
+    /// It's being saved, until `saving` is set or it's done.
+    pub(crate) fn saving(&mut self, saving: Option<Arc<AtomicBool>>, cx: &mut Context<Self>) {
         if let Some(edit) = &mut self.edit {
             edit.saving = saving;
             cx.notify();
@@ -191,6 +207,14 @@ impl QuickView {
         self.focus.focus(w);
         self.wake(w, cx);
         cx.notify();
+    }
+    /// Leaves it as it was; what's being saved is stopped, and can be changed
+    /// again.
+    pub(super) fn cancel_edit(&mut self, cx: &mut Context<Self>) {
+        match self.edit.as_ref().and_then(|edit| edit.saving.as_ref()) {
+            Some(stop) => stop.store(true, Ordering::Release),
+            None => self.stop_edit(cx),
+        }
     }
     pub(crate) fn stop_edit(&mut self, cx: &mut Context<Self>) {
         let animate = motion::animate(cx);
@@ -212,7 +236,7 @@ impl QuickView {
         if let Some(trim) = edit.trim {
             let ends = trim.ends.into_iter().flatten().map(|end| end.1);
             for image in trim.small.into_values().chain(ends) {
-                cx.drop_image(image, None);
+                crate::design::let_go_of(image, cx);
             }
         }
         if let Some(playing) = self.playing()
@@ -259,7 +283,7 @@ impl QuickView {
         };
         let (gone, new) = trim.gather(strip, width);
         for image in gone {
-            cx.drop_image(image, None);
+            crate::design::let_go_of(image, cx);
         }
         new
     }
@@ -298,6 +322,9 @@ impl QuickView {
         true
     }
     fn turn(&mut self, cx: &mut Context<Self>) {
+        if self.is_saving() {
+            return;
+        }
         let frame = self.crop_frame();
         if let Some(edit) = &mut self.edit {
             if let Some(crop) = &mut edit.crop {
@@ -311,6 +338,9 @@ impl QuickView {
         cx.notify();
     }
     fn reset_edit(&mut self, cx: &mut Context<Self>) {
+        if self.is_saving() {
+            return;
+        }
         let frame = self.crop_frame();
         if let Some(edit) = &mut self.edit {
             if let Some(crop) = &mut edit.crop {
@@ -373,6 +403,9 @@ impl QuickView {
         true
     }
     fn press_end(&mut self, x: f32, w: &mut Window, cx: &mut Context<Self>) {
+        if self.is_saving() {
+            return;
+        }
         let animate = motion::animate(cx);
         let width = self.strip_width;
         let Some(trim) = self.edit.as_mut().and_then(|edit| edit.trim.as_mut()) else {
@@ -455,6 +488,9 @@ impl QuickView {
     }
     /// An end goes by `frames`, by a key or a screen reader.
     fn step_end(&mut self, end: End, frames: i64, cx: &mut Context<Self>) {
+        if self.is_saving() {
+            return;
+        }
         let Some(trim) = self.edit.as_mut().and_then(|edit| edit.trim.as_mut()) else {
             return;
         };
@@ -520,7 +556,7 @@ impl QuickView {
 
     pub(super) fn edit_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let mut style = dark(cx);
-        let saving = self.edit.as_ref().is_some_and(|edit| edit.saving);
+        let saving = self.is_saving();
         let nothing = self.change().is_none();
         let cancel = Button::new("quick-cancel")
             .flat()
@@ -528,7 +564,7 @@ impl QuickView {
             .size(ButtonSize::Large)
             .label("Cancel")
             .on_click(cx.listener(|view, _, w, cx| {
-                view.stop_edit(cx);
+                view.cancel_edit(cx);
                 view.focus.focus(w);
             }))
             .build(&style)
@@ -623,7 +659,7 @@ impl QuickView {
             .pill()
             .size(ButtonSize::Large)
             .label("Reset")
-            .disabled(self.change().is_none())
+            .disabled(self.change().is_none() || self.is_saving())
             .on_click(cx.listener(|view, _, _, cx| view.reset_edit(cx)))
             .build(&style)
             .h(px(INSIDE))
@@ -783,6 +819,12 @@ impl QuickView {
                             "pageup" | "up" => second,
                             "home" => i64::MIN / 4,
                             "end" => i64::MAX / 4,
+                            "space" if event.is_held => return cx.stop_propagation(),
+                            "space" => {
+                                view.play_part();
+                                cx.stop_propagation();
+                                return cx.notify();
+                            }
                             _ => return,
                         };
                         view.step_end(end, by, cx);

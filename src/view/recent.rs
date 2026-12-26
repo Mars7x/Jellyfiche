@@ -429,14 +429,7 @@ impl Browser {
         // one piece into what it sits on, so its tag doesn't show the
         // picture through it as it did faded with opacity.
         let palette = match self.left_behind(&e.name) {
-            Some(away) => {
-                let backdrop = if self.here().selected.contains_key(&e.name) {
-                    FILE_SELECTED()
-                } else {
-                    MAIN()
-                };
-                faded_palette(accent_palette(), backdrop, away)
-            }
+            Some(away) => faded_palette(accent_palette(), self.behind(&e.name), away),
             None => accent_palette(),
         };
         // Where it is drawn, for a drag to lift from and glide back to.
@@ -526,7 +519,12 @@ impl Browser {
     /// picture, the time column, and the gaps between them.
     pub(crate) fn recent_row_text_width(&self) -> f32 {
         let (picture, _, _) = frame_size(false, ROW_PICTURE * self.zoom());
-        self.pane_width - 2. * ROW_PADDING - picture - DATE_COLUMN - 2. * ROW_GAP
+        // In selection mode, its circle and the gap after that too.
+        let circle = match self.list_pick_room() {
+            room if room > 0. => room + ROW_GAP - SPACE_S,
+            _ => 0.,
+        };
+        self.pane_width - 2. * ROW_PADDING - picture - DATE_COLUMN - 2. * ROW_GAP - circle
     }
 
     /// How many cards fit across at full size: up to three, at least one.
@@ -694,7 +692,7 @@ impl Browser {
                 .filter(|i| !self.preferences.hidden_from_recent(&i.path))
                 .collect(),
             Err(e) => {
-                self.flash(e.to_string(), cx);
+                self.failed("Couldn't read Recent", e.to_string(), cx);
                 Vec::new()
             }
         };
@@ -753,7 +751,7 @@ impl Browser {
                 .await;
             let _ = this.update(cx, |s, cx| {
                 if let Err(e) = result {
-                    s.flash(e.to_string(), cx);
+                    s.failed("Couldn't change file history", e.to_string(), cx);
                 }
                 s.check_file_history(cx);
             });
@@ -1063,8 +1061,11 @@ impl Browser {
         for job in self.visible_jobs() {
             if let Ok(p) = job.progress.lock() {
                 items.extend(
+                    // All of a job's items are archives, or none is: a copy's
+                    // thousands aren't gone through.
                     p.items
                         .iter()
+                        .take_while(|i| i.zip.is_some())
                         .filter(|i| {
                             i.zip == Some(crate::progress::Zip::Opening)
                                 && !i.finished

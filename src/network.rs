@@ -4,7 +4,7 @@
 //! /run/user/<id>/gvfs.
 use std::{
     io::{self, BufRead, Read, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex, PoisonError, mpsc},
     time::{Duration, Instant},
@@ -116,6 +116,12 @@ pub struct Login {
     pub user: String,
     pub password: String,
 }
+/// What was chosen, by its place, and the question that was the answer to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub question: String,
+    pub chosen: usize,
+}
 #[derive(Debug, PartialEq, Eq)]
 pub enum Mounted {
     /// Mounted (or already was), and browsed here.
@@ -145,9 +151,53 @@ fn normalise(uri: &str) -> String {
     }
     uri.to_owned()
 }
+/// An address without the password in it, and that password with who it's for:
+/// left in, it would show on screen, and to every program that's running.
+pub fn without_password(uri: &str) -> (String, Option<Login>) {
+    let whole = || (uri.to_owned(), None);
+    let Some((scheme, rest)) = uri.split_once("://") else {
+        return whole();
+    };
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let Some(((user, password), host)) = host
+        .rsplit_once('@')
+        .and_then(|(who, host)| Some((who.split_once(':')?, host)))
+    else {
+        return whole();
+    };
+    // "%40" is a character an address can't hold as it is.
+    let plain = |text: &str| {
+        let mut parts = text.split('%');
+        let mut bytes = parts.next().unwrap_or_default().as_bytes().to_vec();
+        for part in parts {
+            let code = part
+                .get(..2)
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            match code {
+                Some(code) => {
+                    bytes.push(code);
+                    bytes.extend(&part.as_bytes()[2..]);
+                }
+                None => bytes.extend(format!("%{part}").bytes()),
+            }
+        }
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let login = Login {
+        user: plain(user),
+        password: plain(password),
+    };
+    (format!("{scheme}://{user}@{host}{path}"), Some(login))
+}
+/// Has a program answer in English, whatever the desktop's language: what it
+/// says is read.
+pub fn in_english(command: &mut Command) -> &mut Command {
+    command.env("LC_ALL", "C.UTF-8").env_remove("LANGUAGE")
+}
 fn gio(program: &str) -> Command {
     let mut c = Command::new(program);
-    c.stdin(Stdio::null())
+    in_english(&mut c)
+        .stdin(Stdio::null())
         .stderr(Stdio::piped())
         .stdout(Stdio::piped());
     c
@@ -214,8 +264,16 @@ pub fn remembered_devices() -> Vec<Device> {
     };
     parse_remembered(&text)
         .into_iter()
-        .filter(|d| d.path.as_ref().is_some_and(|p| p.is_dir()))
+        .filter(|d| d.path.as_deref().is_some_and(is_listed))
         .collect()
+}
+/// Whether GVfs has `path` among what's mounted. Asked of the folder it's in:
+/// a phone that doesn't answer would hold up whoever asks about its own.
+fn is_listed(path: &Path) -> bool {
+    let all = path.parent().and_then(|all| std::fs::read_dir(all).ok());
+    all.is_some_and(|mut all| {
+        all.any(|one| one.is_ok_and(|one| Some(&*one.file_name()) == path.file_name()))
+    })
 }
 /// Keeps the mounted ones of `devices` for the next start.
 pub fn remember_devices(devices: &[Device]) {
@@ -430,10 +488,10 @@ pub fn mount(
     program: &str,
     uri: &str,
     login: Option<&Login>,
-    choice: Option<usize>,
+    choice: Option<&Choice>,
 ) -> io::Result<Mounted> {
     let uri = normalise(uri);
-    let mut child = Command::new(program)
+    let mut child = in_english(&mut Command::new(program))
         .args(["mount", "--", &uri])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -477,24 +535,28 @@ pub fn mount(
             } else if last.starts_with("Password") {
                 Some(login.map(|l| l.password.clone()))
             } else if last.starts_with("Choice") {
-                if choice.is_none() {
-                    // Asked before any answer: show it to the person.
-                    let mut text = Vec::new();
-                    let mut choices = Vec::new();
-                    for line in prompt.lines() {
-                        match line.strip_prefix('[').and_then(|l| l.split_once("] ")) {
-                            Some((n, label)) if n.parse::<usize>().is_ok() => {
-                                choices.push(label.to_owned())
-                            }
-                            _ if !line.starts_with("Choice") => text.push(line.trim()),
-                            _ => {}
+                let mut text = Vec::new();
+                let mut choices = Vec::new();
+                for line in prompt.lines() {
+                    match line.strip_prefix('[').and_then(|l| l.split_once("] ")) {
+                        Some((n, label)) if n.parse::<usize>().is_ok() => {
+                            choices.push(label.to_owned())
                         }
+                        _ if !line.starts_with("Choice") => text.push(line.trim()),
+                        _ => {}
                     }
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Ok(Mounted::Question(text.join(" ").trim().to_owned(), choices));
                 }
-                Some(choice.map(|c| c.to_string()))
+                let question = text.join(" ").trim().to_owned();
+                // Only what was asked is answered: another key than the one
+                // that was shown is another question.
+                match choice.filter(|choice| choice.question == question) {
+                    Some(choice) => Some(Some(choice.chosen.to_string())),
+                    None => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Ok(Mounted::Question(question, choices));
+                    }
+                }
             } else {
                 None
             }
@@ -511,9 +573,9 @@ pub fn mount(
                 let _ = child.wait();
                 return Ok(Mounted::NeedsLogin);
             };
+            // It may have given up meanwhile: why, it's said on its way out.
             if let Some(input) = stdin.as_mut() {
-                writeln!(input, "{answer}")?;
-                input.flush()?;
+                let _ = writeln!(input, "{answer}").and_then(|()| input.flush());
             }
         }
         if Instant::now() > deadline {
@@ -624,6 +686,35 @@ exit 1
             }
         }
         f()
+    }
+    #[test]
+    fn a_password_is_taken_out_of_an_address() {
+        let (uri, login) = without_password("smb://me:p%40ss:1@nas/photos/a@b");
+        assert_eq!(uri, "smb://me@nas/photos/a@b");
+        let login = login.unwrap();
+        assert_eq!((&*login.user, &*login.password), ("me", "p@ss:1"));
+        for plain in ["smb://nas/a:b@c", "sftp://me@host:22/", "nas"] {
+            assert_eq!(without_password(plain), (plain.to_owned(), None));
+        }
+    }
+    #[test]
+    fn gio_answers_in_english() {
+        let mut gio = gio("gio");
+        gio.env("LANGUAGE", "fr");
+        let set: std::collections::HashMap<_, _> = in_english(&mut gio).get_envs().collect();
+        assert_eq!(
+            set["LC_ALL".as_ref() as &std::ffi::OsStr],
+            Some("C.UTF-8".as_ref())
+        );
+        assert_eq!(set["LANGUAGE".as_ref() as &std::ffi::OsStr], None);
+    }
+    #[test]
+    fn a_phone_is_looked_for_among_those_mounted() {
+        let all = tempfile::tempdir().unwrap();
+        std::fs::create_dir(all.path().join("afc:host=1")).unwrap();
+        assert!(is_listed(&all.path().join("afc:host=1")));
+        assert!(!is_listed(&all.path().join("afc:host=2")));
+        assert!(!is_listed(&all.path().join("gone/afc:host=1")));
     }
     #[test]
     fn addresses_are_recognised() {
@@ -828,9 +919,20 @@ Notes\t0\t(directory)\tstandard::display-name=Notes\n";
                 vec!["Log In Anyway".into(), "Cancel Login".into()]
             )
         );
-        assert!(settled(|| mount(&gio, "sftp://new-host/", None, Some(1))).is_err());
+        let answer = |question: &str, chosen| Choice {
+            question: question.into(),
+            chosen,
+        };
+        let shown = "The identity of new-host is unknown.";
+        let no = answer(shown, 1);
+        assert!(settled(|| mount(&gio, "sftp://new-host/", None, Some(&no))).is_err());
+        // An answer to something else isn't one to this.
+        let other = answer("The identity of old-host is unknown.", 0);
+        let asked = settled(|| mount(&gio, "sftp://new-host/", None, Some(&other))).unwrap();
+        assert!(matches!(asked, Mounted::Question(text, _) if text == shown));
+        let yes = answer(shown, 0);
         assert_eq!(
-            settled(|| mount(&gio, "sftp://new-host/", None, Some(0))).unwrap(),
+            settled(|| mount(&gio, "sftp://new-host/", None, Some(&yes))).unwrap(),
             Mounted::At(d.path().join("browse"))
         );
     }

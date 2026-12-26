@@ -42,6 +42,7 @@ pub(crate) use skaera::widgets::dialog::SHEET_GAP;
 #[cfg(all(test, feature = "ui-tests"))]
 pub(crate) use skaera::widgets::preferences::sheet_height as settings_sheet_height;
 pub(crate) use tabs::FolderTabs;
+pub(crate) use tiles::Replacing;
 pub(crate) mod item;
 pub(crate) use directory::subject_picture;
 pub(crate) mod select_mode;
@@ -606,6 +607,15 @@ impl Render for Browser {
         {
             cx.defer_in(w, |s, w, cx| s.open(Surface::Notice(trouble), w, cx));
         }
+        if !self.clashes.is_empty() && self.surface.as_ref().is_none_or(|s| !s.is_dialog()) {
+            cx.defer_in(w, |s, w, cx| s.ask_about_clashes(w, cx));
+        }
+        if std::mem::take(&mut self.refocus) {
+            self.focus.focus(w);
+        }
+        if self.relisted {
+            cx.defer_in(w, |s, _, cx| s.renew_beside(cx));
+        }
         self.ask_about_problems(w, cx);
         self.advance_motion(w, cx);
         let floating = skaera::widgets::window::floating(w);
@@ -667,6 +677,13 @@ impl Render for Browser {
             } else if quick.read(cx).is_gone() {
                 self.quick = None;
                 quick.update(cx, |quick, cx| quick.drop_pictures(cx));
+                // Once they've gone, and what it was reading has stopped.
+                let executor = cx.background_executor().clone();
+                cx.background_spawn(async move {
+                    executor.timer(std::time::Duration::from_secs(1)).await;
+                    jellyfiche_core::linux::give_memory_back();
+                })
+                .detach();
             }
         }
         let list = self.here().list;
@@ -678,6 +695,7 @@ impl Render for Browser {
                 self.load_app_folders(cx);
             }
         }
+        self.tile_fit = tile_fit(width - side_w, TILE * self.chosen_zoom());
         self.cols = if list {
             1
         } else {
@@ -740,6 +758,7 @@ impl Render for Browser {
         // on Browse's list of places, where a phone's file app starts.
         if phone && std::mem::replace(&mut self.at_start, false) && !self.here().recent {
             self.browse_root = true;
+            self.browse_free_for.clear();
         }
         // Going in or back, the whole page slides; changing tabs, what's under
         // the header fades in.
@@ -833,12 +852,11 @@ impl Render for Browser {
                 );
             }
         }
-        let searching = matches!(self.surface, Some(Surface::Search));
         // At phone width the page's own field is the search field.
         if !phone && let Some(row) = self.search_row(w, cx) {
             main = main.child(row);
         }
-        let results = searching && !self.search_text.is_empty();
+        let results = self.showing_results();
         if results && !self.search_status.is_empty() {
             main = main.child(
                 div()

@@ -176,7 +176,10 @@ impl Browser {
                     .items_center()
                     .text_size(skaera::widgets::text::BODY.px())
                     .text_color(rgb(MUTED()))
-                    .child(format!("And {} more", items.len() - PREVIEW_ROWS))
+                    .child(format!(
+                        "And {} more",
+                        properties::grouped((items.len() - PREVIEW_ROWS) as u64)
+                    ))
                     .into_any_element(),
             );
         }

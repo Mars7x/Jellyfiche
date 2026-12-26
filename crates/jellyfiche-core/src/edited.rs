@@ -262,6 +262,34 @@ fn cropped_tiff(tiff: &[u8], size: (u32, u32)) -> Option<Vec<u8>> {
     Some(made)
 }
 
+/// Whether a PNG has more than one picture, which can't be edited.
+pub fn moves(path: &Path) -> bool {
+    use io::Read;
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    let mut file = io::BufReader::new(file);
+    let mut start = [0; 8];
+    if file.read_exact(&mut start).is_err() || start != *PNG {
+        return false;
+    }
+    // It's said ahead of the first of them.
+    for _ in 0..1000 {
+        let mut head = [0; 8];
+        if file.read_exact(&mut head).is_err() || &head[4..] == b"IDAT" {
+            return false;
+        }
+        if &head[4..] == b"acTL" {
+            return true;
+        }
+        let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]);
+        if file.seek_relative(i64::from(size) + 4).is_err() {
+            return false;
+        }
+    }
+    false
+}
+
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// A PNG can't say which way up it is where it's sure to be read, so it's
 /// written again: that loses nothing, and what else it says is kept.
@@ -298,7 +326,9 @@ fn turned_png(png: &[u8], quarters: u8, part: Option<[f32; 4]>) -> io::Result<Ve
         let Some(whole) = png.get(at..at.saturating_add(size + 12)) else {
             break;
         };
-        if KEPT.iter().any(|kind| kind[..] == head[4..8]) {
+        // How many dots to a metre, the same both ways, or it'd turn too.
+        let even = &head[4..8] == b"pHYs" && size == 9 && whole[8..12] == whole[12..16];
+        if even || KEPT.iter().any(|kind| kind[..] == head[4..8]) {
             made.extend(whole);
             past_header += 1;
         }

@@ -24,7 +24,6 @@ fn trash_requires_confirmation_and_cancel_is_safe(cx: &mut TestAppContext) {
             // Clicked where its buttons are laid out: still, not growing in.
             s.animations = false;
             s.trash_home = Some(home.clone());
-            s.trash_view = Some(files.clone());
             s.dispatch(Cmd::EmptyTrash, w, c);
         })
     });

@@ -200,6 +200,14 @@ fn unmarked(label: &str) -> String {
     out
 }
 
+/// A file's name as it's typed: its own, unless that can't be.
+pub(super) fn written(name: &OsStr) -> String {
+    let plain = name
+        .to_str()
+        .filter(|name| !name.contains(char::is_control));
+    plain.map_or_else(|| crate::names::label(name), str::to_owned)
+}
+
 impl Ask {
     /// Reads a request; anything missing or malformed falls back to what
     /// the picker says by itself.
@@ -216,10 +224,7 @@ impl Ask {
                 // Saved before: beside itself, under its name.
                 if let Some(file) = path(list(&mut options, "current_file")).map(PathBuf::from) {
                     if name.is_empty() {
-                        name = file
-                            .file_name()
-                            .map(crate::names::label)
-                            .unwrap_or_default();
+                        name = file.file_name().map(written).unwrap_or_default();
                     }
                     folder = file.parent().map(Path::to_owned).or(folder);
                 }

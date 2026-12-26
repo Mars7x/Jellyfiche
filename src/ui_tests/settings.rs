@@ -342,7 +342,7 @@ fn settings_hide_standard_sidebar_folders(cx: &mut TestAppContext) {
         assert!(s.places.is_empty(), "Downloads is hidden from the sidebar");
         assert!(matches!(s.surface, Some(Surface::Settings)));
         // Dragged to the sidebar, it would come back.
-        assert!(s.can_pin(&downloads));
+        assert!(s.may_pin(&downloads));
     });
     assert!(
         fs::read_to_string(prefs.path().join("settings"))
@@ -360,7 +360,7 @@ fn settings_hide_standard_sidebar_folders(cx: &mut TestAppContext) {
         let s = browser.read(c);
         assert_eq!(s.places.len(), 1);
         // Shown, as its switch in Settings has it: not a bookmark too.
-        assert!(!s.preferences.place_hidden(2) && !s.can_pin(&downloads));
+        assert!(!s.preferences.place_hidden(2) && !s.may_pin(&downloads));
     });
     assert!(!bookmarks.exists());
 }
@@ -882,6 +882,8 @@ fn folders_kept_out_of_recent_ease_in_and_out(cx: &mut TestAppContext) {
             for name in ["/a", "/c"] {
                 s.preferences.set_hidden_from_recent(name.into(), true);
             }
+            let path = s.settings_path.as_ref().unwrap();
+            crate::preferences::save(path, &s.preferences).unwrap();
         })
     });
     run(w, Cmd::Settings);

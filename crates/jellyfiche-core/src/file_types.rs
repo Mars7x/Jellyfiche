@@ -173,6 +173,56 @@ fn icon_art(key: &str) -> bool {
 pub fn centred_art(key: &str) -> bool {
     icon_art(key) || key == "SVG"
 }
+/// Whether a file called this may be a program. One that looks like a picture,
+/// a document or the like is never run, whatever is in it and however it's
+/// marked: an archive can mark any file, and some drives mark them all.
+pub fn may_run(name: &OsStr) -> bool {
+    let name = name.to_string_lossy();
+    // Nor does a space or a full stop at its end hide what it looks like.
+    let name = name.trim_end_matches(|c: char| c.is_whitespace() || c == '.');
+    let key = type_key(OsStr::new(name));
+    let looks = icon(&key);
+    let runs = matches!(looks, "file" | "file-code" | "application" | "package");
+    runs && !matches!(
+        key.as_str(),
+        "HTML"
+            | "HTM"
+            | "XHTML"
+            | "XML"
+            | "JSON"
+            | "AVIF"
+            | "SVGZ"
+            | "PS"
+            | "DJVU"
+            | "XPS"
+            | "OXPS"
+            | "EML"
+            | "MSG"
+            | "VCF"
+            | "ICS"
+            | "PAGES"
+            | "NUMBERS"
+            | "KEY"
+            | "ODG"
+            | "DOCM"
+            | "XLSM"
+            | "PPTM"
+            | "XLSB"
+            | "DOTX"
+            | "WPS"
+            | "FB2"
+            | "CHM"
+            | "AMR"
+            | "JFIF"
+            | "JP2"
+            | "TGA"
+            | "XCF"
+            | "KRA"
+            | "URL"
+            | "WEBLOC"
+            | "TORRENT"
+    )
+}
 pub fn icon(key: &str) -> &'static str {
     match key {
         "FLATPAK" | "FLATPAKREF" | "FLATPAKREPO" => "flatpak",
@@ -194,7 +244,7 @@ pub fn icon(key: &str) -> &'static str {
         | "TEX" | "BIB" | "LOG" => "file-text",
         "CSV" | "TSV" | "XLS" | "XLSX" | "ODS" | "PARQUET" | "ARROW" => "table",
         "SQL" | "SQLITE" | "SQLITE3" | "DB" | "MDB" | "H5" => "database",
-        "PPT" | "PPTX" => "presentation",
+        "PPT" | "PPTX" | "ODP" => "presentation",
         "TTF" | "OTF" | "WOFF" | "WOFF2" => "file-font",
         "ISO" | "DMG" | "CUE" | "CHD" | "CDI" | "GDI" | "VMDK" | "VDI" | "VHDX" => "disc",
         "BLEND" | "C4D" | "OBJ" | "STL" | "3MF" | "GLB" | "STEP" | "DWG" | "DXF" => "cube",
