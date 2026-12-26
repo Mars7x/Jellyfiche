@@ -301,7 +301,7 @@ pub(crate) struct QuickView {
     /// What's to be done once it's about there: large pictures take the
     /// graphics card a while, and it would stall on its way.
     waiting: Vec<Later>,
-    /// What plays begins once it's all the way out of its file.
+    /// What plays begins once it's as good as out of its file.
     begins: bool,
     /// The foot and Edit, coming in once the file has them, and how much of
     /// each shows now.
@@ -568,6 +568,10 @@ impl QuickView {
     pub(crate) fn is_opening(&self) -> bool {
         self.flight.is_opening()
     }
+    #[cfg(all(test, feature = "ui-tests"))]
+    pub(crate) fn is_about_there(&self) -> bool {
+        self.flight.is_about_there()
+    }
     /// Closed, and back where it came from.
     pub(crate) fn is_gone(&self) -> bool {
         self.flight.is_gone()
@@ -631,7 +635,10 @@ impl QuickView {
         playing.await_landing();
         match self.flight.is_opening() {
             true => self.begins = true,
-            false => playing.begin(),
+            false => {
+                playing.begin();
+                playing.spread();
+            }
         }
     }
     fn load_page(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -3383,12 +3390,18 @@ impl Render for QuickView {
             }
             self.load_beside_once_here(cx);
         }
-        if !self.flight.is_opening()
-            && std::mem::take(&mut self.begins)
-            && !self.is_closing()
-            && let Some(playing) = self.playing()
-        {
-            playing.begin();
+        if self.begins && !self.is_closing() {
+            let (near, there) = (self.flight.is_about_there(), !self.flight.is_opening());
+            self.begins = !there;
+            if let Some(playing) = self.playing() {
+                // Its sound takes a moment to start: by then it's there.
+                if near {
+                    playing.begin();
+                }
+                if there {
+                    playing.spread();
+                }
+            }
         }
         let tall = self.room.height;
         // From its first frame on, too faint to see: the glass takes a while to

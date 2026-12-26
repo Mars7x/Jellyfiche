@@ -3,7 +3,7 @@ use super::browser::*;
 use super::quick_text;
 use crate::{Browser, Cmd, Surface};
 use jellyfiche_core::selection::ItemIdentity;
-use skaera::{TestAppContext, VisualTestContext};
+use skaera::{TestAppContext, VisualTestContext, px, size};
 use std::{fs, time::Duration};
 #[skaera::test]
 fn typing_searches_only_this_directory_and_ctrl_f_expands_scope(cx: &mut TestAppContext) {
@@ -848,4 +848,31 @@ fn escape_empties_the_search_then_closes_it(cx: &mut TestAppContext) {
     w.simulate_keystrokes("escape");
     w.run_until_parked();
     w.update(|_, c| assert!(browser.read(c).surface.is_none()));
+}
+
+/// Search is in the header for as long as the window has a sidebar: narrower
+/// than that, the page has a field of its own.
+#[skaera::test]
+fn search_stays_until_the_page_has_its_own(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("a.txt"), "").unwrap();
+    let (_browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    let ends = |w: &mut VisualTestContext, width: f32| {
+        w.simulate_resize(size(px(width), px(700.)));
+        w.run_until_parked();
+        let search = w.debug_bounds("search");
+        search.map(|search| (search.left(), search.right()))
+    };
+    for width in [1000., 850., 800., 700., 640., 600.] {
+        let (left, right) = ends(w, width).unwrap_or_else(|| panic!("none at {width}"));
+        assert!(right <= px(width), "{width}: {right}");
+        let sort = w.debug_bounds("sort").unwrap();
+        assert!(sort.right() <= left, "{width}: over Sort");
+        let back = w.debug_bounds("back").unwrap();
+        assert!(
+            sort.left() - back.right() >= px(60.),
+            "{width}: no location"
+        );
+    }
+    assert!(ends(w, 590.).is_none());
 }

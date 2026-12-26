@@ -7,6 +7,8 @@ pub(super) struct HeaderRoom {
     /// The window draws its own buttons.
     pub csd: bool,
     pub compact: bool,
+    /// There's room for Forward.
+    pub forward: bool,
     /// They have a row to themselves.
     pub split_chrome: bool,
     /// The header reaches the window's end, with the buttons there.
@@ -125,6 +127,7 @@ impl Browser {
         let HeaderRoom {
             csd,
             compact,
+            forward,
             split_chrome,
             ends_window,
         } = room;
@@ -157,7 +160,7 @@ impl Browser {
         }
         bar = bar.child(self.control("back", "arrow-left", None, Cmd::Back, cx));
         // Up is the location's own folder before the last, and Alt+Up.
-        if !compact {
+        if forward {
             bar = bar.child(self.control("forward", "arrow-right", None, Cmd::Forward, cx))
         }
         // Split, the pane not in use dims its location.

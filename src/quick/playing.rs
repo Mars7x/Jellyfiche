@@ -247,14 +247,14 @@ impl Playing {
     pub(super) fn await_landing(&mut self) {
         self.awaits = true;
     }
-    /// It's out of the folder.
+    /// It's as good as out of the folder.
     pub(super) fn begin(&mut self) {
-        self.spread();
         if self.awaits {
             self.player.play();
         }
     }
-    fn spread(&mut self) {
+    /// Has the small pictures of all of it made, unless they are.
+    pub(super) fn spread(&mut self) {
         if std::mem::take(&mut self.spreads) {
             self.player.spread();
         }
@@ -279,7 +279,8 @@ impl Playing {
         }
         if !self.scrub.held() && !comes {
             self.scrub.follow(shown.at as f64 / SECOND);
-            let speed = match shown.playing && !shown.seeking {
+            // While it waits for its sound, neither does the bar go.
+            let speed = match shown.going && !shown.seeking {
                 true => self.speed,
                 false => 0.,
             };

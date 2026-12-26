@@ -54,6 +54,8 @@ pub struct Shown {
     /// Where it is: the frame's time, or, with sound alone, what's heard.
     pub at: Time,
     pub playing: bool,
+    /// Its time goes on: it plays, and no longer waits for its sound to start.
+    pub going: bool,
     /// It played to its end.
     pub ended: bool,
     /// Looking for the frame asked for.
@@ -187,7 +189,7 @@ impl Player {
                 let run = std::panic::AssertUnwindSafe(|| playing.run(&asked));
                 if std::panic::catch_unwind(run).is_err() {
                     let mut said = lock(&shown);
-                    (said.failed, said.playing) = (true, false);
+                    (said.failed, said.playing, said.going) = (true, false, false);
                     drop(said);
                     woken();
                 }
@@ -742,7 +744,7 @@ impl Playing {
         if let Some(sound) = &self.sound {
             sound.pause();
         }
-        self.say(|shown| shown.playing = false);
+        self.say(|shown| (shown.playing, shown.going) = (false, false));
     }
 
     fn go_or_near(&mut self, go: Go) -> io::Result<()> {
@@ -967,6 +969,7 @@ impl Playing {
                 Some(Some(heard)) => self.clock = Clock::Going(heard, Instant::now()),
                 _ => self.clock = Clock::Going(at, Instant::now()),
             }
+            self.say(|shown| shown.going = true);
         }
         let short = self.going() && self.video.as_ref().is_some_and(Video::short);
         if let Some(spread) = &self.spread {
@@ -1049,7 +1052,7 @@ impl Playing {
             self.clock = Clock::Still(at);
         }
         let number = self.number;
-        self.say(|shown| (shown.reached, shown.at) = (number, at));
+        self.say(|shown| (shown.reached, shown.at, shown.going) = (number, at, false));
     }
     fn show(&mut self, frame: Arc<Frame>) {
         self.soft = false;

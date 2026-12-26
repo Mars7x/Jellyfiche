@@ -771,15 +771,27 @@ impl Render for Browser {
             && !is_pane
             && compact
             && width < 140. + (2 + button_count) as f32 * if self.touch { 52. } else { 40. };
+        let pane_width = width - side_w - 2. * MARGIN;
+        // Search stays for as long as there's a sidebar, as at phone width the
+        // page has its own. Forward goes first, and only half a window may do
+        // without both, for the location to keep room to be read.
+        let control = if self.touch { 52. } else { 40. };
+        let ends = if csd && pane_w.is_none() {
+            button_count
+        } else {
+            0
+        };
+        let fits =
+            |controls: usize| pane_width - LOCATION_LEAST >= (controls + ends) as f32 * control;
+        self.toolbar_shortcuts = pane_w.is_none() && !is_pane || fits(3);
+        let forward = !compact && fits(4);
         let room = HeaderRoom {
             csd,
             compact,
+            forward,
             split_chrome,
             ends_window: pane_w.is_none(),
         };
-        let pane_width = width - side_w - 2. * MARGIN;
-        // Admit optional actions only when the path retains useful reading space.
-        self.toolbar_shortcuts = pane_width >= if self.touch { 700. } else { 620. };
         let editing_location = matches!(self.surface, Some(Surface::Location));
         // At phone width the location shows only while it's being typed, in
         // place of the page's title.

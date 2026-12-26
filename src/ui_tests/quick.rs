@@ -482,11 +482,11 @@ fn it_plays_once_it_has_opened(cx: &mut TestAppContext) {
     until(w, |w| {
         w.update(|_, c| {
             let quick = quick.read(c);
-            if quick.is_opening() && quick.plays().is_some() {
+            if !quick.is_about_there() && quick.plays().is_some() {
                 assert!(quick.awaits());
                 assert_eq!(quick.plays(), Some(true));
             }
-            !quick.is_opening() && quick.plays().is_some()
+            quick.is_about_there() && quick.plays().is_some()
         })
     });
     until(w, |w| w.update(|_, c| !quick.read(c).awaits()));

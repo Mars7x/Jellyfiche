@@ -54,6 +54,7 @@ Changes that someone using Jellyfiche would notice, newest first.
   locked-down process, as pictures and PDFs are.
 - A video fades in from its thumbnail as it opens, where it used to jump, and starts
   once it has opened, which makes that smoother.
+- The bar no longer runs ahead and jumps back as a video starts.
 - Skipping or dragging to the end of a short video goes all the way to it, and the bar
   is full there.
 - A click or a tap hides the controls over a picture or a video, and another shows them.
@@ -161,6 +162,8 @@ Changes that someone using Jellyfiche would notice, newest first.
   column goes to the sidebar, to the place level with the file. Right goes back to
   the file level with the place.
 - Search shows its caret and no focus ring, and has no × in it. Escape empties it.
+- The search button stays until the window is narrow enough for the page to have its
+  own search field.
 - In a narrow window, the arrows go through the places, the files and the tabs in
   order. Moving onto a tab no longer opens it, so Recent stays where you were.
   Enter opens a tab, and each tab keeps its place.
