@@ -159,6 +159,62 @@ fn return_reuses_exact_texture_and_rejects_modified_source(cx: &mut TestAppConte
         });
     }
 }
+/// What a scrolled tile's painted from has everything that changes it, and
+/// it's drawn itself while anything else goes on.
+#[skaera::test]
+fn a_scrolled_tile_is_drawn_again_for_what_changes_it(cx: &mut TestAppContext) {
+    use crate::{Preview, ResultMsg, catalog::Version, jobs::Pictures};
+    use std::ffi::OsStr;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("sample.png");
+    let red = include_bytes!("../../tests/fixtures/red.png");
+    fs::write(&path, red).unwrap();
+    fs::write(root.path().join("other.txt"), b"x").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().to_owned(), w, c));
+    let settled = |b: &Browser| {
+        matches!(
+            b.previews.get(OsStr::new("sample.png")),
+            Some(Preview::Failed(..) | Preview::Image(..))
+        )
+    };
+    until(w, |w| w.update(|_, c| settled(browser.read(c))));
+    let mut clock = TestClock::freeze();
+    w.update(|_, c| {
+        browser.update(c, |b, c| {
+            let e = b.entries.iter().find(|e| e.name == "sample.png");
+            let e = e.unwrap().clone();
+            let arrive = |b: &mut Browser, c: &mut _| {
+                let pixels = image::load_from_memory(red).unwrap().into_rgba8();
+                let picture = Ok(Pictures::from_pixels(pixels));
+                let version = Version::readable(&path);
+                let picture = ResultMsg::Image("sample.png".into(), version, picture);
+                b.receive(b.preview_epoch, picture, c);
+            };
+            b.animations = true;
+            arrive(b, c);
+            // Coming in, it's drawn itself.
+            assert_eq!(b.tile_look(&e, false, false), None);
+            clock.advance(200);
+            let look = b.tile_look(&e, false, false);
+            assert!(look.is_some());
+            assert_eq!(b.tile_look(&e, false, false), look);
+            assert_ne!(b.tile_look(&e, true, false), look, "selected");
+            let zoom = std::mem::replace(&mut b.preferences.grid_zoom, 150);
+            assert_ne!(b.tile_look(&e, false, false), look, "zoomed");
+            b.preferences.grid_zoom = zoom;
+            assert_eq!(b.tile_look(&e, false, false), look);
+            b.animations = false;
+            arrive(b, c);
+            let other = b.tile_look(&e, false, false);
+            assert!(other.is_some() && other != look, "another picture");
+            // Under the keyboard, and in a list, always itself.
+            b.here_mut().focus = Some(e.name.clone());
+            assert_eq!(b.tile_look(&e, false, true), None);
+            b.here_mut().list = true;
+            assert_eq!(b.tile_look(&e, false, false), None);
+        })
+    });
+}
 #[skaera::test]
 fn folder_properties_count_the_folder_size(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();

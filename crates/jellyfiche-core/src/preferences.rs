@@ -4,6 +4,7 @@ use std::{
     io::{self, Read, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
+    sync::LazyLock,
 };
 pub const STANDARD: [(&str, &str); 9] = [
     ("Desktop", "monitor"),
@@ -145,9 +146,12 @@ impl Preferences {
 }
 /// Downloads opens newest download first; every other folder is alphabetical.
 fn automatic(path: &Path) -> SortOrder {
-    let downloads = crate::dirs::download_dir()
-        .or_else(|| crate::dirs::home_dir().map(|h| h.join("Downloads")));
-    automatic_for(path, downloads.as_deref())
+    // Read once, as the desktop's own apps do: every folder in view asks, each
+    // time it's drawn.
+    static DOWNLOADS: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
+        crate::dirs::download_dir().or_else(|| crate::dirs::home_dir().map(|h| h.join("Downloads")))
+    });
+    automatic_for(path, DOWNLOADS.as_deref())
 }
 fn automatic_for(path: &Path, downloads: Option<&Path>) -> SortOrder {
     SortOrder {

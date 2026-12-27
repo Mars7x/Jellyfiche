@@ -3,13 +3,6 @@ use super::*;
 
 impl Browser {
     pub(super) fn advance_motion(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self
-            .previews
-            .values()
-            .any(|p| matches!(p, Preview::Image(image) if image.reveal().1))
-        {
-            w.request_animation_frame();
-        }
         // The return ends where its glide does: cut short (as it was, at an
         // older, shorter length), the card vanished still mostly opaque and
         // short of its tile, a flicker.

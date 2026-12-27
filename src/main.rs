@@ -444,33 +444,63 @@ struct AppFolder {
 
 #[derive(Clone)]
 struct Thumbnail {
-    reveal_start: Option<std::time::Instant>,
+    /// The type's icon it was shown as until it came, fading out over it by
+    /// itself: the window isn't drawn again for each step.
+    cover: motion::Track,
     original: Arc<RenderImage>,
     tile: Arc<RenderImage>,
     miniature: Arc<RenderImage>,
     /// Renditions at the sharp size, for large tiles.
     sharp: bool,
-    /// Whether it covers its frame ([`jobs::Pictures::opaque`]).
-    opaque: bool,
     bytes: usize,
+}
+/// Pictures come in together, this often and at most this many: the window is
+/// drawn for each lot, and one by one they had it drawn every frame.
+const PICTURES_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
+const PICTURES_AT_ONCE: usize = 24;
+/// The pictures that come in during `pause`, which ends early for as many as
+/// go together, or for anything else: that never waits.
+async fn more_pictures(
+    rx: &async_channel::Receiver<(u64, ResultMsg)>,
+    pause: impl Future<Output = ()>,
+) -> Vec<(u64, ResultMsg)> {
+    let mut came = Vec::new();
+    let coming = async {
+        while came.len() < PICTURES_AT_ONCE {
+            match rx.recv().await {
+                Ok(next) => came.push(next),
+                Err(_) => break,
+            }
+            if came.last().is_some_and(|(_, msg)| !msg.is_picture()) {
+                break;
+            }
+        }
+    };
+    futures_lite::future::or(coming, pause).await;
+    came
 }
 impl Thumbnail {
     fn upload(p: jobs::Pictures) -> Self {
         let image = |b| Arc::new(RenderImage::new([image::Frame::new(b)]));
         Self {
-            reveal_start: None,
+            cover: motion::Track::new(motion::HIGHLIGHT_SECONDS, motion::HIGHLIGHT_SECONDS, 0.),
             bytes: p.original.as_raw().len() + p.tile.as_raw().len() + p.miniature.as_raw().len(),
             original: image(p.original),
             tile: image(p.tile),
             miniature: image(p.miniature),
             sharp: p.sharp,
-            opaque: p.opaque,
         }
     }
-    fn reveal(&self) -> (f32, bool) {
-        self.reveal_start
-            .map(|start| motion::reveal(crate::motion::elapsed(start)))
-            .unwrap_or((1., false))
+    /// Has it fade in, from now.
+    fn fade_in(&mut self) {
+        let seconds = motion::HIGHLIGHT_SECONDS;
+        self.cover = motion::Track::new(seconds, seconds, 1.);
+        self.cover.set(false, true);
+    }
+    /// What still covers it as it fades in, if it does.
+    fn covered(&self) -> Option<motion::Phase> {
+        let (t, fading) = self.cover.sample();
+        fading.then(|| motion::Phase::new(t, true).along(self.cover))
     }
     fn release(self, cx: &mut App) {
         for image in [self.original, self.tile, self.miniature] {
@@ -1333,7 +1363,7 @@ impl Browser {
                         if !value {
                             for preview in s.previews.values_mut() {
                                 if let Preview::Image(image) = preview {
-                                    image.reveal_start = None;
+                                    image.cover.set(false, false);
                                 }
                             }
                             s.dialog = Default::default();
@@ -1435,18 +1465,27 @@ impl Browser {
         let focus = cx.focus_handle().tab_stop(true);
         focus.focus(window);
         cx.spawn(async move |this, cx| {
-            while let Ok((epoch, msg)) = rx.recv().await {
-                if this
-                    .update(cx, |s, cx| {
-                        let messages = std::iter::once((epoch, msg))
-                            .chain((0..3).map_while(|_| rx.try_recv().ok()));
-                        if s.receive_available(messages, cx) {
-                            cx.notify()
-                        }
-                    })
-                    .is_err()
-                {
+            let mut came = Vec::new();
+            loop {
+                if came.is_empty() {
+                    let Ok(first) = rx.recv().await else {
+                        break;
+                    };
+                    came.push(first);
+                    came.extend((0..3).map_while(|_| rx.try_recv().ok()));
+                }
+                let pictures = came.iter().all(|(_, msg)| msg.is_picture());
+                let took = this.update(cx, |s, cx| {
+                    if s.receive_available(came.drain(..), cx) {
+                        cx.notify()
+                    }
+                });
+                if took.is_err() {
                     break;
+                }
+                if pictures {
+                    let pause = cx.background_executor().timer(PICTURES_EVERY);
+                    came = more_pictures(&rx, pause).await;
                 }
             }
         })
@@ -2035,9 +2074,9 @@ impl Browser {
     /// The generation `msg` must come from to count: a preview's, previews'
     /// own; anything else, the scan's.
     fn current_epoch(&self, msg: &ResultMsg) -> u64 {
-        match msg {
-            ResultMsg::Image(..) | ResultMsg::Folder(..) => self.preview_epoch,
-            _ => self.epoch,
+        match msg.is_picture() {
+            true => self.preview_epoch,
+            false => self.epoch,
         }
     }
     fn receive(&mut self, epoch: u64, msg: ResultMsg, cx: &mut Context<Self>) {
@@ -2369,7 +2408,9 @@ impl Browser {
                         n,
                         v.map(|p| {
                             let mut image = Thumbnail::upload(p);
-                            image.reveal_start = self.animations.then(std::time::Instant::now);
+                            if self.animations {
+                                image.fade_in();
+                            }
                             Preview::Image(image)
                         })
                         .unwrap_or_else(|e| Preview::Failed(e.to_string())),

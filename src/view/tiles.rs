@@ -20,9 +20,11 @@ impl Browser {
     /// until the new one replaces it: when it's a few seconds old, or was made
     /// for hidden files or a sort order that has since changed.
     pub(super) fn refresh_cached_folder(&mut self, e: &Entry) {
+        let Some(Preview::Folder(_, when, made_for, _)) = self.previews.get(&e.name) else {
+            return;
+        };
         let basis = self.folder_basis(&e.name);
-        if let Some(Preview::Folder(_, when, made_for, _)) = self.previews.get(&e.name)
-            && (when.elapsed() > std::time::Duration::from_secs(3) || *made_for != basis)
+        if (when.elapsed() > std::time::Duration::from_secs(3) || *made_for != basis)
             && !self.folder_refresh.contains(&e.name)
             && self.jobs.preview(
                 self.preview_epoch,
@@ -558,28 +560,16 @@ impl Browser {
                         // colours, so the pictures are what stands out.
                         let (fill, ink) = (rgb(palette.cell), rgb(palette.emblem));
                         let preview = previews.get(key.as_os_str());
-                        let (opacity, opaque) = match preview {
-                            Some(Preview::Image(p)) => (p.reveal().0, p.opaque),
-                            _ => (0., true),
-                        };
-                        // The fill goes once the picture covers it: under a
-                        // picture's antialiased rounded edge it showed as a line.
-                        // Under one with transparent parts it fades out as
-                        // the picture fades in, not all at once at the end.
-                        let fill = fading_fill(fill, opacity, opaque);
-                        cell = cell.when(opacity < 1., |c| c.bg(fill)).relative();
-                        if opacity < 1. {
-                            cell = cell.child(
-                                frame_icon(
-                                    kind(child),
-                                    FOLDER_GLYPH_EDGE * scale,
-                                    press,
-                                    centre.clone(),
-                                )
-                                .text_color(ink)
-                                .opacity(1. - opacity),
-                            );
-                        }
+                        let glyph = frame_icon(
+                            kind(child),
+                            FOLDER_GLYPH_EDGE * scale,
+                            press,
+                            centre.clone(),
+                        )
+                        .text_color(ink);
+                        // Bare, or fading out over its picture: under one
+                        // that's there its fill showed as a line around it.
+                        let bare = |cell: Div| cell.bg(fill).child(glyph);
                         if let Some(Preview::Image(p)) = preview {
                             let key = crate::file_types::type_key(&child.name);
                             let artwork = if crate::file_types::centred_art(&key) {
@@ -610,16 +600,21 @@ impl Browser {
                                     .object_fit(ObjectFit::Fill)
                                     .into_any_element()
                             };
-                            cell = cell.child(
+                            cell = cell.relative().child(
                                 div()
                                     .absolute()
                                     .inset_0()
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .opacity(opacity * palette.pictures)
+                                    .opacity(palette.pictures)
                                     .child(artwork),
                             );
+                            if let Some(phase) = p.covered() {
+                                cell = cell.child(phase.fading(bare(cover(cell_radius))));
+                            }
+                        } else {
+                            cell = bare(cell);
                         }
                     }
                     line = line.child(cell)
@@ -631,13 +626,10 @@ impl Browser {
             let extension = type_label(e);
             let (_, ink) = fallback_colours(&extension);
             let fill = fallback_tint(&extension);
-            let (opacity, opaque) = match preview {
-                Some(Preview::Image(p)) => (p.reveal().0, p.opaque),
-                _ => (0., true),
-            };
             // An archive without a picture is drawn as one, as folders are,
             // with its type pill.
-            if opacity == 0. && crate::file_types::archive_art(&e.name) {
+            let pictured = matches!(preview, Some(Preview::Image(_)));
+            if !pictured && crate::file_types::archive_art(&e.name) {
                 frame = frame
                     .relative()
                     .debug_selector(|| "archive-art".into())
@@ -652,25 +644,17 @@ impl Browser {
                     )
                 });
             }
-            // The type fill shows only until the picture has faded in over
-            // it: left under the picture, its colour showed as a thin line
-            // around the picture's antialiased rounded edge. Under one with
-            // transparent parts it fades out as the picture fades in: taken
-            // away at the end, what's behind snapped into its see-through
-            // parts.
-            let fill = fading_fill(fill, opacity, opaque);
-            frame = frame.when(opacity < 1., |f| f.bg(fill)).relative();
-            if opacity < 1. {
-                // A small frame of its own, a message's picture or a row
-                // dragged, has the list's icon: the grid's filled it.
-                let icon = if list || w < 72. { 16. } else { 32. };
-                frame = frame.child(
-                    frame_icon(kind(e), icon, 1., centre.clone())
-                        .debug_selector(|| "file-icon".into())
-                        .text_color(ink)
-                        .opacity(1. - opacity),
-                );
-            }
+            // A small frame of its own, a message's picture or a row
+            // dragged, has the list's icon: the grid's filled it.
+            let icon = if list || w < 72. { 16. } else { 32. };
+            let icon = frame_icon(kind(e), icon, 1., centre.clone())
+                .debug_selector(|| "file-icon".into())
+                .text_color(ink);
+            // Its type's fill and icon: alone, or fading out over its picture
+            // as that comes. Left under one that's there, the fill showed as
+            // a thin line around the picture's antialiased rounded edge.
+            let bare = |frame: Div| frame.bg(fill).child(icon);
+            let mut fading = None;
             if let Some(Preview::Image(p)) = preview {
                 let artwork = if crate::file_types::centred_art(&extension) {
                     // The icon whole, over its own glow filling the tile.
@@ -709,16 +693,18 @@ impl Browser {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .opacity(opacity)
                         .child(artwork),
                 );
+                fading = p.covered().map(|phase| phase.fading(bare(cover(r))));
+            } else {
+                frame = bare(frame);
             }
             // A `.ts` that has a picture is a recording.
             let key = crate::file_types::type_key(&e.name);
             let film = !e.link && (kind(e) == "video" || key == "TS");
             frame
                 .relative()
-                .when(film && matches!(preview, Some(Preview::Image(_))), |el| {
+                .when(film && pictured, |el| {
                     el.child(
                         div()
                             .absolute()
@@ -726,10 +712,10 @@ impl Browser {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .opacity(opacity)
                             .child(video_marker(if list { 16. * scale } else { 40. * scale })),
                     )
                 })
+                .children(fading)
                 .when(!list && show_badge, |el| {
                     el.child(
                         frame_tag(extension)
@@ -1077,6 +1063,71 @@ impl Browser {
         }
     }
 
+    /// Everything a tile in the grid is drawn from that can change as the
+    /// folder's scrolled, to paint it from a recording while it doesn't
+    /// (`skaera::kept`). `None` where it's always drawn itself: in a list,
+    /// under the keyboard, and while anything but the scrolling goes on.
+    pub(crate) fn tile_look(
+        &self,
+        e: &Entry,
+        selected: bool,
+        directory_focused: bool,
+    ) -> Option<TileLook> {
+        let still = self.surface.is_none()
+            && self.quick.is_none()
+            && self.menu_shown().is_none()
+            && self.drag_files.is_none()
+            && self.drag_visual.is_none()
+            && self.file_press.is_none()
+            && self.reflow.is_none()
+            && self.removing.is_none()
+            && self.replacing.is_empty()
+            && self.landing.is_none()
+            && self.select_shown().0 <= 0.;
+        let focused = directory_focused && self.here().focus.as_ref() == Some(&e.name);
+        if !still || focused || self.here().list {
+            return None;
+        }
+        let mut pictures = vec![self.picture_look(&e.name)?];
+        if let Some(Preview::Folder(children, ..)) = self.previews.get(&e.name) {
+            for child in children.iter().take(6) {
+                let name = Path::new(&e.name).join(&child.name);
+                pictures.push(self.picture_look(name.as_os_str())?);
+            }
+        }
+        Some(TileLook {
+            entry: e.clone(),
+            selected,
+            cut: self.is_cut(&self.here().path.join(&e.name)),
+            app: self.app_folders.contains_key(&e.name),
+            extensions: self.show_extensions,
+            zoom: self.zoom(),
+            epoch: (self.epoch, self.preview_epoch),
+            colours: (MAIN(), accent_palette().front),
+            pictures,
+        })
+    }
+    /// Which picture an item shows; `None` while it's still coming in.
+    fn picture_look(&self, name: &std::ffi::OsStr) -> Option<PictureLook> {
+        Some(match self.previews.get(name) {
+            None => PictureLook::None,
+            Some(Preview::Pending(_)) => PictureLook::Pending,
+            Some(Preview::Failed(_)) => PictureLook::Failed,
+            Some(Preview::Folder(_, listed, _, change)) => {
+                if change.as_ref().is_some_and(|change| change.progress().1) {
+                    return None;
+                }
+                PictureLook::Folder(*listed)
+            }
+            Some(Preview::Image(image)) => {
+                if image.covered().is_some() {
+                    return None;
+                }
+                PictureLook::Image(std::sync::Arc::as_ptr(&image.tile) as usize, image.sharp)
+            }
+        })
+    }
+
     pub(super) fn tile(
         &mut self,
         e: Entry,
@@ -1262,20 +1313,39 @@ fn gvfs_preview(e: &Entry, key: &str) -> bool {
             "DNG" | "CR2" | "CR3" | "NEF" | "ARW" | "RAF" | "ORF" | "RW2"
         )
 }
+/// What a picture coming in is under until it's there, filling its frame.
+fn cover(radius: f32) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(px(radius))
+        .flex()
+        .items_center()
+        .justify_center()
+}
 
-/// A frame's fill under a picture fading in, `opacity` of the way: whole
-/// under an `opaque` one, which covers it; fading out under one with
-/// transparent parts, which would show it.
-fn fading_fill(fill: impl Into<Rgba>, opacity: f32, opaque: bool) -> Rgba {
-    let fill = fill.into();
-    if opaque {
-        fill
-    } else {
-        Rgba {
-            a: fill.a * (1. - opacity),
-            ..fill
-        }
-    }
+/// What a tile in the grid is drawn from ([`Browser::tile_look`]).
+#[derive(Debug, PartialEq)]
+pub(crate) struct TileLook {
+    entry: Entry,
+    selected: bool,
+    cut: bool,
+    app: bool,
+    extensions: bool,
+    zoom: f32,
+    epoch: (u64, u64),
+    colours: (u32, u32),
+    /// Its own, then those of what's in it.
+    pictures: Vec<PictureLook>,
+}
+#[derive(Debug, PartialEq)]
+enum PictureLook {
+    None,
+    Pending,
+    Failed,
+    Folder(std::time::Instant),
+    /// Where it is in memory, and whether it's the sharp one.
+    Image(usize, bool),
 }
 
 #[cfg(test)]

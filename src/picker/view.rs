@@ -806,7 +806,7 @@ impl Picker {
         self.inside(&entry);
         let chosen = self.is_chosen(&entry);
         let ticks = self.choosable(&entry) && (chosen || self.ask.several());
-        let frame = self.frame(&entry, false, zoom(self.room), window);
+        let frame = self.frame(&entry, false, zoom(self.room));
         let name = Path::new(&entry.name)
             .file_name()
             .unwrap_or(&entry.name)
@@ -876,21 +876,8 @@ impl Picker {
         }
     }
     /// An item's picture, as the file view draws it.
-    fn frame(&self, entry: &Entry, small: bool, zoom: f32, window: &mut Window) -> Div {
-        let moving = |name: &std::ffi::OsStr| matches!(self.previews.get(name), Some(Preview::Image(image)) if image.reveal().1);
-        let inside = match self.previews.get(&entry.name) {
-            Some(Preview::Folder(inside, ..)) => inside.as_slice(),
-            _ => &[],
-        };
+    fn frame(&self, entry: &Entry, small: bool, zoom: f32) -> Div {
         let folder = Path::new(&entry.name);
-        if moving(&entry.name)
-            || inside
-                .iter()
-                .take(6)
-                .any(|c| moving(folder.join(&c.name).as_os_str()))
-        {
-            window.request_animation_frame();
-        }
         let emblem = self
             .setup
             .places
@@ -1024,7 +1011,7 @@ impl Picker {
         for (at, entry) in entries.iter().enumerate().rev() {
             let zoom = CARD_ZOOM * (1. - 0.1 * at as f32);
             let (narrow, tall, _) = design::frame_size(true, zoom);
-            let frame = self.frame(entry, true, zoom, window);
+            let frame = self.frame(entry, true, zoom);
             stack = stack.child(
                 div()
                     .absolute()

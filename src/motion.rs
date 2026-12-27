@@ -15,7 +15,7 @@ pub use skaera::widgets::motion::freeze_clock;
 /// Motion's time source, the shared widgets': the real clock, which tests
 /// may pin per thread with `freeze_clock` so that animation assertions do
 /// not depend on scheduling.
-pub use skaera::widgets::motion::{elapsed, now};
+pub use skaera::widgets::motion::{Phase, Track, elapsed, now};
 use std::time::Instant;
 /// An item removed from the folder, shrinking a little as it fades.
 pub struct Removal(Instant);

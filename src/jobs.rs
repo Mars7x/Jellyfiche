@@ -36,10 +36,6 @@ pub struct Pictures {
     pub miniature: image::RgbaImage,
     /// Renditions at the sharp size, for large tiles.
     pub sharp: bool,
-    /// Whether the tile covers its frame: a picture with transparent parts
-    /// fades its frame's fill out as it fades in, so what's behind shows
-    /// through it at once rather than snapping in at the end.
-    pub opaque: bool,
 }
 /// How far each item behind a dragged one peeks out, and how far under the
 /// stack the pill naming the count sits, in points at the drag's size. The
@@ -236,8 +232,6 @@ impl Pictures {
             tile: media::thumbnail_glow(&original, TILE_PIXELS.0, TILE_PIXELS.1, light),
             miniature: media::thumbnail_glow(&original, MINIATURE_EDGE, MINIATURE_EDGE, light),
             sharp: false,
-            // The glow is solid.
-            opaque: true,
             original,
         }
     }
@@ -285,7 +279,6 @@ impl Pictures {
             original
         };
         Self {
-            opaque: tile.pixels().all(|p| p.0[3] == u8::MAX),
             tile,
             miniature,
             sharp,
@@ -307,6 +300,13 @@ pub enum ResultMsg {
         Option<catalog::Version>,
         std::io::Result<Pictures>,
     ),
+}
+impl ResultMsg {
+    /// Whether it's what an item shows, not an item: a picture, or what's in
+    /// a folder.
+    pub fn is_picture(&self) -> bool {
+        matches!(self, Self::Image(..) | Self::Folder(..))
+    }
 }
 struct Job {
     epoch_id: u64,

@@ -31,6 +31,7 @@ fn until(w: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext)
             "The picker did not settle"
         );
         std::thread::sleep(Duration::from_millis(5));
+        w.executor().advance_clock(Duration::from_millis(5));
     }
 }
 

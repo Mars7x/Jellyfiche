@@ -14,6 +14,8 @@ Changes that someone using Jellyfiche would notice, newest first.
   folder, the keyboard is on that folder. The item it's on is never under the card at
   the foot.
 - Shift and the arrows choose files in it from the item the keyboard is on.
+- Scrolling through folders is smoother, most of all in a large window and while pictures
+  are still coming in.
 - Searching in it takes every letter typed, not only the first.
 - It opens in the folder an app or website keeps using, once you've picked from it
   twice.

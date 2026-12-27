@@ -103,6 +103,8 @@ pub(super) fn until(
             "File operation did not settle"
         );
         std::thread::sleep(Duration::from_millis(5));
+        // Pictures that came one after another are waited for together.
+        cx.executor().advance_clock(Duration::from_millis(5));
     }
 }
 #[skaera::test]

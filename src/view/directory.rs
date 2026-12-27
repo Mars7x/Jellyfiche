@@ -550,8 +550,28 @@ impl Browser {
         let e = self.entries[self.order[pos]].clone();
         let name = label(&e.name);
         let selected = self.here().selected.get(&e.name) == Some(&e.inode);
-        let tile = self.tile(e.clone(), directory_focused, w, cx);
-        let mut tile = self.lifting(e.name.clone(), list, tile).into_any_element();
+        let mut tile = if list {
+            let tile = self.tile(e.clone(), directory_focused, w, cx);
+            self.lifting(e.name.clone(), list, tile).into_any_element()
+        } else {
+            // Scrolled, it's what it was, further on. Always in here, drawn
+            // itself or not: a press on it would be lost halfway otherwise.
+            self.request_previews(&e, cx);
+            let look = self.tile_look(&e, selected, directory_focused);
+            let still = look.is_some();
+            let id = ElementId::Path(PathBuf::from(e.name.clone()).into());
+            let (browser, entry) = (cx.weak_entity(), e.clone());
+            skaera::kept(id, look, move |w, cx| {
+                let drawn = browser.update(cx, |s, cx| {
+                    let tile = s.tile(entry.clone(), directory_focused, w, cx);
+                    s.lifting(entry.name, false, tile).into_any_element()
+                });
+                drawn.unwrap_or_else(|_| div().into_any_element())
+            })
+            .live(!still)
+            .size(px(self.tile_size()))
+            .into_any_element()
+        };
         if let Some(flow) = &self.reflow {
             let cols = self.cols.max(1);
             let p = motion::reveal(crate::motion::elapsed(flow.start)).0;

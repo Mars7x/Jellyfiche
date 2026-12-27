@@ -18,11 +18,11 @@ mod view;
 
 use crate::drives::Volume;
 use crate::{
-    Preview, Thumbnail,
+    PICTURES_EVERY, Preview, Thumbnail,
     catalog::Entry,
     fields::TextInput,
     jobs::{Jobs, PREVIEW_BYTES, ResultMsg},
-    places, preferences, recent,
+    more_pictures, places, preferences, recent,
 };
 use found::{Look, Place};
 use jellyfiche_core::usual;
@@ -329,10 +329,19 @@ impl Picker {
         } = asked;
         let (jobs, results) = Jobs::new();
         let pictures = cx.spawn(async move |this, cx| {
-            while let Ok((generation, result)) = results.recv().await {
-                let took = this.update(cx, |s: &mut Self, cx| s.receive(generation, result, cx));
-                if took.is_err() {
-                    break;
+            while let Ok(first) = results.recv().await {
+                let mut came = vec![first];
+                while !came.is_empty() {
+                    let took = this.update(cx, |s: &mut Self, cx| {
+                        for (generation, result) in came.drain(..) {
+                            s.receive(generation, result, cx);
+                        }
+                    });
+                    if took.is_err() {
+                        return;
+                    }
+                    let pause = cx.background_executor().timer(PICTURES_EVERY);
+                    came = more_pictures(&results, pause).await;
                 }
             }
         });
@@ -1227,7 +1236,9 @@ impl Picker {
                 let preview = match picture {
                     Ok(picture) => {
                         let mut image = Thumbnail::upload(picture);
-                        image.reveal_start = animate.then(Instant::now);
+                        if animate {
+                            image.fade_in();
+                        }
                         Preview::Image(image)
                     }
                     Err(error) => Preview::Failed(error.to_string()),
