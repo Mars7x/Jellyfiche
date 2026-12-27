@@ -34,14 +34,23 @@ toolkit, and runs on Linux with Wayland.
 
 ## Install
 
-Jellyfiche is a Flatpak. There's no ready-made download yet, so your computer builds
-it. You need:
+You need:
 
 - a Wayland desktop
 - a graphics card with a Vulkan driver
-- `flatpak` and `git`
+- `flatpak`
 
-Then run:
+Then download the file for your computer from the
+[latest release](https://github.com/Mars7x/Jellyfiche/releases/latest) and open it:
+
+- `jellyfiche-x86_64.flatpak` for most PCs (Intel and AMD)
+- `jellyfiche-aarch64.flatpak` for 64-bit ARM computers
+
+To update, do the same with the new release.
+
+### Build it yourself
+
+You also need `git`. Run:
 
 ```sh
 git clone https://github.com/Mars7x/Jellyfiche
@@ -50,7 +59,7 @@ scripts/install-flatpak.sh
 ```
 
 This builds Jellyfiche and adds it to your app grid, for your user only. The first
-time, it also downloads what it's built with, a few gigabytes. If you installed
+time, it also downloads the build tools, so it takes a while. If you installed
 Jellyfiche or Aera without Flatpak before, it takes the old one's place and keeps your
 settings.
 
@@ -61,7 +70,7 @@ git pull
 scripts/install-flatpak.sh
 ```
 
-To remove it:
+To uninstall:
 
 ```sh
 flatpak uninstall io.github.Mars7x.Jellyfiche
