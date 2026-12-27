@@ -1,11 +1,11 @@
 //! The file picker other apps open files and save them with, when the
 //! desktop's portal asks Jellyfiche ([`service`]).
 //!
-//! Opening is a window without a sidebar: a row of places, starting on
-//! Recent, over a grid of large pictures, and what's chosen on a card that
-//! rises at the foot with the one button that finishes ([`view`]). Saving is
-//! a small card with the name and a few folders, which grows into the same
-//! window to look for another ([`card`]).
+//! Opening is laid out as Jellyfiche's own window: its places in a sidebar,
+//! starting on Recent, beside a grid of large pictures, and what's chosen on
+//! a card that rises at the foot with the one button that finishes
+//! ([`view`]). Saving is a small form with the name and a few folders, over
+//! which the same pages slide in to look for another ([`card`]).
 //!
 //! What an app may ask, and how it's answered, is in [`request`]; which files
 //! its types take in, in [`types`]; and reading the files, in [`found`].
@@ -27,18 +27,20 @@ use crate::{
 use found::{Look, Place};
 use jellyfiche_core::usual;
 use request::{Answer, Ask, Kind};
-pub use service::offer;
 use service::Reply;
+pub use service::offer;
 use skaera::widgets::{
     LazyRows, ScrollBar, TextInputEvent,
     focus::Ring,
-    motion::{EXIT, SNAP, Track},
+    motion::{EXIT, Glide, SNAP, Track},
 };
 use skaera::{prelude::*, *};
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
     ffi::OsString,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -49,7 +51,9 @@ use types::Types;
 
 pub(crate) use service::Asked;
 
-/// The browsing window, and the save card's width.
+/// How deep the first page is: far enough down for folders above it.
+const DEPTH: usize = 1000;
+/// The browsing window, and the save form's width.
 const WINDOW: (f32, f32) = (900., 620.);
 const CARD_WIDTH: f32 = 400.;
 /// How soon a second click on a file finishes with it.
@@ -73,6 +77,10 @@ pub(crate) struct Setup {
     pub usual: Option<PathBuf>,
     /// The folder the app suggests, if it's there.
     pub suggested: Option<PathBuf>,
+    /// Whether the desktop keeps a history for Recent to show.
+    pub recent: bool,
+    /// Where opening starts.
+    pub start: Place,
 }
 
 /// The drives there are, kept up to date for as long as the picker runs.
@@ -115,22 +123,54 @@ impl Setup {
             lately: Vec::new(),
             memory: usual::file(),
             usual: None,
-            suggested: ask.folder.clone().filter(|folder| folder.is_dir()),
+            suggested: None,
+            recent: recent::history_enabled() != Some(false),
+            start: Place::Recent,
             home,
         };
-        if recent::history_enabled() == Some(false)
+        if !setup.recent
             && let Some(file) = setup.memory.take()
         {
             let _ = std::fs::remove_file(file);
         }
-        if let Some(file) = &setup.memory {
-            setup.usual = usual::usual(file, &ask.app, ask.saving())
-                .filter(|folder| !setup.preferences.hidden_from_recent(folder));
-        }
+        setup.settle(ask);
         if ask.saving() {
             setup.lately = setup.lately();
         }
         setup
+    }
+    /// Settles where to start: the folder the app has come back to, else
+    /// Recent, or Home without a history. An app that suggests a folder, as
+    /// a browser does each website's own, starts nowhere else.
+    pub fn settle(&mut self, ask: &Ask) {
+        // For a website's last file, the portal gives the file itself.
+        let folder = ask.folder.as_deref();
+        self.suggested = folder
+            .and_then(|path| path.ancestors().take(2).find(|path| path.is_dir()))
+            .map(Path::to_owned);
+        let kept_out = |folder: &Path| self.preferences.hidden_from_recent(folder);
+        let mut back = None;
+        if let Some(file) = &self.memory {
+            self.usual =
+                usual::usual(file, &ask.app, ask.saving()).filter(|folder| !kept_out(folder));
+            back = match &self.suggested {
+                Some(folder) => Some(folder.clone()).filter(|folder| {
+                    usual::come_back_to(file, &ask.app, ask.saving(), folder) && !kept_out(folder)
+                }),
+                None => self.usual.clone(),
+            };
+        }
+        self.start = match back {
+            Some(folder) => Place::Folder(folder),
+            None => self.first(),
+        };
+    }
+    /// Recent, or Home without a history.
+    fn first(&self) -> Place {
+        match self.recent {
+            true => Place::Recent,
+            false => Place::Folder(self.home.clone()),
+        }
     }
     /// The folders of recent files.
     pub fn lately(&self) -> Vec<PathBuf> {
@@ -171,15 +211,38 @@ struct Facts {
     text: SharedString,
 }
 
+/// A page gone from, to come back to as it was.
+struct Visit {
+    place: Place,
+    depth: usize,
+    offset: Point<Pixels>,
+}
+
 pub(crate) struct Picker {
     ask: Ask,
     reply: Option<Reply>,
     setup: Setup,
-    /// Saving, whether it's the small card rather than the whole window.
+    /// Saving, whether it's the form that shows, rather than the folders.
     card: bool,
+    /// Whether the window has room for only the places or the files, and
+    /// which of them then shows.
+    collapsed: bool,
+    files_shown: bool,
+    /// The room the files have across.
+    room: f32,
 
     place: Place,
-    back: Vec<Place>,
+    /// How deep the page is: one further in slides over the last, one at the
+    /// same depth fades in.
+    depth: usize,
+    /// Which page it is, of all there have been, and which run of them:
+    /// coming from the places, the files are there already as they slide in.
+    page: usize,
+    run: usize,
+    back: Vec<Visit>,
+    forward: Vec<Visit>,
+    /// Where to scroll to, once what's there is listed.
+    offset: Option<Point<Pixels>>,
     entries: Vec<Entry>,
     /// Whether what's being looked for has come, at least in part.
     listed: bool,
@@ -187,7 +250,9 @@ pub(crate) struct Picker {
     looking: Option<(Arc<AtomicBool>, Task<()>)>,
     order: preferences::SortOrder,
     hidden: bool,
+    /// The search's field, kept as its bar closes.
     search: Option<Entity<TextInput>>,
+    searching: bool,
     search_watch: Option<Subscription>,
 
     chosen: Vec<PathBuf>,
@@ -200,6 +265,10 @@ pub(crate) struct Picker {
     foot: Track,
     /// What it last showed, for as long as it's going.
     parting: Vec<Entry>,
+    /// How wide its words are, and its pictures, for it to grow with them.
+    words: Rc<Cell<f32>>,
+    words_glide: Option<Glide>,
+    fan: Option<Glide>,
 
     name: Option<Entity<TextInput>>,
     /// The folder a new file is saved in, and those the card offers.
@@ -219,7 +288,10 @@ pub(crate) struct Picker {
     scroll: ScrollHandle,
     lazy: LazyRows,
     bar: ScrollBar,
+    places_scroll: ScrollHandle,
+    places_bar: ScrollBar,
     focus: FocusHandle,
+    places_focus: FocusHandle,
     ring: Ring,
     keyboard: bool,
     _tasks: Vec<Task<()>>,
@@ -297,7 +369,7 @@ impl Picker {
                     .filter_map(|at| Some(setup.standard(at)?.path.clone())),
             );
         for path in offered {
-            if folders.len() < 4 && !folders.contains(&path) {
+            if folders.len() < card::FOLDERS && !folders.contains(&path) {
                 folders.push(path);
             }
         }
@@ -306,10 +378,18 @@ impl Picker {
             place: if card {
                 Place::Folder(folder.clone())
             } else {
-                Place::Recent
+                setup.start.clone()
             },
             card,
+            collapsed: false,
+            files_shown: true,
+            room: WINDOW.0,
+            depth: DEPTH,
+            page: 0,
+            run: 0,
             back: Vec::new(),
+            forward: Vec::new(),
+            offset: None,
             entries: Vec::new(),
             listed: false,
             trouble: None,
@@ -317,6 +397,7 @@ impl Picker {
             order: Default::default(),
             hidden: setup.preferences.show_hidden,
             search: None,
+            searching: false,
             search_watch: None,
             chosen: Vec::new(),
             cursor: None,
@@ -325,6 +406,9 @@ impl Picker {
             facts: None,
             foot: Track::new(SNAP, EXIT, 0.),
             parting: Vec::new(),
+            words: Rc::default(),
+            words_glide: None,
+            fan: None,
             name,
             folder,
             folders,
@@ -340,7 +424,10 @@ impl Picker {
             scroll: ScrollHandle::new(),
             lazy: LazyRows::default(),
             bar: ScrollBar::default(),
+            places_scroll: ScrollHandle::new(),
+            places_bar: ScrollBar::default(),
             focus,
+            places_focus: cx.focus_handle(),
             ring: Ring::default(),
             keyboard: false,
             _tasks: vec![pictures, gone],
@@ -424,6 +511,9 @@ impl Picker {
                     .map(|e| e.name.clone());
                 self.entries = entries;
                 self.cursor = at.and_then(|name| self.entries.iter().position(|e| e.name == name));
+                if let Some(offset) = self.offset.take() {
+                    self.scroll.set_offset(offset);
+                }
             }
             Err(error) => {
                 self.entries.clear();
@@ -436,29 +526,89 @@ impl Picker {
     fn query(&self, cx: &App) -> String {
         self.search
             .as_ref()
+            .filter(|_| self.searching)
             .map(|field| field.read(cx).text().to_owned())
             .unwrap_or_default()
     }
 
-    fn go(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+    /// The page shown, to come back to.
+    fn visit(&self) -> Visit {
+        Visit {
+            place: self.place.clone(),
+            depth: self.depth,
+            offset: self.scroll.offset(),
+        }
+    }
+    /// Goes to `place`, as deep as `depth`.
+    fn go(&mut self, place: Place, depth: usize, window: &mut Window, cx: &mut Context<Self>) {
         if place != self.place {
-            self.back.push(self.place.clone());
+            self.back.push(self.visit());
+            self.forward.clear();
+            self.depth = depth;
+            self.page += 1;
         }
         self.arrive(place, window, cx);
     }
+    /// Into a folder on the page.
+    fn go_into(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Place::Folder(path), self.depth + 1, window, cx);
+    }
+    /// Out to a folder this one is in, `by` levels up.
+    fn go_out(&mut self, path: PathBuf, by: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let depth = self.depth.saturating_sub(by);
+        self.go(Place::Folder(path), depth, window, cx);
+    }
+    /// To one of the places, each somewhere to start from.
+    fn go_to_place(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        if self.collapsed && !self.files_shown {
+            self.back.clear();
+            self.forward.clear();
+            self.depth = DEPTH;
+            self.run += 1;
+            self.files_shown = true;
+            return self.arrive(place, window, cx);
+        }
+        self.go(place, self.depth, window, cx);
+    }
+    /// Whether there's anywhere to go back to.
+    fn can_go_back(&self) -> bool {
+        !self.back.is_empty() || self.ask.saving() || self.collapsed && self.files_shown
+    }
+    /// Back: to the page before, to the places where they have a page to
+    /// themselves, or to the form.
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(place) = self.back.pop() {
-            self.arrive(place, window, cx);
+        let files = !self.collapsed || self.files_shown;
+        if let Some(visit) = self.back.pop_if(|_| files) {
+            self.forward.push(self.visit());
+            self.return_to(visit, window, cx);
+        } else if self.collapsed && self.files_shown {
+            self.files_shown = false;
+            window.focus(&self.places_focus);
+            cx.notify();
+        } else if self.ask.saving() {
+            self.show_form(window, cx);
         }
     }
+    fn go_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.collapsed && !self.files_shown {
+            self.files_shown = true;
+            window.focus(&self.focus);
+            cx.notify();
+        } else if let Some(visit) = self.forward.pop() {
+            self.back.push(self.visit());
+            self.return_to(visit, window, cx);
+        }
+    }
+    fn return_to(&mut self, visit: Visit, window: &mut Window, cx: &mut Context<Self>) {
+        self.depth = visit.depth;
+        self.page += 1;
+        self.arrive(visit.place, window, cx);
+        self.offset = Some(visit.offset);
+    }
     fn arrive(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
-        self.search = None;
-        self.search_watch = None;
+        self.searching = false;
         if let Place::Folder(path) = &place {
             self.order = self.setup.preferences.for_directory(path);
-            if self.ask.saving() {
-                self.folder = path.clone();
-            }
         }
         self.place = place;
         self.entries.clear();
@@ -471,6 +621,7 @@ impl Picker {
         if !self.ask.several() {
             self.choose(Vec::new(), cx);
         }
+        self.offset = None;
         self.scroll.set_offset(Default::default());
         window.focus(&self.focus);
         self.look(cx);
@@ -479,8 +630,8 @@ impl Picker {
 
     fn open_search(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let field = match &self.search {
-            Some(field) => field.clone(),
-            None => {
+            Some(field) if self.searching => field.clone(),
+            _ => {
                 let text = text.to_owned();
                 let field = cx.new(|cx| {
                     let end = text.len();
@@ -512,14 +663,14 @@ impl Picker {
         };
         window.focus(&field.read(cx).focus_handle(cx));
         self.search = Some(field);
+        self.searching = true;
         if !text.is_empty() {
             self.look(cx);
         }
         cx.notify();
     }
     fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.search = None;
-        self.search_watch = None;
+        self.searching = false;
         self.cursor = None;
         window.focus(&self.focus);
         self.look(cx);
@@ -618,7 +769,7 @@ impl Picker {
         let path = PathBuf::from(&entry.name);
         self.cursor = Some(at);
         if entry.directory {
-            return self.go(Place::Folder(path), window, cx);
+            return self.go_into(path, window, cx);
         }
         if self.ask.saving() {
             return self.take_name(&path, window, cx);
@@ -647,8 +798,7 @@ impl Picker {
         };
         let name = request::written(name);
         field.update(cx, |field, cx| field.set_text(name, cx));
-        self.focus_name(window, cx);
-        cx.notify();
+        self.save_in(path.parent().map(Path::to_owned), window, cx);
     }
     /// The keyboard came to an item: with one file to choose, it's chosen.
     fn come_to(&mut self, at: usize, cx: &mut Context<Self>) {
@@ -670,7 +820,7 @@ impl Picker {
     fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let entry = self.cursor.and_then(|at| self.entries.get(at)).cloned();
         match entry {
-            Some(entry) if entry.directory => self.go(Place::Folder(entry.name.into()), window, cx),
+            Some(entry) if entry.directory => self.go_into(entry.name.into(), window, cx),
             Some(entry) if self.ask.saving() => self.take_name(Path::new(&entry.name), window, cx),
             Some(entry) => {
                 if !self.is_chosen(&entry) {
@@ -698,7 +848,7 @@ impl Picker {
         self.chosen.clone()
     }
     fn raise_foot(&mut self, cx: &mut Context<Self>) {
-        let shown = self.ask.saving() || !self.result().is_empty();
+        let shown = !self.ask.saving() && !self.result().is_empty();
         self.foot.set(shown, cx.animations_enabled());
         cx.notify();
     }
@@ -821,7 +971,9 @@ impl Picker {
             self.choose(left, cx);
         }
         self.folders.retain(|folder| !lost(folder));
-        self.back.retain(|place| !place.folder().is_some_and(lost));
+        let stays = |visit: &Visit| !visit.place.folder().is_some_and(lost);
+        self.back.retain(stays);
+        self.forward.retain(stays);
         if lost(&self.folder) {
             self.folder = self.setup.home.clone();
             if !self.folders.contains(&self.folder) {
@@ -831,7 +983,7 @@ impl Picker {
         if self.place.folder().is_some_and(lost) {
             let place = match self.ask.saving() {
                 true => Place::Folder(self.setup.home.clone()),
-                false => Place::Recent,
+                false => self.setup.first(),
             };
             self.arrive(place, window, cx);
         }
@@ -842,10 +994,7 @@ impl Picker {
         cx.spawn_in(window, async move |this, cx| {
             let mounted = crate::drives::mount(id).await;
             let _ = this.update_in(cx, |s, window, cx| match mounted {
-                Ok(path) => {
-                    s.back.clear();
-                    s.arrive(Place::Folder(path), window, cx);
-                }
+                Ok(path) => s.go_to_place(Place::Folder(path), window, cx),
                 Err(error) => {
                     s.notice = Some(Notice::Trouble(
                         "Couldn’t open the drive".into(),
@@ -872,8 +1021,10 @@ impl Picker {
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.notice.is_some() {
             self.close_notice(window, cx);
-        } else if self.search.is_some() {
+        } else if self.searching {
             self.close_search(window, cx);
+        } else if self.ask.saving() && !self.card {
+            self.show_form(window, cx);
         } else {
             self.cancel(window, cx);
         }
@@ -881,7 +1032,7 @@ impl Picker {
     fn close_notice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.notice = None;
         self.new_folder = None;
-        if self.ask.saving() {
+        if self.card {
             self.focus_name(window, cx);
         } else {
             window.focus(&self.focus);
@@ -948,7 +1099,7 @@ impl Picker {
             let _ = this.update_in(cx, |s, window, cx| {
                 s.close_notice(window, cx);
                 match made {
-                    Ok(()) => s.go(Place::Folder(path), window, cx),
+                    Ok(()) => s.go_into(path, window, cx),
                     Err(error) => {
                         let error = match error.kind() {
                             std::io::ErrorKind::AlreadyExists => {
@@ -1140,7 +1291,7 @@ const IDLE: Duration = Duration::from_secs(300);
 /// Opens the window for a request.
 fn open(asked: Asked, setup: Setup, cx: &mut App) -> skaera::Result<WindowHandle<Picker>> {
     let (width, height) = if asked.ask.saving() {
-        (CARD_WIDTH, card::height(&asked.ask, 4))
+        (CARD_WIDTH, card::height(&asked.ask, card::FOLDERS))
     } else {
         WINDOW
     };

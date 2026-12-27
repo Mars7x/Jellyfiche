@@ -104,12 +104,16 @@ named one, a dot between words, or an icon that doesn't ship.
 
 ## The file picker
 
-- Opening has no sidebar: a row of places over the files, starting on Recent.
+- It's laid out as Jellyfiche's own window, with the same sidebar, path and buttons.
+  What the app asks for is at the top of the sidebar.
+- A folder slides in over the last under the header, which stays. Another place, no
+  deeper than the last, fades in.
 - What's chosen is on a bar that rises at the foot, with the one button that
-  finishes. The button isn't there until there's something to finish with.
+  finishes. The button isn't there until there's something to finish with. The bar
+  grows as files join it.
 - A tick is on the picture. Where several can be chosen, every file has a circle.
-- Saving is a small card, as most files go to a folder already in mind. It grows into
-  the full window only for another folder.
+- Saving is a small form, as most files go to a folder already in mind. The folders
+  slide in over it, in the same window, only for another one.
 - Files are faded while saving. They show what's there, and one can lend its name.
 
 ## Quick look

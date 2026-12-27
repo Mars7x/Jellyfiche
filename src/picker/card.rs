@@ -1,25 +1,33 @@
-//! The save card: a name, where it goes, and Save. Another folder opens the
-//! browsing window in its place, with the name kept.
-use super::{Picker, Place, request::Ask, view};
+//! The save form: a name, and where it goes, under Cancel and Save. Another
+//! folder slides the folders in over it, with the name kept.
+use super::{DEPTH, Picker, Place, request::Ask, view};
 use skaera::widgets::{
-    ActionRow, Button, HeaderBar, MenuButton, PreferencesGroup, Style, SwitchRow, icons::icon,
-    navigation::page_title, style::size,
+    ActionRow, Button, HeaderBar, MenuButton, PreferencesGroup, Style, SwitchRow,
+    icons::icon,
+    navigation::{NavigationPage, page_title},
+    style::{size, text},
 };
 use skaera::{prelude::*, *};
 use std::path::{Path, PathBuf};
 
 const PADDING: f32 = 20.;
+const TOP: f32 = 8.;
 const GAP: f32 = 16.;
 /// A row and the line over it.
 const ROW: f32 = skaera::widgets::preferences::ROW_HEIGHT + 1.;
 const FIELD: f32 = 40.;
-const BUTTON: f32 = 40.;
 const HEADING: f32 = 26.;
+/// The least it is, for the folders to have room in its place.
+const LEAST: f32 = 440.;
+/// How many folders it offers.
+pub(super) const FOLDERS: usize = 4;
 
-/// How tall the card is with `folders` to offer.
+/// How tall the window is with `folders` to offer.
 pub(super) fn height(ask: &Ask, folders: usize) -> f32 {
     let list = |rows: usize| ROW * rows as f32 + GAP;
-    size::header_height(false)
+    let tall = size::header_height(false)
+        + TOP
+        + HEADING
         + FIELD
         + GAP
         + HEADING
@@ -29,8 +37,9 @@ pub(super) fn height(ask: &Ask, folders: usize) -> f32 {
         } else {
             list(ask.choices.len())
         }
-        + BUTTON
         + PADDING
+        - GAP;
+    tall.max(LEAST)
 }
 
 impl Picker {
@@ -67,14 +76,27 @@ impl Picker {
         style: &Style,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let header = HeaderBar::new("picker-header")
+    ) -> NavigationPage {
+        let cancel = Button::new("cancel")
+            .label("Cancel")
+            .on_click(cx.listener(|s, _, window, cx| s.cancel(window, cx)))
+            .build(style)
+            .debug_selector(|| "cancel".into());
+        let save = Button::new("accept")
+            .primary()
+            .label(self.ask.accept.clone())
+            .disabled(!self.can_finish(cx))
+            .on_click(cx.listener(|s, _, window, cx| s.finish(window, cx)))
+            .build(style)
+            .debug_selector(|| "accept".into());
+        // Cancel closes it, so there's no Close beside Save.
+        let header = HeaderBar::new("form-header")
+            .start_buttons(false)
+            .end_buttons(false)
+            .gap(px(8.))
+            .start(cancel)
             .title(page_title("picker-title", self.ask.title.clone(), style))
-            .on_close({
-                let cancel = view::act(cx, |s, window, cx| s.cancel(window, cx));
-                move |window, cx| cancel(window, cx)
-            })
-            .px(px(skaera::widgets::header_bar::padding(false)));
+            .end(save);
         let rows: Vec<_> = self
             .folders
             .iter()
@@ -90,6 +112,19 @@ impl Picker {
             .heading("Save in")
             .rows(rows)
             .row(another);
+        let name = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                div()
+                    // Over the field as a group's heading is over its rows.
+                    .px(px(4.))
+                    .text_size(text::SECONDARY.px())
+                    .text_color(style.muted)
+                    .child("Name"),
+            )
+            .children(self.name_field(style, window, cx));
         // In a window too short for it all, this scrolls and Save stays.
         let mut content = div()
             .id("save-content")
@@ -97,36 +132,19 @@ impl Picker {
             .min_h_0()
             .overflow_y_scroll()
             .px(px(PADDING))
-            .pb(px(GAP))
+            .pt(px(TOP))
+            .pb(px(PADDING))
             .flex()
             .flex_col()
             .gap(px(GAP))
-            .children(self.name_field(style, window, cx))
+            .child(name)
             .child(folders.build(style));
         if !self.ask.choices.is_empty() {
             content = content.child(self.choice_rows(style, window, cx).build(style));
         }
-        let save = Button::new("accept")
-            .primary()
-            .label(self.ask.accept.clone())
-            .disabled(!self.can_finish(cx))
-            .on_click(cx.listener(|s, _, window, cx| s.finish(window, cx)))
-            .build(style)
-            .debug_selector(|| "accept".into())
-            .w_full();
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(header)
-            .child(content)
-            .child(
-                div()
-                    .flex_none()
-                    .px(px(PADDING))
-                    .pb(px(PADDING))
-                    .child(save),
-            )
+        NavigationPage::new("form", self.ask.title.clone())
+            .header(header)
+            .content(content)
     }
 
     fn folder_row(
@@ -150,7 +168,6 @@ impl Picker {
             .ticked(chosen)
             .on_click(cx.listener(move |s, _, _, cx| {
                 s.folder = to.clone();
-                s.place = Place::Folder(to.clone());
                 cx.notify();
             }))
             .build(style)
@@ -191,12 +208,37 @@ impl Picker {
         group
     }
 
-    /// Another folder: the card becomes the whole window, looking in the
-    /// folder that was chosen.
+    /// Another folder: the folders slide in over the form, from Home.
     pub(super) fn browse_to_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.card = false;
-        window.resize(view::window_size(window));
-        self.arrive(Place::Folder(self.folder.clone()), window, cx);
+        self.files_shown = true;
+        self.back.clear();
+        self.forward.clear();
+        self.depth = DEPTH;
+        self.run += 1;
+        self.arrive(Place::Folder(self.setup.home.clone()), window, cx);
+    }
+    /// Back to the form, the folder on it as it was.
+    pub(super) fn show_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.card = true;
+        self.searching = false;
         self.focus_name(window, cx);
+        cx.notify();
+    }
+    /// Back to the form, to save in `folder`, which is then one it offers.
+    pub(super) fn save_in(
+        &mut self,
+        folder: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(folder) = folder {
+            if !self.folders.contains(&folder) {
+                self.folders.insert(0, folder.clone());
+                self.folders.truncate(FOLDERS);
+            }
+            self.folder = folder;
+        }
+        self.show_form(window, cx);
     }
 }

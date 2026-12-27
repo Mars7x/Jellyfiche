@@ -1,31 +1,33 @@
-//! The browsing window: the header, the row of places, the grid, and the
-//! card at the foot.
-use super::{Drives, Notice, Picker, Place, WINDOW};
+//! The browsing window: the places, the header with the path, the grid, and
+//! the card at the foot.
+use super::{Drives, Notice, Picker, Place};
 use crate::{Browser, Preview, catalog::Entry, design, sorting::Sort};
 use skaera::widgets::{
-    ActionBar, AlertDialog, Button, ButtonSize, CheckButton, GridLayout, GridView, HeaderBar, Item,
-    Menu, MenuButton, MenuItem, ScrolledWindow, SearchEntry, SelectionChange, SelectionMode,
-    StatusPage, Style, ToolbarView, Windowing,
+    ActionBar, AlertDialog, Button, ButtonSize, CheckButton, Fitting, GridLayout, GridView,
+    HeaderBar, Item, Menu, MenuButton, MenuItem, NavigationPage, NavigationSplitView,
+    NavigationView, PathBar, PathSegment, ScrolledWindow, SearchBar, SearchEntry, SelectionChange,
+    SelectionMode, Sidebar, SidebarItem, SidebarSection, StatusPage, Style, ToolbarView, Windowing,
     dialog::ResponseAppearance,
-    menu::Align,
-    motion::Phase,
-    navigation::{back_button, breakpoints::available_width, page_title},
-    style::text,
-    window,
+    header_bar,
+    motion::{self, Glide, Phase},
+    navigation::{
+        breakpoints::{Layout, available_width},
+        page_title,
+    },
+    style::{size, text},
+    window::{self, ButtonLayout, WindowButton},
 };
 use skaera::{prelude::*, *};
 use std::path::{Path, PathBuf};
 
-/// How wide a window shows every place in the row.
-const PLACES_WIDTH: f32 = 760.;
-/// How many places the row holds; More has the rest.
-const IN_ROW: usize = 5;
-/// How large the pictures are drawn, over the file view's own frame: five
+/// The least the path is given before a button beside it goes.
+const PATH_LEAST: f32 = 120.;
+/// How large the pictures are drawn: as the file view draws them, four
 /// across the window as it opens. On a phone they shrink a little, so two
 /// always fit.
-const ZOOM: f32 = 1.1;
-fn zoom(window: &Window) -> f32 {
-    let lane = (available_width(window) - 2. * SIDES) / 2. - 2. * PLATE;
+const ZOOM: f32 = 1.;
+fn zoom(room: f32) -> f32 {
+    let lane = (room - 2. * SIDES) / 2. - 2. * PLATE;
     (lane / design::frame_size(false, 1.).0).min(ZOOM)
 }
 /// The room round an item, which its grey fill takes when it's chosen.
@@ -38,6 +40,8 @@ const SIDES: f32 = 14.;
 const FOOT_ROOM: f32 = 96.;
 /// The card's gap over the window's edge.
 const FOOT_GAP: f32 = 18.;
+/// What the card has beside its words: the pictures, the button and the gaps.
+const WORDS_BESIDE: f32 = 190.;
 /// The card's picture, over the frame a list's row has.
 const CARD_ZOOM: f32 = 1.2;
 
@@ -59,10 +63,29 @@ impl Render for Picker {
         self.ring.follow_focus(true);
         let floating = window::floating(window);
         window::set_inset(floating, window);
-        let content = if self.card {
-            self.save_card(&style, window, cx).into_any_element()
-        } else {
+        let width = available_width(window);
+        self.collapsed = Layout::of(width).collapsed();
+        self.files_shown |= !self.collapsed;
+        self.room = match self.collapsed {
+            true => width,
+            false => width - design::SIDEBAR_W,
+        };
+        let content = if !self.ask.saving() {
             self.browse(&style, window, cx).into_any_element()
+        } else {
+            let page = match self.card {
+                true => self.save_card(&style, window, cx),
+                false => NavigationPage::new("browse", "Folders")
+                    .no_header()
+                    .content(self.browse(&style, window, cx)),
+            };
+            NavigationView::new("save")
+                .page(page)
+                .depth(usize::from(!self.card))
+                .leaving(div())
+                .on_pop(act(cx, Self::back_out))
+                .pop_on_escape(false)
+                .into_any_element()
         };
         let notice = self.notice_dialog(&style, cx);
         let root = div()
@@ -90,11 +113,15 @@ impl Render for Picker {
                     s.keyboard = false;
                     cx.notify();
                 }
-                if event.button == MouseButton::Navigate(NavigationDirection::Back)
-                    && !s.card
-                    && s.notice.is_none()
-                {
-                    s.go_back(window, cx);
+                let MouseButton::Navigate(way) = event.button else {
+                    return;
+                };
+                if !s.card && s.notice.is_none() {
+                    cx.stop_propagation();
+                    match way {
+                        NavigationDirection::Back => s.go_back(window, cx),
+                        NavigationDirection::Forward => s.go_forward(window, cx),
+                    }
                 }
             }))
             .child(content)
@@ -110,6 +137,14 @@ impl Render for Picker {
 }
 
 impl Picker {
+    /// Out of the innermost thing open, or back a page.
+    fn back_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.searching {
+            self.close_search(window, cx);
+        } else {
+            self.go_back(window, cx);
+        }
+    }
     /// Keys the grid would take for itself: Enter finishes, and choosing
     /// several, Space ticks the item the keyboard is on.
     fn grid_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -154,7 +189,8 @@ impl Picker {
         }
         match keys.key.as_str() {
             "f" if modifiers.control => {
-                let closes = self.search.as_ref().is_some_and(|field| {
+                let field = self.search.as_ref().filter(|_| self.searching);
+                let closes = field.is_some_and(|field| {
                     skaera::widgets::input::search::find_closes(field, window, cx)
                 });
                 if closes {
@@ -168,98 +204,374 @@ impl Picker {
                 self.look(cx);
             }
             "left" if modifiers.alt => self.go_back(window, cx),
+            "right" if modifiers.alt => self.go_forward(window, cx),
             "up" if modifiers.alt => {
-                if let Some(parent) = self.place.folder().and_then(Path::parent) {
-                    self.go(Place::Folder(parent.to_owned()), window, cx);
+                let above = self.place.folder().and_then(Path::parent);
+                if let Some(above) = above.map(Path::to_owned) {
+                    self.go_out(above, 1, window, cx);
                 }
             }
             "backspace" if !modifiers.modified() && self.focus.is_focused(window) => {
                 self.go_back(window, cx)
             }
             _ => {
-                // Letters look for a file by its name.
+                // Letters look for a file by its name. Any other key goes on,
+                // those typed in the search to its field.
                 let typed = skaera::widgets::input::search::typed(event, window);
-                if let Some(text) = typed.filter(|_| self.search.is_none()) {
-                    self.open_search(&text, window, cx);
+                match typed.filter(|_| !self.searching && self.files_shown) {
+                    Some(text) => self.open_search(&text, window, cx),
+                    None => return,
                 }
             }
         }
         cx.stop_propagation();
     }
 
+    /// The places beside the files; in a narrow window, one at a time, the
+    /// files sliding in over the places.
     fn browse(
         &mut self,
         style: &Style,
         window: &mut Window,
         cx: &mut Context<Self>,
+    ) -> NavigationSplitView {
+        let places = self.places_page(style, cx);
+        let files = self.files_page(style, window, cx);
+        NavigationSplitView::new("picker-split")
+            .sidebar(
+                NavigationPage::new("places", "Places")
+                    .no_header()
+                    .content(places),
+            )
+            .content(
+                NavigationPage::new("files", "Files")
+                    .no_header()
+                    .content(files),
+            )
+            .sidebar_width(design::SIDEBAR_W)
+            .collapsed(self.collapsed)
+            .show_content(self.files_shown)
+            .on_show_sidebar(act(cx, Self::back_out))
+    }
+
+    /// The places, under what the app asks for.
+    fn places_page(&self, style: &Style, cx: &mut Context<Self>) -> Stateful<Div> {
+        // Saving, Back and Cancel are the ways out.
+        let ends = self.collapsed && !self.ask.saving();
+        let cancel = act(cx, |s, window, cx| s.cancel(window, cx));
+        let title = match self.ask.saving() {
+            true => "Save in".into(),
+            false => self.ask.title.clone(),
+        };
+        let header = HeaderBar::new("places-header")
+            .start_buttons(!self.ask.saving())
+            .end_buttons(ends)
+            .when(self.ask.saving() && self.collapsed, |bar| {
+                bar.back(self.back_button(style, cx))
+            })
+            .title(page_title("picker-title", title, style))
+            .on_close(move |window, cx| cancel(window, cx));
+        let places = div()
+            .track_focus(&self.places_focus)
+            .px(px(12.))
+            .pt(px(4.))
+            .pb(px(8.))
+            .child(self.places(style, cx));
+        ToolbarView::new("places-page")
+            .shadow_colour(design::edge_shadow_colour())
+            .shadow_inset(design::EDGE_CLEAR)
+            .scroll(&self.places_scroll)
+            .top_bar(header)
+            .content(
+                ScrolledWindow::new("places-scroll", &self.places_scroll, &self.places_bar)
+                    .shadows(false, false)
+                    .child(places)
+                    .build(style)
+                    .into_any_element(),
+            )
+            .build(style)
+    }
+
+    /// Every place, in the sections Jellyfiche's own sidebar has.
+    fn places(&self, style: &Style, cx: &mut Context<Self>) -> Stateful<Div> {
+        let setup = &self.setup;
+        let folder = |path: &Path| Place::Folder(path.to_owned());
+        let mut seen = vec![setup.home.clone()];
+        let mut start = SidebarSection::new().item(self.place_row(
+            "Home",
+            "house",
+            To::Place(folder(&setup.home)),
+            cx,
+        ));
+        if setup.recent && !self.ask.saving() {
+            let to = To::Place(Place::Recent);
+            start = start.item(self.place_row("Recent", "clock", to, cx));
+        }
+        let mut folders = SidebarSection::titled("Folders");
+        let mut bookmarks = SidebarSection::titled("Bookmarks");
+        let shown = setup.places.iter().filter(|place| {
+            let hidden = |at| setup.preferences.place_hidden(at);
+            !place.standard.is_some_and(hidden)
+        });
+        for place in shown {
+            seen.push(place.path.clone());
+            let row = self.place_row(&place.name, place.icon, To::Place(folder(&place.path)), cx);
+            match place.bookmark {
+                true => bookmarks = bookmarks.item(row),
+                false => folders = folders.item(row),
+            }
+        }
+        // Where the app usually goes, and where it suggests, if they aren't
+        // among them.
+        for path in [&setup.usual, &setup.suggested].into_iter().flatten() {
+            if !seen.contains(path) {
+                seen.push(path.clone());
+                let name = crate::names::folder(path);
+                start = start.item(self.place_row(&name, "folder", To::Place(folder(path)), cx));
+            }
+        }
+        let root = To::Place(Place::Folder(jellyfiche_core::outside::root()));
+        let storage = SidebarSection::titled("Storage").item(self.place_row(
+            "Filesystem",
+            "hard-drive",
+            root,
+            cx,
+        ));
+        let mut drives = SidebarSection::titled("Drives");
+        for drive in Drives::external(cx).chain(Drives::internal(cx)) {
+            let to = match &drive.mount {
+                Some(path) => To::Place(folder(path)),
+                None => To::Mount(drive.id.clone()),
+            };
+            let row = self.place_row(&drive.name, drive.icon, to, cx);
+            drives = drives.item(row.dimmed(drive.mount.is_none()));
+        }
+        [start, folders, bookmarks, storage, drives]
+            .into_iter()
+            .filter(|section| !section.is_empty())
+            .fold(Sidebar::new("places").label("Places"), Sidebar::section)
+            .build_with(style, |id, row| {
+                let selector = id.to_string();
+                row.debug_selector(move || selector)
+            })
+    }
+    fn place_row(&self, name: &str, icon: &'static str, to: To, cx: &Context<Self>) -> SidebarItem {
+        // On a page of their own, they're there to choose from.
+        let choosing = self.collapsed && !self.files_shown;
+        let here = matches!(&to, To::Place(place) if *place == self.place);
+        // One of a name in two places is told apart by where it is.
+        let id: SharedString = format!("place-{name}").into();
+        SidebarItem::new(id, name.to_owned())
+            .icon(icon)
+            .selected(here && !choosing)
+            .on_activate({
+                let go = act(cx, move |s, window, cx| match &to {
+                    To::Place(place) => s.go_to_place(place.clone(), window, cx),
+                    To::Mount(id) => s.mount(id.clone(), window, cx),
+                });
+                move |_, window, cx| go(window, cx)
+            })
+    }
+
+    /// The files, under the header and the search, with the card over them.
+    fn files_page(
+        &mut self,
+        style: &Style,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let grid = self.grid(style, window, cx);
+        let header = self.header(style, window, cx);
+        let search = self.search.clone().map(|field| {
+            SearchEntry::new("search-field", field)
+                .passive(!self.searching)
+                .build(style, cx)
+        });
+        let search = SearchBar::new("search-bar", self.searching)
+            .inset(SIDES + PLATE)
+            .when_some(search, |bar, entry| bar.entry(entry));
+        let grid = self.grid(style, cx);
         let foot = self.foot(style, window, cx);
+        // The folders slide over one another under the header, which stays.
+        let pages = NavigationView::new(format!("folders-{}", self.run))
+            .page(
+                NavigationPage::new(format!("page-{}", self.page), "")
+                    .no_header()
+                    .content(grid),
+            )
+            .depth(self.depth)
+            .leaving(div())
+            .pop_on_escape(false);
         ToolbarView::new("picker-page")
             .shadow_colour(design::edge_shadow_colour())
             .shadow_inset(design::EDGE_CLEAR)
             .scroll(&self.scroll)
-            .top_bar(self.header(style, window, cx))
-            .top_bar(self.places_row(style, window, cx))
+            .top_bar(header)
+            .top_bar(search)
             .content(
                 div()
                     .flex_1()
                     .min_h_0()
                     .relative()
-                    .child(grid)
+                    .child(pages)
                     .children(foot),
             )
             .build(style)
     }
 
-    fn header(&self, style: &Style, window: &mut Window, cx: &mut Context<Self>) -> HeaderBar {
-        let search = Button::new("search")
-            .circular()
-            .size(ButtonSize::Icon)
-            .icon("system-search")
-            .label("Search")
-            .shortcut("ctrl-f")
-            .chosen(self.search.is_some())
-            .on_click(cx.listener(|s, _, window, cx| {
-                if s.search.is_some() {
-                    s.close_search(window, cx);
-                } else {
-                    s.open_search("", window, cx);
-                }
-            }))
+    fn back_button(&self, style: &Style, cx: &mut Context<Self>) -> Stateful<Div> {
+        header_button("back", "arrow-left", "Back")
+            .shortcut("alt-left")
+            .disabled(!self.can_go_back())
+            .on_click(cx.listener(|s, _, window, cx| s.go_back(window, cx)))
             .build(style)
-            .debug_selector(|| "search".into());
-        let menu = self.options(cx);
-        let new_folder = (self.ask.saving() || self.ask.folders()).then(|| {
-            Button::new("new-folder")
-                .circular()
-                .size(ButtonSize::Icon)
-                .icon("list-add")
-                .label("New folder")
+            .debug_selector(|| "back".into())
+    }
+
+    /// The header Jellyfiche's own window has: Back and Forward, the path,
+    /// and what the page offers.
+    fn header(&self, style: &Style, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let saving = self.ask.saving();
+        // The save form's window is a small one: only what choosing a folder
+        // takes. Letters still search.
+        let few = saving && self.collapsed;
+        let mut row =
+            Fitting::new("picker-controls", 4.).item("back", 9, self.back_button(style, cx));
+        if !few {
+            let forward = header_button("forward", "arrow-right", "Forward")
+                .shortcut("alt-right")
+                .disabled(self.forward.is_empty())
+                .on_click(cx.listener(|s, _, window, cx| s.go_forward(window, cx)))
+                .build(style)
+                .debug_selector(|| "forward".into());
+            row = row.item("forward", 1, forward);
+        }
+        row = row.filling(PATH_LEAST, self.path_bar(style, cx));
+        if saving || self.ask.folders() {
+            let new_folder = header_button("new-folder", "list-add", "New folder")
                 .disabled(self.place.folder().is_none())
                 .on_click(cx.listener(|s, _, window, cx| s.name_folder(window, cx)))
                 .build(style)
-                .debug_selector(|| "new-folder".into())
-        });
-        let mut bar = HeaderBar::new("picker-header")
-            .start(search)
-            .title(page_title("picker-title", self.ask.title.clone(), style))
-            .on_close({
-                let cancel = act(cx, |s, window, cx| s.cancel(window, cx));
-                move |window, cx| cancel(window, cx)
-            });
-        if let Some(button) = new_folder {
-            bar = bar.end(button);
+                .debug_selector(|| "new-folder".into());
+            row = row.item("new-folder", 8, new_folder);
         }
-        if !menu.is_empty() {
-            let button = MenuButton::new("sort")
+        let menu = self.options(cx);
+        if !few && !menu.is_empty() {
+            let sort = MenuButton::new("sort")
                 .icon("sort")
                 .menu_label("Sort and show")
                 .menu(menu)
                 .build(style, window, cx);
-            bar = bar.end(button);
+            row = row.item("sort", 7, sort);
         }
-        bar.px(px(skaera::widgets::header_bar::padding(false)))
+        if !few {
+            let search = header_button("search", "system-search", "Search")
+                .shortcut("ctrl-f")
+                .chosen(self.searching)
+                .on_click(cx.listener(|s, _, window, cx| {
+                    if s.searching {
+                        s.close_search(window, cx);
+                    } else {
+                        s.open_search("", window, cx);
+                    }
+                }))
+                .build(style)
+                .debug_selector(|| "search".into());
+            row = row.item("search", 6, search);
+        }
+        let choose = saving.then(|| {
+            Button::new("choose")
+                .primary()
+                .label("Choose")
+                .disabled(self.place.folder().is_none())
+                .on_click(cx.listener(|s, _, window, cx| {
+                    let folder = s.place.folder().map(Path::to_owned);
+                    s.save_in(folder, window, cx)
+                }))
+                .build(style)
+                .debug_selector(|| "choose".into())
+                .flex_none()
+                .ml(px(4.))
+        });
+        let (start, end) = match saving {
+            true => Default::default(),
+            false => self.window_buttons(style, window, cx),
+        };
+        div()
+            .id("picker-header")
+            .debug_selector(|| "picker-header".into())
+            .relative()
+            .flex_none()
+            .h(px(size::header_height(false)))
+            .px(px(header_bar::padding(false)))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .child(window::drag_area("picker-header"))
+            .children(start.into_iter().filter(|_| self.collapsed))
+            .child(row)
+            .children(choose)
+            .children(end)
+    }
+    /// The window's own buttons, at its start and its end; Close cancels.
+    fn window_buttons(
+        &self,
+        style: &Style,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> (Vec<AnyElement>, Vec<AnyElement>) {
+        let layout = cx.try_global::<ButtonLayout>().cloned().unwrap_or_default();
+        let controls = window.window_controls();
+        let side = |buttons: &[WindowButton]| {
+            let buttons = buttons.iter().filter(|button| button.allowed(&controls));
+            let build = |&button: &WindowButton| {
+                window::window_button(button, window.is_maximized(), Default::default(), style)
+                    .on_click(cx.listener(move |s, _, window, cx| match button {
+                        WindowButton::Close => s.cancel(window, cx),
+                        _ => window::perform(button.action(), window, cx),
+                    }))
+                    .into_any_element()
+            };
+            buttons.map(build).collect::<Vec<_>>()
+        };
+        (side(&layout.start), side(&layout.end))
+    }
+
+    /// The folders on the way to this one, each a way back to it.
+    fn path_bar(&self, style: &Style, cx: &mut Context<Self>) -> Stateful<Div> {
+        use jellyfiche_core::{navigation::breadcrumb_paths, outside};
+        let bar = PathBar::new("path").label("Location");
+        let Some(path) = self.place.folder() else {
+            let recent = PathSegment::new("Recent").icon("clock");
+            return bar.segment(recent).build(style);
+        };
+        let home = &self.setup.home;
+        let mounted = |cx| {
+            let drives = Drives::external(cx).chain(Drives::internal(cx));
+            drives.filter_map(|drive| Some((drive.mount.as_deref()?, drive)))
+        };
+        let roots = mounted(cx)
+            .map(|(mount, _)| mount)
+            .filter(|mount| *mount != Path::new("/"));
+        let paths = breadcrumb_paths(
+            &outside::shown(path),
+            roots.chain(std::iter::once(home.as_path())),
+        );
+        let last = paths.len().saturating_sub(1);
+        let bar = paths.iter().enumerate().fold(bar, |bar, (at, path)| {
+            let drive = mounted(cx).find(|(mount, _)| at == 0 && mount == path);
+            bar.segment(match drive {
+                _ if at == 0 && path == home => PathSegment::new("Home").icon("house"),
+                Some((_, drive)) => PathSegment::new(drive.name.clone()).icon(drive.icon),
+                None => PathSegment::new(crate::names::label(
+                    path.file_name().unwrap_or(path.as_os_str()),
+                )),
+            })
+        });
+        let go = cx.listener(move |s, at: &usize, window, cx| {
+            let path = outside::reach(&paths[*at]).into_owned();
+            s.go_out(path, last - at, window, cx);
+        });
+        bar.on_activate(go).build(style)
     }
 
     /// What the header's menu holds: the order, the app's file types, and
@@ -268,7 +580,7 @@ impl Picker {
         let mut menu = Menu::new();
         // Recent is in its own order, and what's searched for in the
         // search's.
-        if self.place != Place::Recent && self.search.is_none() {
+        if self.place != Place::Recent && !self.searching {
             let sorts = [Sort::Name, Sort::Date, Sort::Size, Sort::Type].map(|sort| {
                 MenuItem::radio(
                     format!("sort-{sort:?}"),
@@ -312,190 +624,14 @@ impl Picker {
         }))
     }
 
-    fn lead(&mut self, to: &To, window: &mut Window, cx: &mut Context<Self>) {
-        match to {
-            To::Place(place) => self.arrive(place.clone(), window, cx),
-            To::Mount(id) => self.mount(id.clone(), window, cx),
-        }
-    }
-
-    /// The places in the row, and those left for More.
-    fn row_places(&self, cx: &App) -> (Vec<Shortcut>, Vec<Shortcut>) {
-        let mut row = Vec::new();
-        if !self.ask.saving() {
-            row.push(Shortcut::new(
-                "Recent",
-                "document-open-recent",
-                Place::Recent,
-            ));
-        }
-        let folder = |place: &crate::places::Place| {
-            Shortcut::new(&place.name, place.icon, Place::Folder(place.path.clone()))
-        };
-        let named = |path: &Path| {
-            if *path == *self.setup.home {
-                return Shortcut::new("Home", "house", Place::Folder(path.to_owned()));
-            }
-            if let Some(place) = self.setup.places.iter().find(|place| place.path == path) {
-                return folder(place);
-            }
-            let name = crate::names::folder(path);
-            Shortcut::new(&name, "folder", Place::Folder(path.to_owned()))
-        };
-        // Where the app usually goes, where it suggests, and what's been
-        // plugged in are likelier than the rest.
-        row.extend(self.setup.usual.as_deref().map(named));
-        row.extend(self.ask.folder.as_deref().map(named));
-        row.extend(Drives::external(cx).map(Shortcut::drive));
-        // Pictures, Downloads, Documents.
-        row.extend(
-            [3, 2, 1]
-                .into_iter()
-                .filter_map(|at| self.setup.standard(at))
-                .map(folder),
-        );
-        row.push(Shortcut::new(
-            "Home",
-            "house",
-            Place::Folder(self.setup.home.clone()),
-        ));
-        let others = self.setup.places.iter().filter(|place| {
-            !matches!(place.standard, Some(1..=3))
-                && place
-                    .standard
-                    .is_none_or(|at| !self.setup.preferences.place_hidden(at))
-        });
-        let main = row.len();
-        row.extend(others.map(folder));
-        row.extend(Drives::internal(cx).map(Shortcut::drive));
-        row.push(Shortcut::new(
-            "Filesystem",
-            "drive",
-            Place::Folder(jellyfiche_core::outside::root()),
-        ));
-        let mut seen: Vec<To> = Vec::new();
-        let mut at = 0;
-        let mut twice = 0;
-        row.retain(|shortcut| {
-            let new = !seen.contains(&shortcut.to);
-            twice += usize::from(!new && at < main);
-            at += 1;
-            seen.push(shortcut.to.clone());
-            new
-        });
-        let more = row.split_off((main - twice).min(IN_ROW));
-        (row, more)
-    }
-
-    /// Under the header: the search, while there's one; the places; or in a
-    /// folder that isn't one of them, the way back and its name.
-    fn places_row(
-        &self,
-        style: &Style,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let bar = div()
-            .id("places")
-            .flex_none()
-            .h(px(52.))
-            .pb(px(12.))
-            .px(px(SIDES + PLATE))
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap(px(4.));
-        if let Some(field) = &self.search {
-            let entry = SearchEntry::new("search-field", field.clone()).build(style, cx);
-            return bar.child(div().w_full().max_w(px(440.)).flex().child(entry));
-        }
-        let (row, more) = self.row_places(cx);
-        let on = row
-            .iter()
-            .position(|shortcut| shortcut.to == To::Place(self.place.clone()));
-        if on.is_none()
-            && let Some(path) = self.place.folder()
-        {
-            let name = match path == self.setup.home {
-                true => "Home".into(),
-                false => crate::names::folder(path),
-            };
-            let back = back_button("back", None, "arrow-left", false, style, cx)
-                .debug_selector(|| "back".into())
-                .on_click(cx.listener(|s, _, window, cx| s.go_back(window, cx)));
-            return bar
-                .justify_start()
-                .px(px(skaera::widgets::header_bar::padding(false)))
-                .child(back)
-                .child(
-                    div()
-                        .id("folder-name")
-                        .debug_selector(|| "folder-name".into())
-                        .role(Role::Heading)
-                        .aria_label(name.clone())
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(name),
-                );
-        }
-        let buttons = row.into_iter().enumerate().map(|(at, shortcut)| {
-            let Shortcut { name, icon, to } = shortcut;
-            let selector = format!("place-{name}");
-            Button::new(selector.clone())
-                .flat()
-                .pill()
-                .size(ButtonSize::Medium)
-                .icon(icon)
-                .label(name)
-                .chosen(on == Some(at))
-                .on_click(cx.listener(move |s, _, window, cx| {
-                    // Each is somewhere to start from, not a step on.
-                    s.back.clear();
-                    s.lead(&to, window, cx);
-                }))
-                .build(style)
-                .debug_selector(move || selector.clone())
-        });
-        let buttons: Vec<_> = buttons.collect();
-        let menu = Menu::new().items(more.into_iter().enumerate().map(|(at, shortcut)| {
-            let to = shortcut.to;
-            MenuItem::new(format!("more-{at}"), shortcut.name)
-                .icon(shortcut.icon)
-                .on_activate(act(cx, move |s, window, cx| {
-                    s.back.push(s.place.clone());
-                    s.lead(&to, window, cx)
-                }))
-        }));
-        let more = MenuButton::new("more-places")
-            .label("More")
-            .role(skaera::widgets::ButtonRole::Flat)
-            .align(Align::Center)
-            .menu(menu)
-            // As the places beside it.
-            .wrap({
-                let muted = style.muted;
-                move |button| button.rounded_full().text_color(muted)
-            })
-            .build(style, window, cx);
-        // On a phone they run on past the edge, and scroll.
-        bar.role(Role::Navigation)
-            .aria_label("Places")
-            .when(available_width(window) < PLACES_WIDTH, |bar| {
-                bar.justify_start().overflow_x_scroll()
-            })
-            .children(buttons)
-            .child(more)
-    }
-
-    fn grid(&mut self, style: &Style, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn grid(&mut self, style: &Style, cx: &mut Context<Self>) -> AnyElement {
         if self.entries.is_empty() {
             return self.nothing(style).into_any_element();
         }
         self.drawn.clear();
-        let (width, height, _) = design::frame_size(false, zoom(window));
+        let (width, height, _) = design::frame_size(false, zoom(self.room));
         let layout = GridLayout::spread_lanes(
-            available_width(window) - 2. * SIDES,
+            self.room - 2. * SIDES,
             width + 2. * PLATE,
             height + NAME_GAP + NAME_LINE + 2. * PLATE,
             0.,
@@ -547,7 +683,9 @@ impl Picker {
         .focus_ring(&self.ring)
         .single_click_activate(true)
         .rubber_band(false)
-        .fill(Some(design::frame_size(false, zoom(window)).2 + PLATE / 2.))
+        .fill(Some(
+            design::frame_size(false, zoom(self.room)).2 + PLATE / 2.,
+        ))
         .on_select(on_select)
         .on_activate(move |at, window, cx| {
             let _ = picker.update(cx, |s, cx| s.click(at, window, cx));
@@ -582,7 +720,7 @@ impl Picker {
             StatusPage::new("trouble", "Couldn’t open this folder")
                 .icon("dialog-warning")
                 .description(trouble.clone())
-        } else if self.search.is_some() {
+        } else if self.searching {
             StatusPage::new("nothing-found", "No results found").icon("system-search")
         } else if self.place == Place::Recent {
             let title = if folders {
@@ -607,12 +745,12 @@ impl Picker {
             return Item::new("", div());
         };
         let style = cx.global::<Style>().clone();
-        let sharp = window.scale_factor() * zoom(window) > crate::jobs::SHARP as f32;
+        let sharp = window.scale_factor() * zoom(self.room) > crate::jobs::SHARP as f32;
         self.picture(&entry, sharp);
         self.inside(&entry);
         let chosen = self.is_chosen(&entry);
         let ticks = self.choosable(&entry) && (chosen || self.ask.several());
-        let frame = self.frame(&entry, false, zoom(window), window);
+        let frame = self.frame(&entry, false, zoom(self.room), window);
         let name = Path::new(&entry.name)
             .file_name()
             .unwrap_or(&entry.name)
@@ -715,14 +853,15 @@ impl Picker {
         )
     }
 
-    /// The card at the foot, with what's chosen and the button that finishes;
-    /// saving, with the name.
+    /// The card at the foot, with what's chosen and the button that finishes.
     fn foot(&mut self, style: &Style, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let (t, _) = self.foot.sample();
         let result = self.result();
-        let shown = self.ask.saving() || !result.is_empty();
+        let shown = !self.ask.saving() && !result.is_empty();
         if t <= 0. && !shown {
             self.parting.clear();
+            self.words.set(0.);
+            (self.words_glide, self.fan) = (None, None);
             return None;
         }
         let raised = style.raised();
@@ -734,42 +873,17 @@ impl Picker {
             .build(&raised)
             .debug_selector(|| "accept".into())
             .flex_none();
-        let bar = ActionBar::new("foot").label("Chosen");
-        let bar = if self.ask.saving() {
-            let field = self.name_field(&raised, window, cx);
-            let wide = (available_width(window) - 2. * FOOT_GAP).min(500.);
-            bar.child(div().flex_1().min_w_0().children(field))
-                .child(done)
-                .build(&raised)
-                .w(px(wide))
-        } else {
-            if shown {
-                self.parting = result.iter().take(3).map(|path| self.known(path)).collect();
-            }
-            let (title, detail) = self.summary(&result);
-            let pictures = self.parting.clone();
-            bar.child(self.stack(&pictures, window))
-                .child(
-                    div()
-                        .max_w(px(300.))
-                        .min_w_0()
-                        .pr(px(12.))
-                        .flex()
-                        .flex_col()
-                        .child(div().truncate().child(title))
-                        .when(!detail.is_empty(), |words| {
-                            words.child(
-                                div()
-                                    .text_size(text::CAPTION.px())
-                                    .text_color(style.muted)
-                                    .truncate()
-                                    .child(detail),
-                            )
-                        }),
-                )
-                .child(done)
-                .build(&raised)
-        };
+        if shown {
+            self.parting = result.iter().take(3).map(|path| self.known(path)).collect();
+        }
+        let (title, detail) = self.summary(&result);
+        let pictures = self.parting.clone();
+        let bar = ActionBar::new("foot")
+            .label("Chosen")
+            .child(self.stack(&pictures, window, cx))
+            .child(self.words(title, detail, style, window, cx))
+            .child(done)
+            .build(&raised);
         let phase = Phase::new(t, self.foot.leaving()).along(self.foot);
         Some(
             div()
@@ -782,6 +896,52 @@ impl Picker {
                 .child(phase.panel(bar.occlude())),
         )
     }
+    /// The card's two lines. As they change, their room grows or shrinks to
+    /// them, and the card with it.
+    fn words(
+        &mut self,
+        title: String,
+        detail: SharedString,
+        style: &Style,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let most = (self.room - 2. * FOOT_GAP - WORDS_BESIDE).clamp(60., 300.);
+        let (width, picker) = (self.words.clone(), cx.entity_id());
+        let measure = canvas(
+            move |bounds, _, cx| {
+                let now = f32::from(bounds.size.width);
+                if (now - width.replace(now)).abs() > 0.5 {
+                    cx.defer(move |cx| cx.notify(picker));
+                }
+            },
+            |_, _, _, _| {},
+        );
+        let lines = div()
+            .relative()
+            .flex_none()
+            .max_w(px(most))
+            .pr(px(12.))
+            .flex()
+            .flex_col()
+            .child(measure.absolute().inset_0())
+            .child(div().truncate().child(title))
+            .when(!detail.is_empty(), |words| {
+                words.child(
+                    div()
+                        .text_size(text::CAPTION.px())
+                        .text_color(style.muted)
+                        .truncate()
+                        .child(detail),
+                )
+            });
+        let room = div().flex().overflow_hidden().child(lines);
+        match self.words.get() {
+            // Not drawn yet: as wide as they are.
+            0. => room,
+            wide => room.w(px(glided(&mut self.words_glide, wide, window, cx))),
+        }
+    }
     /// An item as it's listed, or made of its path if it's elsewhere.
     fn known(&self, path: &Path) -> Entry {
         let listed = self
@@ -793,25 +953,26 @@ impl Picker {
             .unwrap_or_else(|| at(path, self.ask.folders()))
     }
     /// The first few pictures, one over the next.
-    fn stack(&self, entries: &[Entry], window: &mut Window) -> Div {
+    fn stack(&mut self, entries: &[Entry], window: &mut Window, cx: &mut Context<Self>) -> Div {
         const STEP: f32 = 14.;
         let (width, height, _) = design::frame_size(true, CARD_ZOOM);
         let count = entries.len().max(1);
+        let fan = glided(&mut self.fan, STEP * (count - 1) as f32, window, cx);
         let mut stack = div()
             .debug_selector(move || format!("stack-{count}"))
             .relative()
             .flex_none()
             .ml(px(4.))
-            .w(px(width + STEP * (count - 1) as f32))
+            .w(px(width + fan))
             .h(px(height));
         for (at, entry) in entries.iter().enumerate().rev() {
             let zoom = CARD_ZOOM * (1. - 0.1 * at as f32);
-            let (_, tall, _) = design::frame_size(true, zoom);
+            let (narrow, tall, _) = design::frame_size(true, zoom);
             let frame = self.frame(entry, true, zoom, window);
             stack = stack.child(
                 div()
                     .absolute()
-                    .right(px(STEP * (count - 1 - at) as f32))
+                    .left(px(width - narrow + (STEP * at as f32).min(fan)))
                     .top(px((height - tall) / 2.))
                     .child(frame),
             );
@@ -914,42 +1075,32 @@ fn at(path: &Path, directory: bool) -> Entry {
     }
 }
 
-/// A place in the row, or in More.
-struct Shortcut {
-    name: SharedString,
-    icon: &'static str,
-    to: To,
+/// A button of the header: an icon alone, `label` saying what it does.
+fn header_button(id: &'static str, icon: &'static str, label: &'static str) -> Button {
+    Button::new(id)
+        .flat()
+        .size(ButtonSize::Icon)
+        .icon(icon)
+        .label(label)
 }
-/// Where a [`Shortcut`] leads.
-#[derive(Clone, PartialEq, Eq)]
+
+/// `glide` on its way to `to`; there at once, if it's only starting.
+fn glided(glide: &mut Option<Glide>, to: f32, window: &Window, cx: &App) -> f32 {
+    let glide = glide.get_or_insert_with(|| Glide::new(to));
+    glide.head_for(to, motion::animate(cx));
+    let (at, moving) = glide.sample(motion::now());
+    if moving {
+        motion::next_frame(window);
+    }
+    at.max(0.)
+}
+
+/// Where a place in the sidebar leads.
 enum To {
     Place(Place),
     /// A drive to mount first, by its id.
     Mount(String),
 }
-impl Shortcut {
-    fn new(name: &str, icon: &'static str, place: Place) -> Self {
-        Shortcut {
-            name: name.to_owned().into(),
-            icon,
-            to: To::Place(place),
-        }
-    }
-    fn drive(drive: &crate::drives::Volume) -> Self {
-        Shortcut {
-            name: drive.name.clone().into(),
-            icon: match drive.icon {
-                "hard-drive" => "drive",
-                icon => icon,
-            },
-            to: match &drive.mount {
-                Some(path) => To::Place(Place::Folder(path.clone())),
-                None => To::Mount(drive.id.clone()),
-            },
-        }
-    }
-}
-
 /// The menu items for one of the app's own settings: a tick for a switch, or
 /// its options.
 pub(super) fn choice_items(
@@ -990,12 +1141,6 @@ fn lowered(name: &str) -> String {
         }
         _ => name.into(),
     }
-}
-
-/// The size the whole window opens at, its shadow included.
-pub(super) fn window_size(window: &Window) -> Size<Pixels> {
-    let room = window.client_inset().unwrap_or_default() * 2.;
-    size(px(WINDOW.0) + room, px(WINDOW.1) + room)
 }
 
 #[cfg(test)]

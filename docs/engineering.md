@@ -428,8 +428,12 @@ Jellyfiche window, and stops after five minutes with nothing asked.
 - `types.rs` tells file types by name, from the shared MIME database, and reads the
   start of a file only when its name says nothing.
 - `found.rs` lists folders, Recent and searches, off the UI thread.
-- `view.rs` and `card.rs` draw the window and the save card. Pictures are the file
+- `view.rs` and `card.rs` draw the window and the save form. Pictures are the file
   view's own (`Browser::paint_cached_frame`).
+
+It opens in the folder the app suggests only if the app has used it more than once
+(`usual::come_back_to`), as nothing says which website asks. Firefox suggests the folder
+a website last used, and Desktop for a new one, so a new one starts on Recent.
 
 A file that's there is replaced by the app, not by Jellyfiche, and only after the
 picker has asked. Files saved together (`SaveFiles`) are numbered rather than asked

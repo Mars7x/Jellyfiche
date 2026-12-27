@@ -6,6 +6,12 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 - A system folder, such as `/etc`, opens under its own name when another app opens it in
   Jellyfiche.
+- The file picker for other apps looks and moves as Jellyfiche does, with its sidebar,
+  path, Back and Forward. Folders slide, and saving to another folder keeps to the same
+  small window.
+- Searching in it takes every letter typed, not only the first.
+- It opens in the folder an app or website keeps using, once you've picked from it
+  twice.
 
 ## 2026.12.27
 

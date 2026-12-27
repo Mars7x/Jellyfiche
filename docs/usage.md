@@ -406,18 +406,19 @@ org.freedesktop.impl.portal.FileChooser=jellyfiche;gnome;gtk;
 The desktop's own window is still used if Jellyfiche is removed. To go back to it for
 good, take the line out.
 
-- Opening starts on Recent. The places beside it lead to your folders, and More to
-  the rest. Choosing a folder rather than a file, Recent has the folders your recent
-  files are in.
-- A drive that's plugged in is beside the places. So is the folder an app or website
-  keeps using, once it has been chosen twice.
+- Opening starts on Recent, or on Home with File history off. Choosing a folder rather
+  than a file, Recent has the folders your recent files are in.
+- An app or website you've picked from the same folder for twice opens there from then
+  on. Firefox keeps a folder for each website, and Chrome one for all of them.
+- The sidebar, the path and Back and Forward are as in Jellyfiche's own window. In a
+  narrow one, Back leads to the places.
 - Click a file and choose Open, or double-click it. Where an app takes several, a
   click ticks each one, and those ticked stay ticked in other folders.
 - Type to search. From Recent it looks through all of Home.
 - The sort button also has the kinds of file the app opens, where there's more than
   one, and any settings the app adds.
-- Saving asks for a name and offers a few folders. Another folder opens the full
-  window, where you can make a new one.
+- Saving asks for a name and offers a few folders. Another folder has the rest, and
+  you can make a new one there. Clicking a file there takes its name and its folder.
 
 Escape goes back a step, then cancels. Ctrl+H shows hidden files.
 

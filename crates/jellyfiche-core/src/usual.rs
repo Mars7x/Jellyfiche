@@ -10,10 +10,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// How many of an app's last folders are kept, and of how many apps.
-const FOLDERS: usize = 5;
+/// How many of an app's last folders are kept, and of how many apps. A
+/// browser's are those of every website.
+const FOLDERS: usize = 20;
 const APPS: usize = 100;
-const MAX_BYTES: u64 = 1 << 20;
+const MAX_BYTES: u64 = 1 << 22;
+/// How many of them say where it usually goes.
+const LATELY: usize = 5;
 
 /// An app's folders, newest first.
 struct Kept {
@@ -58,14 +61,22 @@ fn read(file: &Path) -> Vec<Kept> {
 pub fn usual(file: &Path, app: &str, saving: bool) -> Option<PathBuf> {
     let key = key(app, saving)?;
     let kept = read(file).into_iter().find(|kept| kept.app == key)?;
-    let times = |folder: &PathBuf| kept.folders.iter().filter(|f| *f == folder).count();
+    let lately = &kept.folders[..kept.folders.len().min(LATELY)];
+    let times = |folder: &PathBuf| lately.iter().filter(|f| *f == folder).count();
     // `max_by_key` gives the last of equals, and the newest is first.
-    let most = kept
-        .folders
-        .iter()
-        .rev()
-        .max_by_key(|folder| times(folder))?;
+    let most = lately.iter().rev().max_by_key(|folder| times(folder))?;
     (times(most) >= 2 && most.is_dir()).then(|| most.clone())
+}
+
+/// Whether `app` has used `folder` more than once. A browser suggests the
+/// folder a website last used, or one of its own for a new website, and
+/// doesn't say which: this tells them apart.
+pub fn come_back_to(file: &Path, app: &str, saving: bool, folder: &Path) -> bool {
+    let key = key(app, saving);
+    let kept = read(file)
+        .into_iter()
+        .find(|kept| Some(&kept.app) == key.as_ref());
+    kept.is_some_and(|kept| kept.folders.iter().filter(|f| *f == folder).count() > 1)
 }
 
 /// Notes that `app` has just used `folder`.
@@ -133,6 +144,21 @@ mod tests {
         );
         fs::remove_dir(&b).unwrap();
         assert_eq!(usual("web", false), None, "gone");
+    }
+
+    #[test]
+    fn one_websites_folder_is_known_among_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("picker");
+        let at = |n: usize| dir.path().join(n.to_string());
+        for n in [0, 1, 2, 0, 3, 4, 5, 6, 7] {
+            note(&file, "web", false, &at(n)).unwrap();
+        }
+        assert!(come_back_to(&file, "web", false, &at(0)));
+        assert!(!come_back_to(&file, "web", false, &at(1)), "only once");
+        assert!(!come_back_to(&file, "web", true, &at(0)), "saving is apart");
+        assert!(!come_back_to(&file, "", false, &at(0)));
+        assert_eq!(usual(&file, "web", false), None, "not of late");
     }
 
     #[test]

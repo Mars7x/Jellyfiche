@@ -88,6 +88,8 @@ impl Home {
             downloads: Some(self.at("Downloads")),
             preferences: Default::default(),
             types: Arc::new(Types::default()),
+            recent: true,
+            start: Place::Recent,
             lately: vec![self.at("Pictures"), self.at("Documents")],
         }
     }
@@ -144,11 +146,14 @@ fn start<'a>(
     home: &Home,
     ask: Ask,
 ) -> (Asking, &'a mut VisualTestContext) {
-    let mut setup = home.setup();
-    if let Some(file) = &setup.memory {
-        setup.usual = usual::usual(file, &ask.app, ask.saving());
-    }
-    setup.suggested = ask.folder.clone();
+    start_as(cx, home.setup(), ask)
+}
+fn start_as(
+    cx: &mut TestAppContext,
+    mut setup: Setup,
+    ask: Ask,
+) -> (Asking, &mut VisualTestContext) {
+    setup.settle(&ask);
     let (reply, answer) = Reply::new();
     let (withdraw, withdrawn) = async_channel::bounded(1);
     let asked = Asked {
@@ -209,9 +214,19 @@ fn a_second_click_finishes_and_a_folder_opens(cx: &mut TestAppContext) {
     click(w, "place-Pictures");
     click(w, "file-Trips");
     until(w, |w| shows(w, "file-d.png"));
-    assert!(shows(w, "folder-name") && !shows(w, "place-Recent"));
+    // Home, Pictures, Trips.
+    assert!(shows(w, "path-2") && !shows(w, "path-3"));
     click(w, "back");
-    until(w, |w| shows(w, "file-c.txt") && shows(w, "place-Recent"));
+    until(w, |w| shows(w, "file-c.txt") && !shows(w, "path-2"));
+    click(w, "forward");
+    until(w, |w| shows(w, "file-d.png"));
+    // Out by the path, the folder on it a page to come back to.
+    click(w, "path-1");
+    until(w, |w| shows(w, "file-c.txt"));
+    click(w, "back");
+    until(w, |w| shows(w, "file-d.png"));
+    click(w, "back");
+    until(w, |w| shows(w, "file-c.txt"));
     let at = w.debug_bounds("file-c.txt").unwrap().center();
     crate::ui_tests::browser::double_click(w, at);
     assert_eq!(
@@ -280,6 +295,14 @@ fn typing_searches_and_escape_steps_back_out(cx: &mut TestAppContext) {
     until(w, |w| shows(w, "file-d.png") && !shows(w, "file-b.png"));
     w.simulate_keystrokes("escape escape");
     until(w, |w| shows(w, "file-b.png"));
+    // Opened by its keys, it takes what's typed next.
+    w.simulate_keystrokes("ctrl-f");
+    w.run_until_parked();
+    w.simulate_input("d.p");
+    until(w, |w| shows(w, "file-d.png") && !shows(w, "file-b.png"));
+    w.update(|_, cx| assert_eq!(asking.picker.read(cx).query(cx), "d.p"));
+    w.simulate_keystrokes("escape escape");
+    until(w, |w| shows(w, "file-b.png"));
     assert!(asking.waiting());
     w.simulate_keystrokes("escape");
     assert_eq!(asking.answered(w), None, "cancelled");
@@ -333,7 +356,7 @@ fn a_folder_is_chosen_by_going_into_it(cx: &mut TestAppContext) {
     until(w, |w| shows(w, "file-Trips"));
     assert!(!shows(w, "file-b.png"));
     click(w, "file-Trips");
-    until(w, |w| shows(w, "folder-name"));
+    until(w, |w| shows(w, "path-2"));
     click(w, "accept");
     assert_eq!(
         asking.answered(w).unwrap().paths,
@@ -416,22 +439,61 @@ fn a_file_thats_there_is_replaced_only_when_told(cx: &mut TestAppContext) {
 fn another_folder_keeps_the_name_and_can_be_made(cx: &mut TestAppContext) {
     let home = Home::new();
     let (asking, w) = start(cx, &home, save(&home, "Lake.png"));
+    w.simulate_resize(size(px(super::CARD_WIDTH), px(440.)));
     click(w, "another-folder");
-    until(w, |w| shows(w, "file-Trips") && shows(w, "accept"));
-    // An existing file gives its name.
+    // From Home, with the places a step back, and the form another.
+    until(w, |w| shows(w, "file-Pictures") && shows(w, "choose"));
+    click(w, "back");
+    click(w, "place-Pictures");
+    // An existing file gives its name, and its folder.
     click(w, "file-b.png");
+    until(w, |w| shows(w, "saving-in-0"));
     w.update(|_, cx| assert_eq!(asking.picker.read(cx).file_name(cx), "b.png"));
+    click(w, "another-folder");
+    click(w, "back");
+    click(w, "back");
+    until(w, |w| {
+        w.update(|_, cx| asking.picker.read(cx).card) && shows(w, "saving-in-0")
+    });
+    click(w, "another-folder");
+    click(w, "file-Pictures");
+    until(w, |w| shows(w, "file-Trips"));
     click(w, "new-folder");
     until(w, |w| shows(w, "go"));
     w.simulate_input("Hills");
     click(w, "go");
-    until(w, |w| shows(w, "folder-name"));
+    until(w, |w| {
+        w.update(|_, cx| asking.picker.read(cx).place == Place::Folder(home.at("Pictures/Hills")))
+    });
     assert!(home.at("Pictures/Hills").is_dir());
+    click(w, "choose");
+    // One the form offers from now on, and has chosen.
+    until(w, |w| {
+        w.update(|_, cx| asking.picker.read(cx).folder == home.at("Pictures/Hills"))
+            && shows(w, "saving-in-0")
+    });
     click(w, "accept");
     assert_eq!(
         asking.answered(w).unwrap().paths,
         [home.at("Pictures/Hills/b.png")]
     );
+}
+
+#[skaera::test]
+fn escape_leaves_the_folders_for_the_form_then_cancels(cx: &mut TestAppContext) {
+    let home = Home::new();
+    let (asking, w) = start(cx, &home, save(&home, "Lake.png"));
+    w.simulate_resize(size(px(super::CARD_WIDTH), px(440.)));
+    click(w, "another-folder");
+    until(w, |w| shows(w, "file-Pictures"));
+    for _ in 0..2 {
+        w.simulate_keystrokes("escape");
+        w.run_until_parked();
+    }
+    until(w, |w| w.update(|_, cx| asking.picker.read(cx).card));
+    assert!(asking.waiting());
+    w.simulate_keystrokes("escape");
+    assert_eq!(asking.answered(w), None);
 }
 
 #[skaera::test]
@@ -469,11 +531,15 @@ fn everything_fits_a_phone(cx: &mut TestAppContext) {
     let home = Home::new();
     let (_asking, w) = start(cx, &home, open(true, false));
     w.simulate_resize(size(px(360.), px(700.)));
+    // The sidebar gives up its room.
+    until(w, |w| !shows(w, "place-Home"));
     click(w, "file-a.txt");
     until(w, |w| shows(w, "accept"));
     for part in [
-        "place-Recent",
+        "back",
+        "path",
         "search",
+        "close-window",
         "accept",
         "foot",
         "file-a.txt",
@@ -492,38 +558,73 @@ fn everything_fits_a_phone(cx: &mut TestAppContext) {
         w.debug_bounds("file-b.png").unwrap(),
     );
     assert_eq!(a.top(), b.top(), "two across");
-    // The places run on past the edge, and slide to the last of them.
-    let more = |w: &mut VisualTestContext| w.debug_bounds("more-places").unwrap().right();
-    assert!(more(w) > px(360.));
-    let position = w.debug_bounds("place-Recent").unwrap().center();
-    w.simulate_event(skaera::ScrollWheelEvent {
-        position,
-        delta: skaera::ScrollDelta::Pixels(skaera::point(px(-2000.), px(0.))),
-        ..Default::default()
-    });
-    until(w, |w| more(w) <= px(360.));
+    // Recent is there at once, over the places.
+    assert!(!shows(w, "place-Pictures"));
+    click(w, "back");
+    click(w, "place-Pictures");
+    until(w, |w| shows(w, "file-Trips") && !shows(w, "place-Pictures"));
+    // What was ticked still is.
+    assert!(shows(w, "accept"));
 }
 
 #[skaera::test]
-fn a_folder_the_app_comes_back_to_is_beside_recent(cx: &mut TestAppContext) {
+fn the_save_form_and_its_folders_fit_its_window(cx: &mut TestAppContext) {
     let home = Home::new();
+    let ask = save(&home, "Lake.png");
+    let height = super::card::height(&ask, 4);
+    let (_asking, w) = start(cx, &home, ask);
+    let window = size(px(super::CARD_WIDTH), px(height));
+    w.simulate_resize(window);
+    let fits = |w: &mut VisualTestContext, parts: &[&str]| {
+        for part in parts {
+            until(w, |w| shows(w, part));
+            let at = w.debug_bounds(part.to_string().leak()).unwrap();
+            assert!(
+                at.left() >= px(0.) && at.right() <= window.width && at.bottom() <= window.height,
+                "{part}: {at:?}"
+            );
+        }
+    };
+    fits(w, &["cancel", "accept", "another-folder"]);
+    click(w, "another-folder");
+    fits(
+        w,
+        &["back", "path", "new-folder", "choose", "file-Pictures"],
+    );
+}
+
+#[skaera::test]
+fn without_a_history_it_opens_on_home(cx: &mut TestAppContext) {
+    let home = Home::new();
+    let mut setup = home.setup();
+    (setup.recent, setup.memory) = (false, None);
+    let mut ask = open(false, false);
+    ask.folder = Some(home.at("Pictures"));
+    let (asking, w) = start_as(cx, setup, ask);
+    until(w, |w| shows(w, "file-Pictures"));
+    assert!(!shows(w, "place-Recent"));
+    w.update(|_, cx| {
+        let home = Place::Folder(home.0.path().to_owned());
+        assert_eq!(asking.picker.read(cx).place, home)
+    });
+}
+
+#[skaera::test]
+fn it_opens_where_the_app_comes_back_to(cx: &mut TestAppContext) {
+    let home = Home::new();
+    let trips = Place::Folder(home.at("Pictures/Trips"));
     for time in 0..3 {
         let (asking, w) = start(cx, &home, open(false, false));
-        // It still opens on Recent.
-        until(w, |w| shows(w, "file-b.png"));
-        assert_eq!(shows(w, "place-Trips"), time == 2, "time {time}");
         if time < 2 {
+            until(w, |w| shows(w, "file-b.png"));
+            w.update(|_, cx| assert_eq!(asking.picker.read(cx).place, Place::Recent));
             click(w, "place-Pictures");
             click(w, "file-Trips");
-        } else {
-            let (recent, usual) = (
-                w.debug_bounds("place-Recent").unwrap(),
-                w.debug_bounds("place-Trips").unwrap(),
-            );
-            let next = w.debug_bounds("place-Pictures").unwrap();
-            assert!(recent.right() < usual.left() && usual.right() < next.left());
-            click(w, "place-Trips");
         }
+        until(w, |w| shows(w, "file-d.png"));
+        w.update(|_, cx| assert_eq!(asking.picker.read(cx).place, trips));
+        // It's a place of its own too, once it's usual.
+        assert_eq!(shows(w, "place-Trips"), time == 2, "time {time}");
         click(w, "file-d.png");
         click(w, "accept");
         assert!(asking.answered(w).is_some());
@@ -531,6 +632,7 @@ fn a_folder_the_app_comes_back_to_is_beside_recent(cx: &mut TestAppContext) {
     }
     // Nothing's kept of a folder kept out of Recent.
     let (asking, w) = start(cx, &home, open(false, false));
+    click(w, "place-Recent");
     until(w, |w| shows(w, "file-a.txt"));
     let before = fs::read(home.at("state/picker")).unwrap();
     w.update(|_, cx| {
@@ -544,6 +646,36 @@ fn a_folder_the_app_comes_back_to_is_beside_recent(cx: &mut TestAppContext) {
     assert!(asking.answered(w).is_some());
     w.run_until_parked();
     assert_eq!(fs::read(home.at("state/picker")).unwrap(), before);
+}
+
+/// A browser suggests the folder a website last used, and one of its own for
+/// a website that's new.
+#[test]
+fn each_website_opens_where_it_comes_back_to() {
+    let home = Home::new();
+    let file = home.at("state/picker");
+    let opens = |suggested: &str| {
+        let mut ask = open(false, false);
+        ask.folder = Some(home.at(suggested));
+        let mut setup = home.setup();
+        setup.settle(&ask);
+        setup.start
+    };
+    let used = |folder: &str| usual::note(&file, "test", false, &home.at(folder)).unwrap();
+    assert_eq!(opens("Pictures"), Place::Recent);
+    used("Pictures");
+    assert_eq!(opens("Pictures"), Place::Recent, "once isn't a habit");
+    used("Documents");
+    used("Pictures");
+    used("Documents");
+    // Two websites, each in its own folder; a new one, on Recent.
+    let pictures = Place::Folder(home.at("Pictures"));
+    assert_eq!(opens("Pictures"), pictures);
+    assert_eq!(opens("Documents"), Place::Folder(home.at("Documents")));
+    assert_eq!(opens("Downloads"), Place::Recent);
+    // The portal gives a Flatpak browser's last file, there or not.
+    assert_eq!(opens("Pictures/b.png"), pictures);
+    assert_eq!(opens("Pictures/gone.png"), pictures);
 }
 
 fn stick(mount: Option<PathBuf>) -> crate::drives::Volume {
