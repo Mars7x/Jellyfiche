@@ -111,7 +111,10 @@ impl Writer {
                 })?;
                 let modified = time::OffsetDateTime::from_unix_timestamp(meta.mtime())
                     .ok()
-                    .and_then(|date| zip::DateTime::try_from(date).ok())
+                    .and_then(|date| {
+                        let at = time::PrimitiveDateTime::new(date.date(), date.time());
+                        zip::DateTime::try_from(at).ok()
+                    })
                     .unwrap_or_default();
                 let opts = zip::write::SimpleFileOptions::default()
                     .last_modified_time(modified)

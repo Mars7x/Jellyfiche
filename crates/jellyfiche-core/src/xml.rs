@@ -1,11 +1,8 @@
 //! XML read a bit at a time, however long it is.
 use crate::reading::Source;
-use quick_xml::{
-    Reader,
-    escape::{resolve_predefined_entity, unescape_with},
-    events::Event,
-};
+use quick_xml::{Reader, escape::resolve_predefined_entity, events::Event};
 use std::{
+    borrow::Cow,
     io::{self, BufRead, BufReader, Read},
     ops::ControlFlow,
 };
@@ -14,6 +11,7 @@ pub(crate) enum Bit<'a> {
     /// What it's called, without where the name is from, and what it's given.
     Open(&'a str, &'a [(String, String)]),
     Close(&'a str),
+    /// Some of the text, which can come in several: an `&amp;` is one by itself.
     Text(&'a str),
 }
 
@@ -27,8 +25,9 @@ pub(crate) fn walk(
 ) -> io::Result<()> {
     let mut reader = Reader::from_reader(input);
     reader.config_mut().expand_empty_elements = true;
+    // An `&` left as it is reads as itself.
+    reader.config_mut().allow_dangling_amp = true;
     let mut buffer = Vec::new();
-    let named = |name: &[u8]| String::from_utf8_lossy(name).into_owned();
     loop {
         buffer.clear();
         let event = reader.read_event_into(&mut buffer);
@@ -40,24 +39,22 @@ pub(crate) fn walk(
                     .with_checks(false)
                     .filter_map(Result::ok)
                     .map(|given| {
-                        let value = String::from_utf8_lossy(&given.value);
-                        let value = quick_xml::escape::unescape(&value)
-                            .map_or_else(|_| value.to_string(), |value| value.into_owned());
-                        (named(given.key.local_name().as_ref()), value)
+                        let value = quick_xml::escape::unescape(&given.value)
+                            .map_or_else(|_| given.value.to_string(), |value| value.into_owned());
+                        (given.key.local_name().as_ref().to_owned(), value)
                     });
                 let given: Vec<_> = given.collect();
-                each(Bit::Open(&named(tag.local_name().as_ref()), &given))
+                each(Bit::Open(tag.local_name().as_ref(), &given))
             }
-            Event::End(tag) => each(Bit::Close(&named(tag.local_name().as_ref()))),
-            Event::Text(text) => {
-                let text = String::from_utf8_lossy(&text);
-                let known = |name: &str| Some(resolve_predefined_entity(name).unwrap_or(""));
-                match unescape_with(&text, known) {
-                    Ok(text) => each(Bit::Text(&text)),
-                    Err(_) => each(Bit::Text(&text)),
-                }
-            }
-            Event::CData(text) => each(Bit::Text(&String::from_utf8_lossy(&text))),
+            Event::End(tag) => each(Bit::Close(tag.local_name().as_ref())),
+            Event::Text(text) => each(Bit::Text(&text)),
+            Event::GeneralRef(name) => match name.resolve_char_ref() {
+                Ok(Some(letter)) => each(Bit::Text(letter.encode_utf8(&mut [0; 4]))),
+                Ok(None) => each(Bit::Text(resolve_predefined_entity(&name).unwrap_or(""))),
+                // No letter has that number: as it's written.
+                Err(_) => each(Bit::Text(&format!("&{};", &*name))),
+            },
+            Event::CData(text) => each(Bit::Text(&text)),
             Event::Eof => return Ok(()),
             _ => ControlFlow::Continue(()),
         };
@@ -81,8 +78,8 @@ impl Parts {
         let parts = zip::ZipArchive::new(file).map_err(io::Error::other)?;
         Ok(Parts(parts))
     }
-    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
-        self.0.file_names()
+    pub(crate) fn names(&self) -> impl Iterator<Item = Cow<'_, str>> {
+        self.0.file_names().filter_map(Result::ok)
     }
     pub(crate) fn walk(
         &mut self,
@@ -91,5 +88,50 @@ impl Parts {
     ) -> io::Result<()> {
         let part = self.0.by_name(name).map_err(io::Error::other)?;
         walk(BufReader::new(part.take(MOST)), each)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(xml: &str) -> String {
+        let mut all = String::new();
+        walk(xml.as_bytes(), |bit| {
+            if let Bit::Text(more) = bit {
+                all.push_str(more);
+            }
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+        all
+    }
+
+    #[test]
+    fn letters_written_by_name_or_number_are_kept() {
+        assert_eq!(text("<t>Salt &amp; sea &lt;3</t>"), "Salt & sea <3");
+        assert_eq!(
+            text("<t>caf&#233; &#x2014; tea</t>"),
+            "caf\u{e9} \u{2014} tea"
+        );
+        assert_eq!(text("<t><![CDATA[a & b]]></t>"), "a & b");
+    }
+
+    #[test]
+    fn what_should_not_be_there_loses_nothing_else() {
+        assert_eq!(text("<t>R & D, 1 &unknown;2 &#0;3</t>"), "R & D, 1 2 &#0;3");
+    }
+
+    #[test]
+    fn what_a_tag_is_given_is_read_the_same() {
+        let mut seen = None;
+        walk(r#"<x:a w:v="a &amp; b"/>"#.as_bytes(), |bit| {
+            if let Bit::Open(name, all) = bit {
+                seen = Some((name.to_owned(), given(all, "v").map(str::to_owned)));
+            }
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+        assert_eq!(seen, Some(("a".into(), Some("a & b".into()))));
     }
 }

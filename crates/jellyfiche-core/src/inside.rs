@@ -177,7 +177,11 @@ pub(crate) fn archive(
             let mut zip = zip::ZipArchive::new(input).map_err(io::Error::other)?;
             for at in 0..zip.len() {
                 let file = zip.by_index_raw(at).map_err(io::Error::other)?;
-                if !tree.put(file.name(), file.is_dir(), Some(file.size())) {
+                let name = match file.name() {
+                    Ok(name) => name,
+                    Err(_) => String::from_utf8_lossy(file.name_raw()),
+                };
+                if !tree.put(&name, file.is_dir(), Some(file.size())) {
                     break;
                 }
             }

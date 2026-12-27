@@ -4,6 +4,7 @@ use crate::{
     xml::{Bit, Parts, given},
 };
 use std::{
+    borrow::Cow,
     io::{self, Read},
     ops::ControlFlow,
 };
@@ -106,7 +107,7 @@ fn obj(bytes: &[u8]) -> Vec<[Point; 3]> {
 fn from_3mf(input: Box<dyn Source>) -> io::Result<Vec<[Point; 3]>> {
     let mut parts = Parts::open(input)?;
     let models = parts.names().filter(|name| name.ends_with(".model"));
-    let models: Vec<String> = models.map(str::to_owned).collect();
+    let models: Vec<String> = models.map(Cow::into_owned).collect();
     let mut triangles = vec![];
     for model in models {
         let mut points = Vec::<Point>::new();

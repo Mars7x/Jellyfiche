@@ -21,7 +21,7 @@ pub(crate) fn read(input: Box<dyn Source>) -> io::Result<(String, bool)> {
             let number = name
                 .strip_prefix("ppt/slides/slide")?
                 .strip_suffix(".xml")?;
-            Some((number.parse().ok()?, name.to_owned()))
+            Some((number.parse().ok()?, name.clone().into_owned()))
         })
         .collect();
     slides.sort();
