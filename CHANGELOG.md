@@ -2,7 +2,7 @@
 
 Changes that someone using Jellyfiche would notice, newest first.
 
-## 2026.12.26
+## 2026.12.27
 
 ### A new name
 

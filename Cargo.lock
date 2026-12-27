@@ -1875,7 +1875,7 @@ checksum = "4a5f13b858c8d314ee3e8f639011f7ccefe71f97f96e50151fb991f267928e2c"
 
 [[package]]
 name = "jellyfiche"
-version = "2026.12.26"
+version = "2026.12.27"
 dependencies = [
  "ashpd",
  "async-channel",
@@ -1897,7 +1897,7 @@ dependencies = [
 
 [[package]]
 name = "jellyfiche-core"
-version = "2026.12.26"
+version = "2026.12.27"
 dependencies = [
  "async-channel",
  "async-io",
@@ -1935,7 +1935,7 @@ dependencies = [
 
 [[package]]
 name = "jellyfiche-player"
-version = "2026.12.26"
+version = "2026.12.27"
 dependencies = [
  "filmcraft-ac3",
  "filmcraft-prores",
