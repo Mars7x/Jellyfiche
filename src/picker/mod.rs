@@ -311,6 +311,8 @@ pub(crate) struct Picker {
     places_focus: FocusHandle,
     ring: Ring,
     keyboard: bool,
+    /// Whether the menu of how the files are sorted is open.
+    sorting: bool,
     _tasks: Vec<Task<()>>,
     _watches: Vec<Subscription>,
 }
@@ -460,6 +462,7 @@ impl Picker {
             places_focus: cx.focus_handle(),
             ring: Ring::default(),
             keyboard: false,
+            sorting: false,
             _tasks: vec![pictures, gone],
             _watches: watches,
             ask,

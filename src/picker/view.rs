@@ -224,6 +224,10 @@ impl Picker {
         if self.card || self.notice.is_some() {
             return;
         }
+        // What a shortcut does isn't done behind the menu.
+        if (modifiers.control || modifiers.alt) && std::mem::take(&mut self.sorting) {
+            cx.notify();
+        }
         match keys.key.as_str() {
             "f" if modifiers.control => {
                 let field = self.search.as_ref().filter(|_| self.searching);
@@ -501,6 +505,11 @@ impl Picker {
             let sort = MenuButton::new("sort")
                 .icon("sort")
                 .menu_label("Sort and show")
+                .open(self.sorting)
+                .on_toggle(cx.listener(|s, open: &bool, _, cx| {
+                    s.sorting = *open;
+                    cx.notify();
+                }))
                 .menu(menu)
                 .build(style, window, cx);
             row = row.item("sort", 7, sort);

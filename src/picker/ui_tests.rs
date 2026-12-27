@@ -452,6 +452,26 @@ fn typing_searches_and_escape_steps_back_out(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
+fn a_shortcut_closes_the_sort_menu(cx: &mut TestAppContext) {
+    let home = Home::new();
+    let (asking, w) = start(cx, &home, open(false, false));
+    until(w, |w| shows(w, "file-b.png"));
+    let picker = asking.picker.clone();
+    picker.update(w, |picker, cx| {
+        picker.sorting = true;
+        cx.notify();
+    });
+    w.run_until_parked();
+    w.simulate_keystrokes("ctrl-f");
+    w.run_until_parked();
+    assert!(!picker.read_with(w, |picker, _| picker.sorting));
+    // The search has the keyboard, not the button the menu was from.
+    w.simulate_input("d.p");
+    until(w, |w| shows(w, "file-d.png") && !shows(w, "file-b.png"));
+    w.update(|_, cx| assert_eq!(picker.read(cx).query(cx), "d.p"));
+}
+
+#[skaera::test]
 fn what_a_search_found_is_given_by_its_whole_path(cx: &mut TestAppContext) {
     let home = Home::new();
     let (asking, w) = start(cx, &home, open(false, false));
