@@ -22,7 +22,7 @@ use jellyfiche_core::navigation::{History, Location as HistoryLocation, Navigati
 use jellyfiche_core::selection::{ItemIdentity, Selection};
 use jellyfiche_core::volumes as drives;
 use jellyfiche_core::{
-    archive, batch_rename, catalog, extract, folder_preview, leftovers, names, operations,
+    archive, batch_rename, catalog, extract, folder_preview, leftovers, names, operations, outside,
     preferences, properties, search, sorting, trash, undo, watch,
 };
 use jobs::{Jobs, ResultMsg};
@@ -2611,6 +2611,8 @@ impl Browser {
         self.at_start = false;
         self.list_over = false;
         self.arriving = None;
+        // Wherever it was asked for from, it's the one the user means.
+        let path = outside::reach(&path).into_owned();
         if path == self.here().path && !self.here().recent {
             if from_list {
                 self.start_slide(1., true);
@@ -2797,7 +2799,9 @@ impl Browser {
             _ => None,
         };
         let initial = match &s {
-            Surface::Location => Some(jellyfiche_core::navigation::local_input(&self.here().path)),
+            Surface::Location => Some(jellyfiche_core::navigation::local_input(&outside::shown(
+                &self.here().path,
+            ))),
             Surface::Search => Some(self.here().query.clone()),
             Surface::NewFolder => Some(String::new()),
             Surface::NewFile => Some("Untitled.txt".into()),
@@ -3382,7 +3386,7 @@ impl Browser {
     /// Whether `path` is already a sidebar place.
     fn is_place(&self, path: &Path) -> bool {
         path == self.home
-            || path == Path::new("/")
+            || outside::shown(path) == Path::new("/")
             || self.found_places.iter().any(|p| p.path == path)
     }
     /// The standard folder at `path`, if Settings hides it from the sidebar.
@@ -3986,6 +3990,17 @@ fn main() {
     if first.as_deref() == Some(std::ffi::OsStr::new("--portal")) {
         return picker::run();
     }
+    // Tells the desktop there's such a picker, which a Flatpak's own files can't.
+    if first.as_deref() == Some(std::ffi::OsStr::new("--offer-picker")) {
+        match picker::offer() {
+            Ok(file) => println!("Added {}", file.display()),
+            Err(error) => {
+                eprintln!("Couldn't add the file picker: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if first.as_deref() == Some(std::ffi::OsStr::new("--measure-search")) {
         let path = PathBuf::from(args.next().expect("fixture directory"));
         let query = args.next().expect("query").into_string().unwrap();
@@ -4086,6 +4101,7 @@ fn main() {
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("/"));
     let path = std::path::absolute(path).expect("working directory");
+    let path = outside::reach(&path).into_owned();
     jellyfiche_core::formerly::carry_over(
         jellyfiche_core::dirs::config_dir().as_deref(),
         jellyfiche_core::dirs::cache_dir().as_deref(),
@@ -4179,13 +4195,16 @@ fn main() {
     finish_saving();
 }
 
+/// The name the desktop knows Jellyfiche by: its desktop entry's, and its Flatpak's.
+pub(crate) const APP_ID: &str = "io.github.Mars7x.Jellyfiche";
+
 /// How large a window is before it has been made another size.
 pub(crate) const WINDOW_SIZE: (u32, u32) = (1024, 720);
 
 /// What a window of Jellyfiche is opened with, this large.
 pub(crate) fn window_options((width, height): (u32, u32), cx: &App) -> WindowOptions {
     WindowOptions {
-        app_id: Some("jellyfiche".into()),
+        app_id: Some(APP_ID.into()),
         window_decorations: Some(WindowDecorations::Client),
         window_background: WindowBackgroundAppearance::Transparent,
         window_min_size: Some(size(px(320.), px(320.))),

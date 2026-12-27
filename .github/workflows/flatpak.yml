@@ -1,0 +1,94 @@
+# Builds Jellyfiche's Flatpak for x86_64 and aarch64 (ARM) with Flathub's builder,
+# as scripts/install-flatpak.sh does, each on a runner of its own kind, and
+# keeps the bundles as artifacts. A pushed tag (v2026.12.26) also publishes both as
+# that tag's GitHub release, once both have built.
+#
+# Workaround: on the runner itself, not in flathub-infra's container, whose
+# preinstalled SDK can't be updated on GitHub's Docker ("Invalid cross-device
+# link"). Back to flatpak/flatpak-github-actions once that's fixed.
+name: Flatpak
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  flatpak:
+    name: flatpak (${{ matrix.arch }})
+    strategy:
+      # One failing says nothing about the other.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      # The runner's preinstalled SDKs make room for Flatpak's.
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Install Flatpak and Flathub's builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak dbus
+          # Ubuntu's AppArmor stops bubblewrap's user namespaces otherwise.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive flathub org.flatpak.Builder
+      - uses: actions/cache@v4
+        with:
+          path: .flatpak-builder/downloads
+          key: flatpak-downloads-${{ matrix.arch }}-${{ hashFiles('packaging/flatpak/io.github.Mars7x.Jellyfiche.yml') }}
+      - name: Build
+        run: |
+          # The builder installs the SDK through flatpak, which needs a
+          # session bus; the runner has none.
+          dbus-run-session -- flatpak run org.flatpak.Builder --user --force-clean --disable-rofiles-fuse \
+            --install-deps-from=flathub --repo=repo \
+            --state-dir=.flatpak-builder \
+            build packaging/flatpak/io.github.Mars7x.Jellyfiche.yml
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            repo jellyfiche-${{ matrix.arch }}.flatpak io.github.Mars7x.Jellyfiche master
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jellyfiche-${{ matrix.arch }}
+          path: jellyfiche-${{ matrix.arch }}.flatpak
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: flatpak
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: jellyfiche-*
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Jellyfiche ${{ github.ref_name }}
+          files: |
+            jellyfiche-x86_64.flatpak
+            jellyfiche-aarch64.flatpak
+          fail_on_unmatched_files: true
+          body: |
+            Jellyfiche as a Flatpak. Download the one for your computer and open it:
+
+            - `jellyfiche-x86_64.flatpak` for most PCs (Intel and AMD);
+            - `jellyfiche-aarch64.flatpak` for 64-bit ARM computers.
+
+            Or, from a terminal:
+
+            ```sh
+            flatpak install --user jellyfiche-$(uname -m).flatpak
+            ```
+
+            Its runtime comes from Flathub, which is added if it isn't there. What's new is in [CHANGELOG.md](https://github.com/Mars7x/Jellyfiche/blob/main/CHANGELOG.md).

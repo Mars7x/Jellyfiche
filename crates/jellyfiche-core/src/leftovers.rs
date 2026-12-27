@@ -2,12 +2,15 @@
 //! killed, crashed, or the session ended. Items are built under hidden
 //! names (`.jellyfiche-<pid>-<n>.part`, `.jellyfiche-extract-<pid>-…`) and get their
 //! real names only when complete, so a stopped job leaves only those. Each
-//! folder Jellyfiche builds in is noted, with which run of Jellyfiche it was (its pid and
-//! start time); the next start removes what a run that has since ended left
-//! in them. Nothing of a run still going is touched, nor anything not named
-//! as Jellyfiche names its own.
+//! folder Jellyfiche builds in is noted, with which run of Jellyfiche it was; the next
+//! start removes what a run that has since ended left in them. Nothing of a
+//! run still going is touched, nor anything not named as Jellyfiche names its own.
+//!
+//! A run going on holds a lock on a file of its own beside the record, which
+//! the kernel lets go of however it ends. Pids alone wouldn't tell: each run
+//! as a Flatpak counts its own from 1, and can't see another's.
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::{self, File},
     io::{self, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
@@ -37,7 +40,14 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// A run of Jellyfiche: its pid, and when it started (in clock ticks since boot),
+/// What tells this run from every other going on: its number among the
+/// Flatpaks running, or its pid.
+pub fn id() -> u32 {
+    static ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *ID.get_or_init(|| crate::outside::instance().unwrap_or_else(std::process::id))
+}
+
+/// A run of Jellyfiche: its [`id`], and when it started (in clock ticks since boot),
 /// so a pid used again by another process isn't taken for it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Run {
@@ -47,16 +57,65 @@ pub struct Run {
 
 impl Run {
     pub fn this() -> Option<Run> {
-        let pid = std::process::id();
         Some(Run {
-            pid,
-            start: start_time(pid)?,
+            pid: id(),
+            start: start_time(std::process::id())?,
         })
     }
-    /// Whether this run is still going.
-    pub fn alive(&self) -> bool {
-        start_time(self.pid) == Some(self.start)
+    /// Whether this run, noted in `record`, is still going.
+    fn alive(&self, record: &Path) -> bool {
+        let at = self.lock(record);
+        let Ok(file) = File::open(&at) else {
+            // From before runs held locks.
+            return start_time(self.pid) == Some(self.start);
+        };
+        if !lock(&file) {
+            return true;
+        }
+        let _ = fs::remove_file(at);
+        false
     }
+    /// The file this run holds while it's going.
+    fn lock(&self, record: &Path) -> PathBuf {
+        record.with_file_name(format!("running-{}", self.pid))
+    }
+    /// Holds this run's file until the process ends. Once per record.
+    fn hold(&self, record: &Path) -> io::Result<()> {
+        static HELD: Mutex<Option<HashMap<PathBuf, File>>> = Mutex::new(None);
+        use std::os::unix::fs::MetadataExt;
+        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        let held = held.get_or_insert_with(HashMap::new);
+        let at = self.lock(record);
+        if held.contains_key(&at) {
+            return Ok(());
+        }
+        if let Some(dir) = at.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        for _ in 0..100 {
+            let file = File::create(&at)?;
+            // Another run that looked before it was locked took it for one
+            // that had ended, and removed it.
+            let kept = lock(&file)
+                && fs::metadata(&at)
+                    .is_ok_and(|now| file.metadata().is_ok_and(|own| own.ino() == now.ino()));
+            if kept {
+                held.insert(at, file);
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        Err(io::ErrorKind::WouldBlock.into())
+    }
+}
+
+/// Locks `file`, unless another run has.
+fn lock(file: &File) -> bool {
+    use rustix::fs::{FlockOperation, flock};
+    !matches!(
+        flock(file, FlockOperation::NonBlockingLockExclusive),
+        Err(rustix::io::Errno::WOULDBLOCK)
+    )
 }
 
 /// A process's start time, field 22 of `/proc/<pid>/stat`.
@@ -84,6 +143,8 @@ pub fn note(dir: &Path) {
         return;
     }
     let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    // Held first: noted without, it would read as a run that's ended.
+    let _ = run.hold(&record);
     let _ = append(&record, &line(run, dir));
 }
 
@@ -153,7 +214,7 @@ pub(crate) fn is_under_way(name: &std::ffi::OsStr) -> bool {
         && is_left_by(
             name,
             Run {
-                pid: std::process::id(),
+                pid: id(),
                 start: 0,
             },
         )
@@ -176,7 +237,7 @@ pub fn clear() -> Vec<PathBuf> {
             done.insert(entry);
             continue;
         };
-        if run.alive() {
+        if run.alive(&record) {
             continue;
         }
         match clear_folder(&dir, run, &mut removed) {
@@ -280,6 +341,30 @@ mod tests {
         assert_eq!(parse("9 123 7"), None);
         assert_eq!(parse("9 123 74"), None, "relative");
         assert_eq!(parse("x 123 2f"), None);
+    }
+
+    #[test]
+    fn a_run_whose_pid_cannot_be_seen_is_known_by_its_lock() {
+        let state = tempfile::tempdir().unwrap();
+        let record = state.path().join("jellyfiche/staging");
+        // As another Flatpak's: a number that's no pid here.
+        let run = Run {
+            pid: u32::MAX - 7,
+            start: 1,
+        };
+        assert!(!run.alive(&record), "it never was");
+        run.hold(&record).unwrap();
+        assert!(run.alive(&record));
+        assert!(run.lock(&record).exists());
+        // One that ended leaves its file, with nothing holding it.
+        let ended = Run {
+            pid: u32::MAX - 8,
+            start: 1,
+        };
+        fs::write(ended.lock(&record), "").unwrap();
+        assert!(!ended.alive(&record));
+        assert!(!ended.lock(&record).exists(), "and that goes too");
+        assert!(run.alive(&record));
     }
 
     #[test]

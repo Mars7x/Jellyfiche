@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="data/icons/hicolor/scalable/apps/jellyfiche.svg" width="128" height="128" alt="">
+  <img src="data/icons/hicolor/scalable/apps/io.github.Mars7x.Jellyfiche.svg" width="128" height="128" alt="">
 </p>
 
 <h1 align="center">Jellyfiche</h1>
@@ -34,44 +34,44 @@ toolkit, and runs on Linux with Wayland.
 
 ## Install
 
-You need:
+Jellyfiche is a Flatpak. There's no ready-made download yet, so your computer builds
+it. You need:
 
 - a Wayland desktop
 - a graphics card with a Vulkan driver
-- `git` and [Rust](https://rustup.rs)
-- a C linker: `gcc` on Fedora, `build-essential` on Debian and Ubuntu, or
-  `base-devel` on Arch
+- `flatpak` and `git`
 
 Then run:
 
 ```sh
 git clone https://github.com/Mars7x/Jellyfiche
 cd Jellyfiche
-scripts/install-desktop.sh
+scripts/install-flatpak.sh
 ```
 
 This builds Jellyfiche and adds it to your app grid, for your user only. The first
-time, it also downloads Skaera and the other parts it's built from.
+time, it also downloads what it's built with, a few gigabytes. If you installed
+Jellyfiche or Aera without Flatpak before, it takes the old one's place and keeps your
+settings.
 
 To update, get the new code and install again:
 
 ```sh
 git pull
-scripts/install-desktop.sh
+scripts/install-flatpak.sh
 ```
 
-To uninstall:
+To remove it:
 
 ```sh
-scripts/install-desktop.sh --remove
+flatpak uninstall io.github.Mars7x.Jellyfiche
 ```
 
-## Good to know
+### What it may reach
 
-- Previews are made in locked-down helper processes, so a harmful file can't
-  reach your other files or the network.
-- Phones, cameras and network folders need GVfs, which most desktops have.
-- Jellyfiche isn't on Flathub, and there's no ready-made download yet.
+A file manager needs more than most Flatpaks. Jellyfiche may read and change all the
+files you can, use your drives, and start other apps to open your files. So the
+sandbox doesn't protect your files from it. It has no internet access of its own.
 
 ## Documentation
 

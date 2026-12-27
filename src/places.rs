@@ -22,7 +22,8 @@ pub fn bookmarks_file() -> Option<PathBuf> {
 }
 fn bookmark_path(line: &str) -> Option<PathBuf> {
     let uri = line.split_once(' ').map_or(line, |(uri, _)| uri);
-    url::Url::parse(uri).ok()?.to_file_path().ok()
+    let path = url::Url::parse(uri).ok()?.to_file_path().ok()?;
+    Some(jellyfiche_core::outside::reach(&path).into_owned())
 }
 /// Rewrites the bookmarks file with `edit` applied to its lines. The new
 /// file replaces the old in one rename, so it is never left half written.
@@ -41,7 +42,10 @@ fn edit_bookmarks(file: &Path, edit: impl FnOnce(&mut Vec<String>)) -> std::io::
         .parent()
         .ok_or_else(|| std::io::Error::other("No config folder"))?;
     std::fs::create_dir_all(dir)?;
-    let staged = dir.join(format!(".bookmarks.jellyfiche-{}", std::process::id()));
+    let staged = dir.join(format!(
+        ".bookmarks.jellyfiche-{}",
+        jellyfiche_core::leftovers::id()
+    ));
     let mut out = File::create(&staged)?;
     for line in &lines {
         writeln!(out, "{line}")?;
@@ -51,7 +55,7 @@ fn edit_bookmarks(file: &Path, edit: impl FnOnce(&mut Vec<String>)) -> std::io::
 }
 /// Adds `path` to the bookmarks in `file`, unless it is already there.
 pub fn pin(file: &Path, path: &Path) -> std::io::Result<()> {
-    let uri = url::Url::from_file_path(path)
+    let uri = url::Url::from_file_path(jellyfiche_core::outside::shown(path))
         .map_err(|()| std::io::Error::other("Only local folders can be pinned"))?;
     edit_bookmarks(file, |lines| {
         if !lines

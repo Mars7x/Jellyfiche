@@ -9,7 +9,16 @@ use std::{
 
 pub use std::env::home_dir;
 
+/// A Flatpak is given folders of its own to keep things in. Jellyfiche uses the
+/// user's instead: they hold what it shares with other apps (the recent files,
+/// the Trash, the previews, the bookmarks), and its settings from before.
 fn base(name: &str, usual: &str) -> Option<PathBuf> {
+    let theirs = format!("HOST_{name}");
+    let name = if crate::outside::sandboxed() {
+        theirs.as_str()
+    } else {
+        name
+    };
     env::var_os(name)
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())

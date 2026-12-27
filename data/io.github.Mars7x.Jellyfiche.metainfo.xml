@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.Mars7x.Jellyfiche</id>
+  <name>Jellyfiche</name>
+  <summary>Browse, find and preview your files</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <developer id="io.github.mars7x">
+    <name>Mars7x</name>
+  </developer>
+  <description>
+    <p>
+      Jellyfiche is a file manager. It lets you browse, find, copy, move and
+      preview your files, on your computer, its drives, phones and servers.
+    </p>
+    <ul>
+      <li>Quick look at pictures, PDFs, videos, songs, documents and archives</li>
+      <li>Search as you type, in one folder or everything under it</li>
+      <li>Tabs, and two folders side by side</li>
+      <li>Copying that can be undone, and never leaves half a file behind</li>
+      <li>ZIP, RAR, 7z and tar archives</li>
+      <li>Fits a phone's screen as well as a desktop's</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.Mars7x.Jellyfiche.desktop</launchable>
+  <url type="homepage">https://github.com/Mars7x/Jellyfiche</url>
+  <url type="bugtracker">https://github.com/Mars7x/Jellyfiche/issues</url>
+  <content_rating type="oars-1.1"/>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>touch</control>
+  </supports>
+  <releases>
+    <release version="2026.12.26" date="2026-12-26"/>
+  </releases>
+</component>

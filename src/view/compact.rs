@@ -92,7 +92,7 @@ impl Browser {
         if *path == self.home {
             return "Home".into();
         }
-        if path.as_os_str() == "/" {
+        if outside::shown(path).as_os_str() == "/" {
             return "Filesystem".into();
         }
         // A Trash's folder on the disk is called "files".
@@ -514,7 +514,7 @@ impl Browser {
     /// filesystem and each mounted drive, again whenever they change. Network
     /// shares are left out: they can be slow to answer.
     pub(super) fn measure_free_space(&mut self, cx: &mut Context<Self>) {
-        let mut wanted = vec![std::path::PathBuf::from("/")];
+        let mut wanted = vec![outside::root()];
         wanted.extend(self.drives.iter().filter_map(|d| d.mount.clone()));
         if wanted == self.browse_free_for {
             return;

@@ -256,7 +256,10 @@ pub fn read_many(location: &Path, folders: usize, files: usize) -> Details {
     };
     let mut rows = vec![
         ("Selected", kinds),
-        ("Location", crate::names::label(location.as_os_str())),
+        (
+            "Location",
+            crate::names::label(crate::outside::shown(location).as_os_str()),
+        ),
     ];
     if let Ok(space) = space(location) {
         rows.push(("Free", human_size(space.free)));
@@ -322,7 +325,7 @@ pub fn read(path: &Path, inode: u64) -> io::Result<Details> {
         ),
         (
             "Location",
-            crate::names::label(path.parent().unwrap_or(path).as_os_str()),
+            crate::names::label(crate::outside::shown(path.parent().unwrap_or(path)).as_os_str()),
         ),
     ];
     if m.is_file() {

@@ -249,7 +249,7 @@ impl Browser {
         let id = next_id();
         self.tabs.all.push(FolderTab {
             id,
-            kept: Some(KeptTab::new(path, &self.here)),
+            kept: Some(KeptTab::new(outside::reach(&path).into_owned(), &self.here)),
         });
         if !behind {
             self.show_tab(id, w, cx);

@@ -27,6 +27,7 @@ pub mod media;
 pub mod names;
 pub mod navigation;
 pub mod operations;
+pub mod outside;
 pub mod pdf;
 pub mod pdf_links;
 pub mod pdf_text;

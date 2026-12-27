@@ -917,7 +917,7 @@ pub fn extract_with(
         crate::leftovers::note(&path);
     }
     let stage = tempfile::Builder::new()
-        .prefix(&format!(".jellyfiche-extract-{}-", std::process::id()))
+        .prefix(&format!(".jellyfiche-extract-{}-", crate::leftovers::id()))
         .tempdir_in(crate::linux::fd_path(&parent_dir))?;
     let root = File::open(stage.path())?;
     let mut sink = Sink {

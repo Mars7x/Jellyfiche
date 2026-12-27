@@ -692,9 +692,11 @@ impl Browser {
                 self.dispatch(Cmd::ConnectTo(v, None, None), w, cx)
             }
             Some(Surface::Location) => {
-                let Some(path) =
-                    jellyfiche_core::navigation::resolve_local(&v, &self.here().path, &self.home)
-                else {
+                let Some(path) = jellyfiche_core::navigation::resolve_local(
+                    &v,
+                    &outside::shown(&self.here().path),
+                    &self.home,
+                ) else {
                     return;
                 };
                 self.close(w);
@@ -930,6 +932,6 @@ fn transfer_title(moving: bool, count: usize, dest: &std::path::Path) -> String 
     let items = properties::items(count);
     let place = dest
         .file_name()
-        .map_or_else(|| dest.display().to_string(), label);
+        .map_or_else(|| outside::shown(dest).display().to_string(), label);
     format!("{verb} {items} to {place}")
 }

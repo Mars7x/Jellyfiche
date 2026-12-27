@@ -8,7 +8,15 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 - Aera is now called Jellyfiche, with a new icon. Your settings and previews come
   with you the first time you open it.
-- The command is now `jellyfiche`. Installing it takes the old Aera away.
+- Installing it takes the old Aera away.
+
+### A Flatpak
+
+- Jellyfiche is now a Flatpak, and does all it did before: every file and drive, phones
+  and servers, and opening files in your other apps. It takes the place of one installed
+  without Flatpak, with your settings, previews and recent files as they were.
+- Archives are read by newer parts, with the known security problems of the old ones
+  fixed.
 
 ### Choosing files in other apps
 

@@ -30,15 +30,8 @@ fn leaf(n: &OsStr) -> io::Result<()> {
     }
 }
 pub fn home() -> io::Result<PathBuf> {
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .map(|p| p.join(".local/share"))
-        })
+    let data = crate::dirs::data_dir()
+        .filter(|data| data.is_absolute())
         .ok_or_else(|| invalid("Home data directory unavailable"))?;
     Ok(data.join("Trash"))
 }

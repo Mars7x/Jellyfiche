@@ -1,0 +1,203 @@
+//! What's outside the sandbox when Jellyfiche runs as a Flatpak: the
+//! computer's programs, and the folders a Flatpak has its own of.
+//!
+//! Most of the computer's folders are the same inside: Home, `/media`, `/mnt`.
+//! `/`, `/etc`, `/usr` and `/var` aren't, and the computer's own are at
+//! [`ROOT`] instead. [`reach`] is where a path is read from, and [`shown`] the
+//! path the user and other programs know it by. Installed otherwise, both give
+//! the path as it is, and [`command`] runs a program as usual.
+use std::{
+    borrow::Cow,
+    ffi::OsStr,
+    path::{Component, Path, PathBuf},
+    process::Command,
+    sync::OnceLock,
+};
+
+/// Where a Flatpak that may use the computer's files finds its root.
+const ROOT: &str = "/run/host/root";
+const INFO: &str = "/.flatpak-info";
+
+/// Whether Jellyfiche runs as a Flatpak.
+pub fn sandboxed() -> bool {
+    static INSIDE: OnceLock<bool> = OnceLock::new();
+    *INSIDE.get_or_init(|| !cfg!(test) && Path::new(INFO).exists())
+}
+
+/// This run's number among the Flatpaks running, which no other has.
+pub(crate) fn instance() -> Option<u32> {
+    if !sandboxed() {
+        return None;
+    }
+    instance_in(&std::fs::read_to_string(INFO).ok()?)
+}
+fn instance_in(info: &str) -> Option<u32> {
+    info.lines()
+        .find_map(|line| line.strip_prefix("instance-id="))?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// A command that runs `program` on the computer itself, ended with this one.
+/// Its environment is the session's: `env` is what to set for it.
+pub fn command(program: impl AsRef<OsStr>, env: &[(&str, &str)]) -> Command {
+    if !sandboxed() {
+        let mut command = Command::new(program);
+        command.envs(env.iter().copied());
+        return command;
+    }
+    let mut command = Command::new("flatpak-spawn");
+    command.args(["--host", "--watch-bus"]);
+    for (name, value) in env {
+        command.arg(format!("--env={name}={value}"));
+    }
+    command.arg(program);
+    command
+}
+
+/// A command that runs `program` on the computer itself in folder `dir`, and
+/// leaves it running once Jellyfiche has quit: an app the user opened.
+pub fn app(program: impl AsRef<OsStr>, dir: &Path) -> Command {
+    if !sandboxed() {
+        let mut command = Command::new(program);
+        command.current_dir(dir);
+        return command;
+    }
+    let mut command = Command::new("flatpak-spawn");
+    let mut at = std::ffi::OsString::from("--directory=");
+    at.push(shown(dir).as_os_str());
+    command.arg("--host").arg(at).arg(program);
+    command
+}
+
+/// Where `path`, as the user knows it, is read from.
+pub fn reach(path: &Path) -> Cow<'_, Path> {
+    if !sandboxed() {
+        return Cow::Borrowed(path);
+    }
+    let flatpaks = crate::dirs::home_dir().map(|home| home.join(".local/share/flatpak"));
+    reach_in(path, |path| {
+        !flatpaks.as_ref().is_some_and(|own| path.starts_with(own)) && same(path)
+    })
+}
+fn reach_in(path: &Path, same: impl Fn(&Path) -> bool) -> Cow<'_, Path> {
+    let known = shown_in(path);
+    if !known.is_absolute() || same(&known) {
+        return known;
+    }
+    // Joined by hand: an absolute path would replace the root.
+    let mut there = PathBuf::from(ROOT);
+    there.extend(
+        known
+            .components()
+            .filter(|part| !matches!(part, Component::RootDir)),
+    );
+    Cow::Owned(there)
+}
+
+/// The computer's root, where it's read from.
+pub fn root() -> PathBuf {
+    reach(Path::new("/")).into_owned()
+}
+
+/// `path` as the user and the computer's programs know it.
+pub fn shown(path: &Path) -> Cow<'_, Path> {
+    if sandboxed() {
+        shown_in(path)
+    } else {
+        Cow::Borrowed(path)
+    }
+}
+fn shown_in(path: &Path) -> Cow<'_, Path> {
+    match path.strip_prefix(ROOT) {
+        Ok(rest) => Cow::Owned(Path::new("/").join(rest)),
+        Err(_) => Cow::Borrowed(path),
+    }
+}
+
+/// Whether `path` is the same folder or file inside the sandbox as outside.
+fn same(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    static TOP: OnceLock<Vec<std::ffi::OsString>> = OnceLock::new();
+    let mut parts = path.components().skip(1);
+    let Some(Component::Normal(first)) = parts.next() else {
+        return false;
+    };
+    if first == "run" {
+        // The drives, what GVfs has mounted, and files other apps hand over.
+        let user = format!("/run/user/{}", rustix::process::getuid().as_raw());
+        return path.starts_with("/run/media")
+            || ["gvfs", "doc"]
+                .iter()
+                .any(|name| path.starts_with(Path::new(&user).join(name)));
+    }
+    TOP.get_or_init(|| {
+        let id = |path: &Path| path.metadata().ok().map(|at| (at.dev(), at.ino()));
+        std::fs::read_dir(ROOT)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| {
+                let here = id(&Path::new("/").join(entry.file_name()));
+                here.is_some() && here == id(&entry.path())
+            })
+            .map(|entry| entry.file_name())
+            .collect()
+    })
+    .iter()
+    .any(|name| name == first)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(path: &str) -> PathBuf {
+        reach_in(Path::new(path), |path| path.starts_with("/home")).into_owned()
+    }
+
+    #[test]
+    fn a_sandboxs_own_folders_are_read_from_the_computers_root() {
+        assert_eq!(at("/"), Path::new("/run/host/root"));
+        assert_eq!(at("/etc/hosts"), Path::new("/run/host/root/etc/hosts"));
+        assert_eq!(at("/home/me/a"), Path::new("/home/me/a"));
+        // Reached already, or gone into from the root, it's the same place.
+        assert_eq!(at("/run/host/root/etc"), Path::new("/run/host/root/etc"));
+        assert_eq!(at("/run/host/root/home/me"), Path::new("/home/me"));
+        assert_eq!(at("/run/host/root"), Path::new("/run/host/root"));
+        assert_eq!(at("notes"), Path::new("notes"));
+    }
+
+    #[test]
+    fn paths_are_shown_as_the_computer_has_them() {
+        for (path, as_shown) in [
+            ("/run/host/root", "/"),
+            ("/run/host/root/etc/hosts", "/etc/hosts"),
+            ("/run/host/rooted", "/run/host/rooted"),
+            ("/home/me", "/home/me"),
+        ] {
+            assert_eq!(shown_in(Path::new(path)), Path::new(as_shown));
+        }
+    }
+
+    #[test]
+    fn a_run_knows_its_number_among_flatpaks() {
+        let info = "[Application]\nname=x\n\n[Instance]\ninstance-id=1036394423\nbranch=26.08\n";
+        assert_eq!(instance_in(info), Some(1036394423));
+        assert_eq!(instance_in("[Instance]\n"), None);
+    }
+
+    #[test]
+    fn outside_a_flatpak_nothing_changes() {
+        assert!(!sandboxed());
+        assert_eq!(reach(Path::new("/etc")), Path::new("/etc"));
+        assert_eq!(
+            shown(Path::new("/run/host/root")),
+            Path::new("/run/host/root")
+        );
+        let command = command("gio", &[("LC_ALL", "C.UTF-8")]);
+        assert_eq!(command.get_program(), "gio");
+        assert_eq!(command.get_envs().count(), 1);
+    }
+}

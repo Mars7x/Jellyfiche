@@ -2,6 +2,7 @@
 //! address such as smb://server/share or sftp://host is mounted with `gio`
 //! and browsed through the folder GVfs shows it at, under
 //! /run/user/<id>/gvfs.
+use jellyfiche_core::outside;
 use std::{
     io::{self, BufRead, Read, Write},
     path::{Path, PathBuf},
@@ -80,7 +81,7 @@ fn end(child: &mut Option<Child>) {
 fn spawn_watch(gio: &str) -> io::Result<Child> {
     use std::os::unix::process::CommandExt;
     let jellyfiche = std::process::id();
-    let mut command = Command::new(gio);
+    let mut command = outside::command(gio, ENGLISH);
     command
         .args(["mount", "-o"])
         .stdin(Stdio::null())
@@ -190,14 +191,14 @@ pub fn without_password(uri: &str) -> (String, Option<Login>) {
     (format!("{scheme}://{user}@{host}{path}"), Some(login))
 }
 /// Has a program answer in English, whatever the desktop's language: what it
-/// says is read.
-pub fn in_english(command: &mut Command) -> &mut Command {
-    command.env("LC_ALL", "C.UTF-8").env_remove("LANGUAGE")
-}
-fn gio(program: &str) -> Command {
-    let mut c = Command::new(program);
-    in_english(&mut c)
-        .stdin(Stdio::null())
+/// says is read. An empty `LANGUAGE` is as none.
+const ENGLISH: &[(&str, &str)] = &[("LC_ALL", "C.UTF-8"), ("LANGUAGE", "")];
+
+/// GIO's own program, `gio`, on the computer itself: what's mounted, and each
+/// type's app, are the desktop's to say.
+pub fn gio(program: &str) -> Command {
+    let mut c = outside::command(program, ENGLISH);
+    c.stdin(Stdio::null())
         .stderr(Stdio::piped())
         .stdout(Stdio::piped());
     c
@@ -491,7 +492,7 @@ pub fn mount(
     choice: Option<&Choice>,
 ) -> io::Result<Mounted> {
     let uri = normalise(uri);
-    let mut child = in_english(&mut Command::new(program))
+    let mut child = gio(program)
         .args(["mount", "--", &uri])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -699,14 +700,16 @@ exit 1
     }
     #[test]
     fn gio_answers_in_english() {
-        let mut gio = gio("gio");
-        gio.env("LANGUAGE", "fr");
-        let set: std::collections::HashMap<_, _> = in_english(&mut gio).get_envs().collect();
+        let gio = gio("gio");
+        let set: std::collections::HashMap<_, _> = gio.get_envs().collect();
         assert_eq!(
             set["LC_ALL".as_ref() as &std::ffi::OsStr],
             Some("C.UTF-8".as_ref())
         );
-        assert_eq!(set["LANGUAGE".as_ref() as &std::ffi::OsStr], None);
+        assert_eq!(
+            set["LANGUAGE".as_ref() as &std::ffi::OsStr],
+            Some("".as_ref())
+        );
     }
     #[test]
     fn a_phone_is_looked_for_among_those_mounted() {

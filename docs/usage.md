@@ -26,7 +26,8 @@ How to use Jellyfiche, from finding a file to connecting a phone.
 ## Getting started
 
 Open Jellyfiche from your app grid. It starts in your Home folder. From a terminal,
-`jellyfiche` does the same and `jellyfiche <folder>` opens a folder.
+`flatpak run io.github.Mars7x.Jellyfiche` does the same, and with a folder after it,
+opens that folder.
 
 - Click a folder to open it, or a file to open it in its usual app. Tap a file to see it
   in [Quick look](#quick-look).
@@ -387,8 +388,14 @@ it was Opened, Downloaded or Captured.
 
 ## Choosing files in other apps
 
-Jellyfiche can be the window other apps open files and save them with. It's
-installed with Jellyfiche but isn't used until you say so: add this line under
+Jellyfiche can be the window other apps open files and save them with. It isn't
+used until you say so. First, tell the desktop it's there:
+
+```sh
+flatpak run io.github.Mars7x.Jellyfiche --offer-picker
+```
+
+Then add this line under
 `[preferred]` in `~/.config/xdg-desktop-portal/portals.conf`, or in
 `gnome-portals.conf` beside it if you have one, then log out and in:
 

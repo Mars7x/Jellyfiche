@@ -23,7 +23,8 @@ looks is in [Design](design.md).
 
 Jellyfiche builds against [Skaera](https://github.com/Mars7x/Skaera), its UI toolkit,
 at the release `Cargo.toml` names, which Cargo downloads.
-`scripts/install-desktop.sh` builds and installs Jellyfiche. By hand:
+`scripts/install-flatpak.sh` builds and installs its [Flatpak](#the-flatpak). To work
+on it, without Flatpak:
 
 ```sh
 cargo build --release --locked           # the app: target/release/jellyfiche
@@ -59,7 +60,8 @@ touchscreen. To check those without disturbing your own session:
 | `tests/` | Tests of the preview processes, and their sample files |
 | `data/` | The desktop entry, what the desktop needs for the file picker, the app icon and the file type colours |
 | `assets/` | Logos of operating systems |
-| `scripts/` | The installer, the hand-drawn control check, and makers of sample files |
+| `packaging/flatpak/` | The Flatpak's manifest, and the crates it's built from |
+| `scripts/` | The Flatpak's installer and its list of crates, the hand-drawn control check, and makers of sample files |
 | `bench/` | Speed measurements |
 | `vendor/upstream/` | Bug reports drafted for other projects |
 | `notices/`, `docs/licenses/` | Licences of the code Jellyfiche uses |
@@ -139,9 +141,10 @@ More detail:
 
 - Links are copied as links. Extended attributes, access lists, hard links and
   gaps in sparse files aren't kept.
-- Hidden names are `.jellyfiche-<pid>-<n>.part` and `.jellyfiche-extract-<pid>-…`. The
+- Hidden names are `.jellyfiche-<run>-<n>.part` and `.jellyfiche-extract-<run>-…`. The
   folders they're in are noted in `~/.local/state/jellyfiche/staging`. The next start
-  removes only what a run that has ended left there.
+  removes only what a run that has ended left there. A run going on holds a lock on
+  `running-<run>` beside it: two Flatpaks can't see each other's processes.
 - Undo is kept in memory for 32 actions and never saved, so Ctrl+Z can't undo
   something from an earlier session.
 - Linux has no way to rename a file only if it's still the same one. Another
@@ -388,16 +391,33 @@ To check a change, from `crates/jellyfiche-player` run an example on a film:
 | Bookmarks | GTK's file, shared with GNOME's Files |
 | Light or dark, accent, animations | The settings portal |
 | Window buttons, header double click | GNOME's settings |
-| Default apps | GIO, then the Open URI portal |
+| Default apps | GIO, through `gio`, then the Open URI portal |
 | Logging out | Held back through the inhibit portal while a file job runs |
 | Choosing files for other apps | A backend of the file chooser portal |
 
 `gio mount -o` runs while a window is open, to hear about phones coming and
 going. It ends with the window.
 
+### The Flatpak
+
+It's built offline from `packaging/flatpak/cargo-sources.json`. Run
+`python3 scripts/sync-cargo-sources.py` whenever `Cargo.lock` changes.
+
+Inside its sandbox, much is the same: Home, `/media`, `/mnt` and `/run/media`. What
+isn't is in `crates/jellyfiche-core/src/outside.rs`, and does nothing otherwise:
+
+- `/`, `/etc`, `/usr` and `/var` are the sandbox's own. The computer's are under
+  `/run/host/root`. `reach` says where a path is read from, and `shown` how the user and
+  other apps know it. Every path that comes in or goes out passes through one of them.
+- `command` runs a program on the computer itself, and `app` starts one that stays.
+  Programs in the sandbox know nothing of the user's apps, mounts or settings.
+- `dirs.rs` gives the user's own folders for settings, previews and data, not the ones
+  Flatpak makes, so what other apps share is shared.
+
 ### The file picker
 
-`xdg-desktop-portal` finds the picker through `data/jellyfiche.portal`, and D-Bus starts it as
+`xdg-desktop-portal` finds the picker through `data/jellyfiche.portal`, which it looks
+for only outside a sandbox: `jellyfiche --offer-picker` puts it there. D-Bus starts it as
 `jellyfiche --portal` when an app first asks. It's a process of its own, apart from any
 Jellyfiche window, and stops after five minutes with nothing asked.
 
@@ -479,7 +499,7 @@ skaera = { path = "../skaera/crates/skaera" }
 skaera-decode = { path = "../skaera/crates/skaera-decode" }
 ```
 
-Before a release, run `cargo audit`, check the linked libraries as above, and
+Before a release, sync the Flatpak's crates, run `cargo audit`, check the linked libraries as above, and
 review the licences. A new dependency whose licence asks for a notice needs its
 text in `notices/`. The licence of `unrar-rs` is in `docs/licenses/`, and those
 of the logos in `assets/LICENSE`.

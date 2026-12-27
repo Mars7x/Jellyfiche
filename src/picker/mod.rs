@@ -27,6 +27,7 @@ use crate::{
 use found::{Look, Place};
 use jellyfiche_core::usual;
 use request::{Answer, Ask, Kind};
+pub use service::offer;
 use service::Reply;
 use skaera::widgets::{
     LazyRows, ScrollBar, TextInputEvent,
@@ -1098,7 +1099,7 @@ fn unwritable(folder: &Path) -> Option<Notice> {
     access(folder, Access::WRITE_OK | Access::EXEC_OK)
         .err()
         .map(|error| {
-            let name = crate::names::label(folder.file_name().unwrap_or(folder.as_os_str()));
+            let name = crate::names::folder(folder);
             let reason = match error {
                 rustix::io::Errno::NOENT => "The folder is gone.".into(),
                 rustix::io::Errno::ACCESS | rustix::io::Errno::ROFS => {
@@ -1146,7 +1147,7 @@ fn open(asked: Asked, setup: Setup, cx: &mut App) -> skaera::Result<WindowHandle
     let room = 2. * skaera::widgets::style::size::RESIZE_INSET;
     let size = size(px(width + room), px(height + room));
     let options = WindowOptions {
-        app_id: Some("jellyfiche".into()),
+        app_id: Some(crate::APP_ID.into()),
         window_decorations: Some(WindowDecorations::Client),
         window_background: WindowBackgroundAppearance::Transparent,
         window_min_size: Some(skaera::size(px(360.), px(320.))),

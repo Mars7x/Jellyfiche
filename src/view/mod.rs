@@ -513,7 +513,7 @@ pub(crate) fn kind(e: &Entry) -> &'static str {
 pub(crate) fn properties_title(e: &Entry) -> String {
     let path = Path::new(&e.name);
     if path.is_absolute() {
-        path.file_name().map_or_else(|| "/".into(), label)
+        crate::names::folder(path)
     } else {
         label(&e.name)
     }

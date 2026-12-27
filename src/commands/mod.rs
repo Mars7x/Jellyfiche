@@ -721,7 +721,10 @@ impl Browser {
                 }
             }
             Cmd::Up => {
-                if let Some(p) = self.here().path.parent().map(Path::to_owned) {
+                if let Some(p) = outside::shown(&self.here().path)
+                    .parent()
+                    .map(Path::to_owned)
+                {
                     self.close(w);
                     self.focus.focus(w);
                     self.go(p, Navigation::Open, cx)

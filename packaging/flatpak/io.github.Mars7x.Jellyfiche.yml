@@ -1,0 +1,58 @@
+# Jellyfiche as a Flatpak, the way it's packaged. scripts/install-flatpak.sh
+# builds and installs it. cargo-sources.json comes from Cargo.lock: run
+# scripts/sync-cargo-sources.py whenever the lock changes.
+id: io.github.Mars7x.Jellyfiche
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: jellyfiche
+
+# A file manager reaches what its user does. It has no network of its own:
+# GVfs, on the computer, connects to servers.
+finish-args:
+  - --socket=wayland
+  # What plays in Quick look.
+  - --socket=pulseaudio
+  # The graphics card, and the video chip, which dri doesn't give.
+  - --device=all
+  # Every file: the computer's own system folders are at /run/host/root.
+  - --filesystem=host
+  - --filesystem=/tmp
+  # Phones, cameras and servers, once GVfs has mounted them.
+  - --filesystem=xdg-run/gvfs
+  # Drives: finding, mounting, unlocking and ejecting them.
+  - --system-talk-name=org.freedesktop.UDisks2
+  # Starting programs outside: a file's app, a terminal, and `gio`
+  # (crates/jellyfiche-core/src/outside.rs).
+  - --talk-name=org.freedesktop.Flatpak
+
+modules:
+  - name: jellyfiche
+    buildsystem: simple
+    subdir: jellyfiche
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/jellyfiche/cargo
+        CARGO_NET_OFFLINE: 'true'
+    build-commands:
+      # Two at a time, to be kind to a laptop's memory.
+      - cargo build --release --locked --offline -j 2 -p jellyfiche
+      - install -Dm755 -t /app/bin target/release/jellyfiche
+      - install -Dm644 -t /app/share/applications data/io.github.Mars7x.Jellyfiche.desktop
+      - install -Dm644 -t /app/share/dbus-1/services data/io.github.Mars7x.Jellyfiche.Picker.service
+      - install -Dm644 -t /app/share/metainfo data/io.github.Mars7x.Jellyfiche.metainfo.xml
+      - install -Dm644 -t /app/share/icons/hicolor/scalable/apps data/icons/hicolor/scalable/apps/io.github.Mars7x.Jellyfiche.svg
+    sources:
+      # The working tree: it isn't published on Flathub, so it's always
+      # built from it.
+      - type: dir
+        path: ../..
+        dest: jellyfiche
+        skip:
+          - target
+          - .git
+      # Skaera and every crate, at what Cargo.lock says.
+      - cargo-sources.json

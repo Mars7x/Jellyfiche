@@ -56,9 +56,9 @@ pub fn gather(lists: &[PathBuf], downloads: Option<&Path>, now: i64) -> io::Resu
 pub fn content_type(path: &Path) -> String {
     let guessed = (!cfg!(test))
         .then(|| {
-            crate::network::in_english(&mut std::process::Command::new("gio"))
+            crate::network::gio("gio")
                 .args(["info", "--attributes=standard::content-type", "--"])
-                .arg(path)
+                .arg(jellyfiche_core::outside::shown(path).as_ref())
                 .stdin(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
                 .output()

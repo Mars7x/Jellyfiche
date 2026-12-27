@@ -202,6 +202,7 @@ impl Browser {
                 folders = folders.item(row);
             }
         }
+        let root = outside::root();
         let storage = SidebarSection::titled("Storage")
             .item(rows.add(self.place_row(
                 "trash",
@@ -216,11 +217,11 @@ impl Browser {
                     "root",
                     "hard-drive",
                     "Filesystem".into(),
-                    Cmd::Go("/".into()),
+                    Cmd::Go(root.clone()),
                     None,
                     cx,
                 ))
-                .suffix_some(free(Path::new("/"))),
+                .suffix_some(free(&root)),
             );
         let mut drives = SidebarSection::titled("Drives");
         for d in &self.drives {

@@ -278,7 +278,7 @@ impl Browser {
             match home.as_deref().and_then(|home| at.strip_prefix(home).ok()) {
                 Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
                 Some(rest) => format!("~/{}", rest.display()),
-                None => at.display().to_string(),
+                None => outside::shown(at).display().to_string(),
             }
         });
         let id = SharedString::from(match i {

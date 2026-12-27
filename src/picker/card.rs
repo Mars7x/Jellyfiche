@@ -140,10 +140,7 @@ impl Picker {
         let (name, symbol) = match place {
             _ if path == self.setup.home => ("Home".into(), "house"),
             Some(place) => (place.name.clone(), place.icon),
-            None => {
-                let name = path.file_name().unwrap_or(path.as_os_str());
-                (crate::names::label(name), "folder")
-            }
+            None => (crate::names::folder(path), "folder"),
         };
         let to: PathBuf = path.to_owned();
         let chosen = path == self.folder;

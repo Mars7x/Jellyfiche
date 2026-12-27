@@ -339,7 +339,7 @@ impl Picker {
             if let Some(place) = self.setup.places.iter().find(|place| place.path == path) {
                 return folder(place);
             }
-            let name = crate::names::label(path.file_name().unwrap_or(path.as_os_str()));
+            let name = crate::names::folder(path);
             Shortcut::new(&name, "folder", Place::Folder(path.to_owned()))
         };
         // Where the app usually goes, where it suggests, and what's been
@@ -371,7 +371,7 @@ impl Picker {
         row.push(Shortcut::new(
             "Filesystem",
             "drive",
-            Place::Folder("/".into()),
+            Place::Folder(jellyfiche_core::outside::root()),
         ));
         let mut seen: Vec<To> = Vec::new();
         let mut at = 0;
@@ -418,7 +418,7 @@ impl Picker {
         {
             let name = match path == self.setup.home {
                 true => "Home".into(),
-                false => crate::names::label(path.file_name().unwrap_or(path.as_os_str())),
+                false => crate::names::folder(path),
             };
             let back = back_button("back", None, "arrow-left", false, style, cx)
                 .debug_selector(|| "back".into())
@@ -531,9 +531,7 @@ impl Picker {
         };
         let name = match &self.place {
             Place::Recent => "Recent".into(),
-            Place::Folder(path) => {
-                crate::names::label(path.file_name().unwrap_or(path.as_os_str()))
-            }
+            Place::Folder(path) => crate::names::folder(path),
         };
         let view = GridView::new(
             "files",
@@ -859,7 +857,7 @@ impl Picker {
         let close = act(cx, |s, window, cx| s.close_notice(window, cx));
         let (alert, does): (_, Option<Notice>) = match self.notice.clone()? {
             Notice::Replace(path) => {
-                let name = crate::names::label(path.file_name().unwrap_or(path.as_os_str()));
+                let name = crate::names::folder(&path);
                 let alert = AlertDialog::new("replace", format!("Replace “{name}”?"))
                     .body("The file that’s there now will be gone for good.")
                     .response("cancel", "Cancel", ResponseAppearance::Default)

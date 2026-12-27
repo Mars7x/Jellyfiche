@@ -786,7 +786,7 @@ impl Browser {
         match parent.strip_prefix(&self.home) {
             Ok(rel) if rel.as_os_str().is_empty() => "Home".into(),
             Ok(rel) => label(rel.as_os_str()),
-            Err(_) => label(parent.as_os_str()),
+            Err(_) => label(outside::shown(parent).as_os_str()),
         }
     }
 

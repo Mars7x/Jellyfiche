@@ -40,7 +40,9 @@ impl Source {
         if path.starts_with(&root) {
             return None;
         }
-        let uri = url::Url::from_file_path(path).ok()?.to_string();
+        let uri = url::Url::from_file_path(crate::outside::shown(path))
+            .ok()?
+            .to_string();
         let name = format!("{}.png", crate::md5::hex(uri.as_bytes()));
         Some(Self {
             uri,

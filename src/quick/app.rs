@@ -1,4 +1,5 @@
 //! The app a file opens in: its name, as the desktop has it.
+use jellyfiche_core::outside;
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -11,23 +12,23 @@ pub(super) fn default_for(path: &Path) -> Option<String> {
         return None;
     }
     let info = said(
-        Command::new("gio")
+        crate::network::gio("gio")
             .args(["info", "-a", "standard::content-type", "--"])
-            .arg(path),
+            .arg(outside::shown(path).as_ref()),
     )?;
     let kind = info
         .lines()
         .find_map(|line| line.trim().strip_prefix("standard::content-type: "))?;
-    let handlers = said(Command::new("gio").args(["mime", kind]))?;
+    let handlers = said(crate::network::gio("gio").args(["mime", kind]))?;
     let id = handler(&handlers)?;
     let dirs = data_dirs();
-    let entry = dirs
-        .iter()
-        .find_map(|dir| std::fs::read_to_string(dir.join("applications").join(id)).ok())?;
+    let entry = dirs.iter().find_map(|dir| {
+        std::fs::read_to_string(outside::reach(&dir.join("applications").join(id))).ok()
+    })?;
     named(&entry)
 }
 fn said(command: &mut Command) -> Option<String> {
-    let out = crate::network::in_english(command)
+    let out = command
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
@@ -69,6 +70,7 @@ fn data_dirs() -> Vec<PathBuf> {
     }
     for dir in [
         "/var/lib/flatpak/exports/share",
+        "/var/lib/snapd/desktop",
         "/usr/local/share",
         "/usr/share",
     ] {

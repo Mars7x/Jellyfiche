@@ -289,7 +289,9 @@ impl Ask {
             filters,
             filter,
             choices,
-            folder: folder.filter(|f| f.is_absolute()),
+            folder: folder
+                .filter(|f| f.is_absolute())
+                .map(|f| jellyfiche_core::outside::reach(&f).into_owned()),
             kind,
         }
     }
@@ -314,7 +316,7 @@ impl Answer {
         let uris: Vec<String> = self
             .paths
             .iter()
-            .filter_map(|p| url::Url::from_file_path(p).ok())
+            .filter_map(|p| url::Url::from_file_path(jellyfiche_core::outside::shown(p)).ok())
             .map(String::from)
             .collect();
         let mut out: HashMap<&str, Value> =

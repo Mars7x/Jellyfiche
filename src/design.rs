@@ -448,7 +448,9 @@ impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
         let bytes: &'static [u8] = match path {
             "jellyfiche.svg" => {
-                include_bytes!("../data/icons/hicolor/scalable/apps/jellyfiche.svg")
+                include_bytes!(
+                    "../data/icons/hicolor/scalable/apps/io.github.Mars7x.Jellyfiche.svg"
+                )
             }
             "apple" => include_bytes!("../assets/apple.svg"),
             "freebsd" => include_bytes!("../assets/freebsd.svg"),

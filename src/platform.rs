@@ -1,4 +1,5 @@
 pub use jellyfiche_core::linux::fd_path;
+use jellyfiche_core::outside;
 use std::{
     fs::File,
     io,
@@ -41,14 +42,24 @@ fn executable(file: &File) -> io::Result<bool> {
     Ok((n == 4 && magic == *b"\x7fELF") || (n >= 2 && magic[..2] == *b"#!"))
 }
 
+fn folder_of(path: &Path) -> &Path {
+    path.parent().unwrap_or(Path::new("/"))
+}
 #[allow(unsafe_code)]
 fn spawn_executable(file: File, path: &Path) -> io::Result<std::process::Child> {
     use std::os::unix::process::CommandExt;
+    if outside::sandboxed() {
+        // By its path: a program of the computer's can't be started from a
+        // file opened in here.
+        return outside::app(outside::shown(path).as_ref(), folder_of(path))
+            .stdin(std::process::Stdio::null())
+            .spawn();
+    }
     let fd = file.as_raw_fd();
     let mut command = std::process::Command::new(fd_path(&file));
     command
         .arg0(path)
-        .current_dir(path.parent().unwrap_or(Path::new("/")))
+        .current_dir(folder_of(path))
         // Jellyfiche's own startup tokens are spent; a child must not reuse them.
         .env_remove("XDG_ACTIVATION_TOKEN")
         .env_remove("DESKTOP_STARTUP_ID")
@@ -85,6 +96,16 @@ const TERMINALS: &[(&str, &[&str])] = &[
     ("xterm", &[]),
 ];
 fn on_path(name: &str) -> Option<PathBuf> {
+    if outside::sandboxed() {
+        // The computer's own programs, not the sandbox's.
+        let found = outside::command("sh", &[])
+            .args(["-c", "command -v \"$1\"", "sh", name])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        return found.status.success().then(|| name.into());
+    }
     use std::os::unix::fs::PermissionsExt;
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|dir| dir.join(name))
@@ -102,12 +123,11 @@ pub fn open_terminal(dir: &Path) -> io::Result<()> {
         let Some(program) = on_path(name) else {
             continue;
         };
-        let mut command = std::process::Command::new(program);
+        let mut command = outside::app(program, dir);
         if !options.is_empty() {
-            command.args(*options).arg(dir);
+            command.args(*options).arg(outside::shown(dir).as_ref());
         }
         let mut child = command
-            .current_dir(dir)
             .env_remove("XDG_ACTIVATION_TOKEN")
             .env_remove("DESKTOP_STARTUP_ID")
             .stdin(std::process::Stdio::null())
@@ -125,10 +145,10 @@ pub fn open_terminal(dir: &Path) -> io::Result<()> {
 /// Files does: the one chosen in Settings → Default Apps, which GIO reads
 /// from mimeapps.list. False when there is none, or no `program` to ask.
 fn open_with_default(program: &str, path: &Path) -> bool {
-    std::process::Command::new(program)
+    outside::command(program, &[])
         .arg("open")
         .arg("--")
-        .arg(path)
+        .arg(outside::shown(path).as_ref())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -184,7 +204,7 @@ pub fn gsettings(args: &[&str]) -> Option<String> {
     if cfg!(test) {
         return None;
     }
-    let out = std::process::Command::new("gsettings")
+    let out = outside::command("gsettings", &[])
         .args(args)
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

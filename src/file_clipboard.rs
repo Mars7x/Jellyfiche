@@ -1,5 +1,5 @@
 //! Bounded local-file clipboard format. GNOME cut intent supplements URI lists.
-use jellyfiche_core::operations::chosen;
+use jellyfiche_core::{operations::chosen, outside};
 use skaera::ClipboardItem;
 use std::{collections::HashSet, io, path::PathBuf};
 #[derive(Clone, Debug, PartialEq)]
@@ -12,7 +12,7 @@ impl Files {
         chosen(self.items.len())?;
         let mut text = String::new();
         for (path, _) in &self.items {
-            let uri = url::Url::from_file_path(path)
+            let uri = url::Url::from_file_path(outside::shown(path))
                 .map_err(|_| io::Error::other("Only local absolute paths can be copied"))?;
             text.push_str(uri.as_str());
             text.push_str("\r\n");
@@ -47,6 +47,7 @@ impl Files {
                 .ok()
                 .filter(|u| u.scheme() == "file")
                 .and_then(|u| u.to_file_path().ok())
+                .map(|path| outside::reach(&path).into_owned())
                 .ok_or_else(|| io::Error::other("Clipboard does not contain local file URIs"))?;
             if seen.insert(path.clone()) {
                 items.push((path, None));

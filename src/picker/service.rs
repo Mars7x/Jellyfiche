@@ -1,6 +1,6 @@
 //! The desktop's file picker, as Jellyfiche: `jellyfiche --portal` answers
 //! xdg-desktop-portal's file chooser over D-Bus. The portal starts it when an
-//! app first asks (`data/org.freedesktop.impl.portal.desktop.jellyfiche.service`),
+//! app first asks (`data/io.github.Mars7x.Jellyfiche.Picker.service`),
 //! and it stops by itself once nothing has asked for a while.
 //!
 //! Each request waits, on the bus's own thread, for its window to answer.
@@ -10,7 +10,7 @@ use super::request::{Answer, Ask, Call, Options};
 use async_channel::{Receiver, Sender};
 use zbus::{ObjectServer, zvariant::OwnedObjectPath};
 
-pub const NAME: &str = "org.freedesktop.impl.portal.desktop.jellyfiche";
+pub const NAME: &str = "io.github.Mars7x.Jellyfiche.Picker";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 
 /// The portal's word for how a request ended.
@@ -134,6 +134,18 @@ impl Request {
     async fn close(&self) {
         let _ = self.withdraw.try_send(());
     }
+}
+
+/// Adds the file that tells xdg-desktop-portal of the picker, for the user alone.
+/// It looks only outside the sandbox. Where that is.
+pub fn offer() -> std::io::Result<std::path::PathBuf> {
+    let dir = jellyfiche_core::dirs::data_dir()
+        .ok_or(std::io::ErrorKind::NotFound)?
+        .join("xdg-desktop-portal/portals");
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join("jellyfiche.portal");
+    std::fs::write(&file, include_str!("../../data/jellyfiche.portal"))?;
+    Ok(file)
 }
 
 /// Starts answering on `connection`; requests arrive at the receiver.

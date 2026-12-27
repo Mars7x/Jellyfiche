@@ -190,6 +190,7 @@ fn parse(text: &str, oldest: Option<i64>) -> HistoryFile {
             .and_then(|h| url::Url::parse(&h).ok())
             .filter(|u| u.scheme() == "file")
             .and_then(|u| u.to_file_path().ok())
+            .map(|path| crate::outside::reach(&path).into_owned())
         else {
             continue;
         };
@@ -386,7 +387,7 @@ fn escape(text: &str) -> String {
 /// is replaced whole, so a crash leaves the old list or the new.
 pub fn record(file: &Path, opened: &Path, mime: &str, now: i64) -> io::Result<()> {
     use std::io::Write;
-    let href = url::Url::from_file_path(opened)
+    let href = url::Url::from_file_path(crate::outside::shown(opened))
         .map_err(|()| io::Error::other("Only local files are remembered"))?
         .to_string();
     let mut text = match std::fs::read_to_string(file) {

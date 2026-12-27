@@ -208,7 +208,7 @@ fn staging_name(dest: &File) -> io::Result<std::ffi::OsString> {
     }
     for _ in 0..1000 {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!(".jellyfiche-{}-{n}.part", std::process::id());
+        let name = format!(".jellyfiche-{}-{n}.part", crate::leftovers::id());
         match fs::statat(dest, name.as_str(), AtFlags::SYMLINK_NOFOLLOW) {
             Ok(_) => continue,
             Err(rustix::io::Errno::NOENT) => return Ok(name.into()),
