@@ -2,6 +2,11 @@
 
 Changes that someone using Jellyfiche would notice, newest first.
 
+## Unreleased
+
+- A system folder, such as `/etc`, opens under its own name when another app opens it in
+  Jellyfiche.
+
 ## 2026.12.27
 
 ### A new name

@@ -4101,7 +4101,7 @@ fn main() {
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("/"));
     let path = std::path::absolute(path).expect("working directory");
-    let path = outside::reach(&path).into_owned();
+    let path = outside::reach(&outside::handed(path)).into_owned();
     jellyfiche_core::formerly::carry_over(
         jellyfiche_core::dirs::config_dir().as_deref(),
         jellyfiche_core::dirs::cache_dir().as_deref(),

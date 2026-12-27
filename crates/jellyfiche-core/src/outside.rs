@@ -116,6 +116,32 @@ fn shown_in(path: &Path) -> Cow<'_, Path> {
     }
 }
 
+/// The real place of a file or folder another app opened in Jellyfiche. One the
+/// sandbox doesn't have at its own path, such as `/etc`, comes through Flatpak's
+/// document portal, which keeps where it's from beside it.
+pub fn handed(path: PathBuf) -> PathBuf {
+    let user = rustix::process::getuid().as_raw();
+    if sandboxed() && path.starts_with(format!("/run/user/{user}/doc")) {
+        origin(&path).unwrap_or(path)
+    } else {
+        path
+    }
+}
+fn origin(path: &Path) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    // As long as a path can be.
+    let mut from = [0u8; 4096];
+    let length =
+        rustix::fs::getxattr(path, "user.document-portal.host-path", &mut from[..]).ok()?;
+    let mut from = from[..length].to_vec();
+    // Some versions end it as C does.
+    if from.last() == Some(&0) {
+        from.pop();
+    }
+    let from = PathBuf::from(std::ffi::OsString::from_vec(from));
+    from.is_absolute().then_some(from)
+}
+
 /// Whether `path` is the same folder or file inside the sandbox as outside.
 fn same(path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
@@ -179,6 +205,22 @@ mod tests {
         ] {
             assert_eq!(shown_in(Path::new(path)), Path::new(as_shown));
         }
+    }
+
+    #[test]
+    fn a_folder_handed_over_is_opened_where_it_really_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let mark = |value: &[u8]| {
+            let flags = rustix::fs::XattrFlags::empty();
+            rustix::fs::setxattr(dir.path(), "user.document-portal.host-path", value, flags)
+        };
+        assert_eq!(origin(dir.path()), None);
+        mark(b"/etc").unwrap();
+        assert_eq!(origin(dir.path()), Some("/etc".into()));
+        mark(b"/usr/share\0").unwrap();
+        assert_eq!(origin(dir.path()), Some("/usr/share".into()));
+        mark(b"etc").unwrap();
+        assert_eq!(origin(dir.path()), None);
     }
 
     #[test]
