@@ -375,9 +375,9 @@ Addresses can start with `smb://`, `sftp://`, `ftp://`, `ftps://`, `dav://`,
 
 ## Recent
 
-Recent shows files you opened lately in any app, files downloaded in the last 30
-days, and new screenshots and screen recordings. Each says whether it was
-Opened, Downloaded or Captured.
+Recent shows files you opened lately in any app or in Quick look, files downloaded
+in the last 30 days, and new screenshots and screen recordings. Each says whether
+it was Opened, Downloaded or Captured.
 
 - The newest are large cards. The rest are listed by day.
 - Right-click a file and choose Open item location to go to its folder.

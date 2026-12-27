@@ -2,7 +2,7 @@
 
 Changes that someone using Jellyfiche would notice, newest first.
 
-## Unreleased
+## 2026.12.26
 
 ### A new name
 
@@ -420,6 +420,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 - Recent shows files you opened, downloaded or captured lately, in any app.
 - The newest are large cards. The rest are grouped by day.
+- What you look at in Quick look is in it too, unless you only swipe past.
 - Recent updates while you look at it.
 - Its items can be selected, dragged, copied and cut as in a folder.
 - Hide from Recent keeps a folder or drive out of it.

@@ -694,8 +694,12 @@ impl Render for Browser {
             if !quick.read(cx).is_closing() {
                 let into = self.quick_origin(&quick.read(cx).entry().name, searched);
                 quick.update(cx, |quick, cx| quick.close(into, cx));
+                self.quick_noted = None;
             } else if quick.read(cx).is_gone() {
                 self.quick = None;
+                if self.recent_stale {
+                    self.load_recent(cx);
+                }
                 quick.update(cx, |quick, cx| quick.drop_pictures(cx));
                 // Once they've gone, and what it was reading has stopped.
                 let executor = cx.background_executor().clone();

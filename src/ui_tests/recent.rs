@@ -755,6 +755,78 @@ fn quick_look_from_recent_hides_the_ring_under_it(cx: &mut TestAppContext) {
         "no ring shows through Quick look"
     );
 }
+/// What's looked at is the most recent, but the files stay where they are until
+/// quick look closes: it goes from one to the next.
+#[skaera::test]
+fn what_quick_look_shows_is_recent_once_it_closes(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let files = ["a.txt", "b.txt", "c.txt", "d.txt"].map(|n| elsewhere.path().join(n));
+    for f in &files {
+        fs::write(f, b"x").unwrap();
+    }
+    let xbel = root.path().join("recently-used.xbel");
+    history(&xbel, &files.each_ref().map(|f| f.as_path()));
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().to_owned(), w, c));
+    w.update(|_, c| browser.update(c, |s, _| s.recent_file = Some(xbel.clone())));
+    w.run_until_parked();
+    w.update(|w, c| browser.update(c, |s, c| s.dispatch(Cmd::ShowRecent, w, c)));
+    until(w, |w| w.debug_bounds("recent-card-0").is_some());
+    let names = |items: &[crate::recent::Item]| -> String {
+        let name = |i: &crate::recent::Item| i.path.file_stem().unwrap().to_owned();
+        items
+            .iter()
+            .map(|i| name(i).into_string().unwrap())
+            .collect()
+    };
+    let shown = |w: &mut VisualTestContext| w.update(|_, c| names(&browser.read(c).recent_items));
+    // Noted by the second, so only which are is certain.
+    let when = |name: &str| {
+        let kept = crate::recent::load(&xbel, 0).unwrap();
+        kept.iter()
+            .find(|i| names(std::slice::from_ref(i)) == name)
+            .unwrap()
+            .when
+    };
+    let before = ["a", "b", "c", "d"].map(when);
+    assert_eq!(shown(w), "dcba");
+
+    w.update(|w, c| {
+        browser.update(c, |s, c| {
+            let entry = Browser::recent_entry(&s.recent_items[2]);
+            s.dispatch(Cmd::QuickLook(entry), w, c);
+        })
+    });
+    until(w, |_| when("b") > before[1]);
+    w.update(|_, c| browser.update(c, |s, c| s.load_recent(c)));
+    w.run_until_parked();
+    assert_eq!(shown(w), "dcba");
+    // The one after it is still the one after it. Only gone past, it isn't noted.
+    w.simulate_keystrokes("right");
+    w.run_until_parked();
+    w.update(|_, c| match &browser.read(c).surface {
+        Some(Surface::QuickLook(entry)) => assert_eq!(entry.name, files[0].as_os_str()),
+        _ => panic!("quick look has closed"),
+    });
+    w.simulate_keystrokes("left");
+    w.run_until_parked();
+    w.executor().advance_clock(crate::LOOKED * 2);
+    w.run_until_parked();
+    assert_eq!(when("a"), before[0]);
+    // Looked at for a while, it is.
+    w.simulate_keystrokes("right");
+    w.run_until_parked();
+    w.executor().advance_clock(crate::LOOKED * 2);
+    until(w, |_| when("a") > before[0]);
+    assert_eq!(shown(w), "dcba");
+
+    w.simulate_keystrokes("escape");
+    until(w, |w| {
+        let now = shown(w);
+        now == "abdc" || now == "badc"
+    });
+    assert_eq!([when("c"), when("d")], [before[2], before[3]]);
+}
 #[skaera::test]
 fn recent_at_phone_width_is_a_grid_of_cards(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();

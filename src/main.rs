@@ -613,6 +613,8 @@ impl SavedSearch {
 }
 /// How long a finished job's message stays at the window's foot.
 const NOTICE_STAY: std::time::Duration = std::time::Duration::from_secs(4);
+/// How long a file gone on to in quick look is there before Recent has it.
+const LOOKED: std::time::Duration = std::time::Duration::from_secs(1);
 /// A list row's identity: name, inode and change version.
 type RowKey = (OsString, u64, Option<catalog::Version>);
 /// A copy or move waiting to run, kept while Jellyfiche asks about name clashes.
@@ -902,6 +904,8 @@ struct Browser {
     recent_loading: bool,
     recent_load_generation: u64,
     recent_watch_generation: u64,
+    /// It's to be read again once quick look has closed.
+    recent_stale: bool,
     /// The Recent item the keyboard is on, where each was drawn, and the
     /// page's scroll, to keep that item in view.
     recent_focus: Option<usize>,
@@ -1000,6 +1004,8 @@ struct Browser {
     /// What the running jobs are replacing in the folder, as last drawn.
     replacing: view::Replacing,
     quick: Option<Entity<quick::QuickView>>,
+    /// Notes the file gone on to in quick look, once it's been looked at.
+    quick_noted: Option<Task<()>>,
     /// The search quick look was opened from, put back when it closes.
     quick_search: Option<SavedSearch>,
     focus: FocusHandle,
@@ -1505,6 +1511,7 @@ impl Browser {
             recent_loading: false,
             recent_load_generation: 0,
             recent_watch_generation: 0,
+            recent_stale: false,
             recent_focus: None,
             recent_bounds: Default::default(),
             recent_rows_top: Default::default(),
@@ -1564,6 +1571,7 @@ impl Browser {
             folder_counts: HashMap::new(),
             replacing: HashMap::new(),
             quick: None,
+            quick_noted: None,
             quick_search: None,
             focus,
             keyboard: false,
@@ -3283,11 +3291,21 @@ impl Browser {
         let beside = self.quick_beside(&entry);
         let item = self.quick_item(entry);
         let open = self.quick.clone();
+        let path = item.path.clone();
+        self.quick_noted = None;
         match open.clone().filter(|quick| !quick.read(cx).is_closing()) {
-            Some(quick) => quick.update(cx, |quick, cx| {
-                quick.show(item, beside, by, slides, w, cx);
-            }),
+            Some(quick) => {
+                quick.update(cx, |quick, cx| {
+                    quick.show(item, beside, by, slides, w, cx);
+                });
+                // One that's only gone past isn't noted.
+                self.quick_noted = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(LOOKED).await;
+                    let _ = this.update(cx, |s, cx| s.note_opened(path, cx));
+                }));
+            }
             None => {
+                self.note_opened(path, cx);
                 let (browser, ring) = (cx.entity().downgrade(), self.ring.clone());
                 let from = self.quick_origin(&item.entry.name, self.quick_search.is_some());
                 let quick = cx.new(|cx| {

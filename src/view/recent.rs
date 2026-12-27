@@ -233,11 +233,15 @@ impl Browser {
         cx.notify();
     }
 
-    /// Adds a file Jellyfiche opened to the shared history, as GNOME Files does,
+    /// Adds a file Jellyfiche opened, or showed in quick look, to the shared history, as GNOME Files does,
     /// so Recent and other apps list it; not while file history is off.
     pub(crate) fn note_opened(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        // Nor are files opened in places hidden from Recent recorded.
-        if self.file_history == Some(false) || self.preferences.hidden_from_recent(&path) {
+        // Nor are files opened in places hidden from Recent recorded, or what's
+        // looked at in the Trash.
+        if self.file_history == Some(false)
+            || self.preferences.hidden_from_recent(&path)
+            || self.in_trash(&path)
+        {
             return;
         }
         let Some(file) = self.recent_file.clone() else {
@@ -648,8 +652,14 @@ impl Browser {
         self.recent_loading = false;
     }
 
-    /// Reads the recent files again, off the window's thread.
+    /// Reads the recent files again, off the window's thread. Not under quick
+    /// look, which goes from one to the next: what's looked at comes first, and
+    /// would be moved while it's looked at.
     pub(crate) fn load_recent(&mut self, cx: &mut Context<Self>) {
+        self.recent_stale = self.quick.is_some();
+        if self.recent_stale {
+            return;
+        }
         self.recent_loading = true;
         self.recent_load_generation = self.recent_load_generation.wrapping_add(1);
         let generation = self.recent_load_generation;
