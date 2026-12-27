@@ -2,25 +2,6 @@
 
 Changes that someone using Jellyfiche would notice, newest first.
 
-## Unreleased
-
-- A system folder, such as `/etc`, opens under its own name when another app opens it in
-  Jellyfiche.
-- The file picker for other apps looks and moves as Jellyfiche does, with its sidebar,
-  path, Back and Forward. Folders slide, and saving to another folder keeps to the same
-  small window.
-- The arrow keys work in it as they do in Jellyfiche: Left goes from any row to the
-  sidebar, and Right back; Down goes from the search to what it found; and going out of a
-  folder, the keyboard is on that folder. The item it's on is never under the card at
-  the foot.
-- Shift and the arrows choose files in it from the item the keyboard is on.
-- A shortcut such as Ctrl+F closes its sort menu, rather than working behind it.
-- Scrolling through folders is smoother, most of all in a large window and while pictures
-  are still coming in.
-- Searching in it takes every letter typed, not only the first.
-- It opens in the folder an app or website keeps using, once you've picked from it
-  twice.
-
 ## 2026.12.27
 
 ### A new name
@@ -41,6 +22,12 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 - Jellyfiche can be the window other apps open and save files with. It starts on
   Recent, with large pictures. [How to turn it on](docs/usage.md#choosing-files-in-other-apps).
+- It looks and moves as Jellyfiche does, with its sidebar, path, Back and Forward, and the
+  same keys. Saving to another folder keeps to the same small window.
+- Type to search. It opens in the folder an app or website keeps using, once you've
+  picked from it twice.
+- A system folder, such as `/etc`, opens under its own name when another app opens it in
+  Jellyfiche.
 
 ### Quick look
 
@@ -168,6 +155,7 @@ Changes that someone using Jellyfiche would notice, newest first.
 ### Scrolling
 
 - Scrolling a folder, Recent, the sidebar or a PDF takes less work.
+- Folders scroll more smoothly while their pictures are still coming in.
 - The scroll bar is thinner and lighter, and squashes against its end as a page bounces.
 - A right-click menu too tall for the screen scrolls right to its edges, with the scroll
   bar showing.
