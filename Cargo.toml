@@ -7,7 +7,7 @@ resolver = "2"
 
 [package]
 name = "jellyfiche"
-version = "0.1.0"
+version = "2026.12.26"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.100"
@@ -19,7 +19,7 @@ jellyfiche-player = { path = "crates/jellyfiche-player" }
 # Skaera, the UI toolkit shared with Cubby, at a release of its own
 # (docs/engineering.md, Dependencies). Its widgets (`skaera::widgets`) hold the
 # design tokens, motion, the focus ring, icons and the typeface.
-skaera = { git = "https://github.com/Mars7x/Skaera", rev = "b1638567bd346368d9a2cffd3dfc542e9ac47823" }
+skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v2026.12.26" }
 async-channel = "2"
 zbus = { version = "=5.12.0", default-features = false, features = ["async-io"] }
 async-io = "=2.6.0"
