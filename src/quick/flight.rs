@@ -9,6 +9,11 @@ const OPENS: f32 = 13.;
 const CLOSES: f32 = 15.;
 /// How quickly it goes back to its place, let go of.
 const RETURNS: f32 = 15.;
+/// The longest a frame may take and still be on time, in seconds; and how many
+/// late ones it waits for in its file. The first are slow to draw: what they
+/// show is made then.
+const ON_TIME: f32 = 0.025;
+const WAITS: u8 = 3;
 /// The share of the way after which it's as good as there.
 const THERE: f32 = 0.97;
 /// The share of the way over which it takes the place of the file's own
@@ -68,6 +73,8 @@ pub(super) struct Flight {
     shown: f32,
     closing: bool,
     landed: bool,
+    /// How many frames it has waited in its file.
+    waited: u8,
     pub(super) from: Option<Origin>,
     /// How far from its place it's been pulled.
     pull: Point<f32>,
@@ -86,6 +93,7 @@ impl Flight {
             shown: 0.,
             closing: false,
             landed: false,
+            waited: 0,
             from,
             pull: Point::default(),
             nudge: 0.,
@@ -272,8 +280,14 @@ impl Flight {
     pub(super) fn step(&mut self, animate: bool) -> (bool, bool) {
         let at = now();
         let last = self.last.replace(at).unwrap_or(at);
-        // A frame that comes late goes no further than a slow one would.
-        let since = at.saturating_duration_since(last).as_secs_f32().min(0.05);
+        // A frame that comes late goes no further than a slow one would. Out of
+        // its file it's quickest at first, where that would show the most.
+        let mut since = at.saturating_duration_since(last).as_secs_f32().min(0.05);
+        if self.is_opening() && since > ON_TIME {
+            let waits = self.shown == 0. && self.waited < WAITS;
+            self.waited += u8::from(waits);
+            since = if waits { 0. } else { ON_TIME };
+        }
         let (goal, rate) = if self.closing {
             (0., CLOSES)
         } else {
@@ -376,6 +390,35 @@ mod tests {
             advance(Duration::from_millis(8));
         }
         assert!(flight.is_gone());
+    }
+    #[test]
+    fn late_frames_hold_it_up_rather_than_make_it_jump() {
+        let ms = Duration::from_millis;
+        freeze_clock(Some(Instant::now()));
+        let mut flight = Flight::new(None);
+        flight.step(true);
+        // The first ones, slow to draw, are over before it sets off.
+        for late in [46, 35] {
+            advance(ms(late));
+            assert!(flight.step(true).0);
+            assert_eq!(flight.shown, 0.);
+        }
+        advance(ms(16));
+        flight.step(true);
+        let first = flight.shown;
+        assert!(first > 0.15, "{first}");
+        // One late on the way goes hardly further than one on time.
+        advance(ms(120));
+        flight.step(true);
+        let went = (flight.shown - first) / (1. - first);
+        assert!(went < 0.3, "{went}");
+        // Nor does it wait for ever where every frame is slow.
+        let mut flight = Flight::new(None);
+        for _ in 0..6 {
+            advance(ms(60));
+            flight.step(true);
+        }
+        assert!(flight.shown > 0.4, "{}", flight.shown);
     }
     #[test]
     fn it_goes_with_the_fingers_and_closes_once_far_or_fast_enough() {

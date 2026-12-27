@@ -450,9 +450,13 @@ fn tab_stays_in_the_preview(cx: &mut TestAppContext) {
     });
 }
 
-/// A minute of silence.
 fn with_sound() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("Silence.wav"), silence()).unwrap();
+    root
+}
+/// A minute of it, as a WAV.
+pub(crate) fn silence() -> Vec<u8> {
     let (rate, long) = (8000u32, 480_000u32);
     let mut wav = Vec::new();
     wav.extend(b"RIFF");
@@ -468,8 +472,7 @@ fn with_sound() -> tempfile::TempDir {
     wav.extend(b"data");
     wav.extend(long.to_le_bytes());
     wav.resize(wav.len() + long as usize, 128);
-    fs::write(root.path().join("Silence.wav"), wav).unwrap();
-    root
+    wav
 }
 /// What plays waits until it's out of its file, looking as though it plays.
 #[skaera::test]

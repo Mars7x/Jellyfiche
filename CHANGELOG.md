@@ -54,7 +54,9 @@ Changes that someone using Jellyfiche would notice, newest first.
   locked-down process, as pictures and PDFs are.
 - A video fades in from its thumbnail as it opens, where it used to jump, and starts
   once it has opened, which makes that smoother.
-- The bar no longer runs ahead and jumps back as a video starts.
+- The bar no longer runs ahead and jumps back as a video starts, and sets off with it
+  rather than a second later.
+- A file grows out of its folder without a jump, also the first one you open.
 - Skipping or dragging to the end of a short video goes all the way to it, and the bar
   is full there.
 - The panel for speed, language and subtitles, and the file name's menu, are blurred

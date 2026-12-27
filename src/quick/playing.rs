@@ -267,7 +267,10 @@ impl Playing {
     /// Takes what the player says now. Whether more than the frame changed:
     /// what's round it is to be drawn again too.
     pub(super) fn heard(&mut self) -> Heard {
-        let shown = self.player.shown();
+        self.hear(self.player.shown())
+    }
+    fn hear(&mut self, shown: Shown) -> Heard {
+        let glided = self.glides();
         // Until it has come to where a finger let go, what shows may be from
         // further on, and the bar stays.
         let comes = shown.seeking && self.picture().is_some();
@@ -292,6 +295,9 @@ impl Playing {
         let changed = (shown.playing, shown.ended, shown.failed)
             != (self.last.playing, self.last.ended, self.last.failed)
             || shown.frame.is_some() != self.last.frame.is_some()
+            // It sets off a moment after it's told to play, and only what's
+            // drawn from then on goes along with it.
+            || self.glides() != glided
             // Still, its time may be told to the frame.
             || !shown.playing && shown.at != self.last.at;
         self.awaits &= !shown.playing && !shown.failed;
@@ -615,6 +621,24 @@ fn as_drawn(frame: &Frame, picture: &Picture) -> VideoFrame {
 mod tests {
     use super::*;
 
+    /// It's told to play a moment before it goes, and what's drawn is only
+    /// drawn again when that's said.
+    #[cfg(feature = "ui-tests")]
+    #[test]
+    fn the_bar_is_drawn_again_as_it_sets_off() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("Silence.wav");
+        std::fs::write(&path, crate::ui_tests::quick::silence()).unwrap();
+        let mut playing = Playing::new(Playing::open(&path, || {}).unwrap());
+        let mut told = Shown::default();
+        told.playing = true;
+        assert!(playing.hear(told.clone()).round);
+        assert!(!playing.hear(told.clone()).round && !playing.head(100.)().1);
+        told.going = true;
+        assert!(playing.hear(told.clone()).round && playing.head(100.)().1);
+        // On its way, it goes along by itself.
+        assert!(!playing.hear(told).round);
+    }
     #[test]
     fn a_frame_shown_early_or_late_leaves_the_bar_going_evenly() {
         let bar = Bar {

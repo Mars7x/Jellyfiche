@@ -9,7 +9,7 @@ mod keyboard;
 mod menus;
 mod network;
 mod operations;
-mod quick;
+pub(crate) mod quick;
 mod recent;
 mod scrolling;
 mod search;
