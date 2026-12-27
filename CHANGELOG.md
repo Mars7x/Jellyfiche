@@ -274,6 +274,9 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ### Narrow windows
 
+- Split view slides open and closed. In a narrow half, Forward and then Search shrink
+  out of the header, and grow back.
+- In split view, Search, Grid view and List view in the main menu act on the side in use.
 - As the window is resized, the files glide to their new places, the sidebar slides out
   and in, and the tabs rise at the foot, where each used to jump.
 - Narrowed, a window stays in the folder it shows. The first time, it went to Browse.

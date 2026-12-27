@@ -352,6 +352,9 @@ fn the_sidebar_slides_out_and_in_as_the_window_crosses_its_width(cx: &mut TestAp
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     w.update(|_, c| browser.update(c, |s, _| s.animations = true));
     w.update(|w, _| w.activate_window());
+    w.run_until_parked();
+    // As GNOME has it while the window's edge is dragged.
+    w.deactivate_window();
     let handle = w.cx.windows()[0];
     w.cx.simulate_window_resize(handle, size(px(900.), px(600.)));
     w.run_until_parked();
@@ -401,6 +404,9 @@ fn narrowed_the_first_time_a_window_stays_in_its_folder(cx: &mut TestAppContext)
     let root = tempfile::tempdir().unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     w.update(|w, _| w.activate_window());
+    w.run_until_parked();
+    // As GNOME has it while the window's edge is dragged.
+    w.deactivate_window();
     let handle = w.cx.windows()[0];
     for width in [900., 390.] {
         w.cx.simulate_window_resize(handle, size(px(width), px(600.)));

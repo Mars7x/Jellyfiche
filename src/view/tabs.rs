@@ -407,10 +407,16 @@ impl Browser {
                 return None;
             }
             let shown = pane.tabs.shown;
+            let here = pane.here();
+            let (path, scroll) = (here.path.clone(), here.scroll.clone());
+            let (list, recent) = (here.list, here.recent);
             pane.tabs.all[shown].kept = Some(pane.put_away(w));
+            // It's drawn as it was until it has slid out.
+            let here = pane.here_mut();
+            (here.path, here.scroll) = (path, scroll);
+            (here.list, here.recent) = (list, recent);
             let id = pane.tabs.id(shown);
             self.tabs.all.append(&mut pane.tabs.all);
-            // It's drawn no more, but whole until it's dropped.
             pane.tabs = FolderTabs::default();
             Some(id)
         })

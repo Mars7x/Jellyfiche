@@ -548,17 +548,13 @@ impl Browser {
             }
             _ => {
                 let mut a = Vec::new();
-                if !self.toolbar_shortcuts {
+                // Of the pane in use.
+                let own = (self.toolbar_shortcuts, self.here().list);
+                let (has_search, list) = self.pane_header.unwrap_or(own);
+                if !has_search {
                     a.push(("Search this folder", Cmd::Search));
                 }
-                a.push((
-                    if self.here().list {
-                        "Grid view"
-                    } else {
-                        "List view"
-                    },
-                    Cmd::View,
-                ));
+                a.push((if list { "Grid view" } else { "List view" }, Cmd::View));
                 // At phone width there are no tabs or split view to offer.
                 if !self.phone {
                     a.push(("New tab", Cmd::NewTab));

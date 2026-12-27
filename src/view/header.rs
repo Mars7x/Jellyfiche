@@ -1,18 +1,20 @@
 //! Header pieces: the location stack, split title buttons and menu placement.
 use super::*;
+use skaera::widgets::Fitting;
 
 /// What the header has room for, and which of the window's buttons.
 #[derive(Clone, Copy)]
 pub(super) struct HeaderRoom {
     /// The window draws its own buttons.
     pub csd: bool,
-    pub compact: bool,
-    /// There's room for Forward.
-    pub forward: bool,
+    /// The least the location is given before a button goes.
+    pub location_least: f32,
     /// They have a row to themselves.
     pub split_chrome: bool,
     /// The header reaches the window's end, with the buttons there.
     pub ends_window: bool,
+    /// This much of the second pane is over the window's end.
+    pub over: f32,
 }
 
 impl Browser {
@@ -126,10 +128,10 @@ impl Browser {
     ) -> Div {
         let HeaderRoom {
             csd,
-            compact,
-            forward,
+            location_least,
             split_chrome,
             ends_window,
+            over,
         } = room;
         let caps = w.window_controls();
         // Out over the page's side margins, so the bar meets the sidebar's
@@ -158,38 +160,52 @@ impl Browser {
         if csd && !split_chrome && !self.is_pane() {
             bar = bar.children(self.csd_buttons(false, &caps, w, cx));
         }
-        bar = bar.child(self.control("back", "arrow-left", None, Cmd::Back, cx));
-        // Up is the location's own folder before the last, and Alt+Up.
-        if forward {
-            bar = bar.child(self.control("forward", "arrow-right", None, Cmd::Forward, cx))
-        }
-        // Split, the pane not in use dims its location.
-        let path = self
-            .location_stack(w, cx)
-            .opacity(if self.pane_in_use(cx) { 1. } else { 0.5 });
-        // In selection mode the header counts what's picked, in the
-        // location's place.
-        bar = if self.select {
-            bar.child(self.selection_header(cx))
+        // Split, the pane not in use dims its location. In selection mode the
+        // header counts what's picked, in the location's place.
+        let middle = if self.select {
+            self.selection_header(cx).into_any_element()
         } else {
-            bar.child(path)
-                // Recent has no folder to sort or search.
-                .when(!self.here().recent, |bar| {
-                    bar.child(self.control("sort", "arrow-down-up", None, Cmd::SortMenu, cx))
-                })
-                .child(
-                    div()
-                        .debug_selector(|| "main-drag".into())
-                        .w(px(if compact { 16. } else { 24. }))
-                        .flex_none()
-                        .h_full(),
-                )
+            self.location_stack(w, cx)
+                .opacity(if self.pane_in_use(cx) { 1. } else { 0.5 })
+                .into_any_element()
         };
-        if self.toolbar_shortcuts && !self.here().recent {
-            bar = bar.child(self.control("search", "search", None, Cmd::ToggleSearch, cx))
-        }
+        // Recent has no folder to sort or search.
+        let folder = !self.here().recent;
+        // Up is the location's own folder before the last, and Alt+Up. In half
+        // a window, Forward goes first and then Search, for the location to
+        // keep room to be read.
+        let row = Fitting::new("header-controls", 4.)
+            .item(
+                "back",
+                9,
+                self.control("back", "arrow-left", None, Cmd::Back, cx),
+            )
+            .item(
+                "forward",
+                1,
+                self.control("forward", "arrow-right", None, Cmd::Forward, cx),
+            )
+            .filling(location_least, middle)
+            .when(folder && !self.select, |row| {
+                let sort = self.control("sort", "arrow-down-up", None, Cmd::SortMenu, cx);
+                row.item("sort", 9, sort)
+            })
+            .when(!self.select, |row| {
+                let room = div()
+                    .debug_selector(|| "main-drag".into())
+                    .w(px(HEADER_DRAG))
+                    .h(px(control_height(self.touch)));
+                row.item("room", 9, room)
+            })
+            .when(folder, |row| {
+                let search = self.control("search", "search", None, Cmd::ToggleSearch, cx);
+                row.item("search", 5, search)
+            });
+        bar = bar.child(row);
         if csd && !split_chrome && ends_window {
-            bar = bar.children(self.csd_buttons(true, &caps, w, cx));
+            bar = bar
+                .children(self.csd_buttons(true, &caps, w, cx))
+                .mr(px(-MARGIN - over));
         }
         // The folders open beside this one, as wide as the bar's own row.
         let ends = skaera::widgets::header_bar::padding(self.touch) - MARGIN;

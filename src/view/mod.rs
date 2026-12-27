@@ -654,10 +654,27 @@ impl Render for Browser {
         if !is_pane && full < SIDEBAR_WINDOW && self.pane.is_some() {
             self.close_pane(w, cx);
         }
-        let pane_w = self
-            .pane
+        // The second pane opens out from the window's end, where its buttons
+        // stay, the first giving up the room; closed, it goes back there.
+        let half = ((full - side_w) / 2.).floor();
+        self.opened |= w.is_window_active();
+        let glides = self.animations && self.opened && full >= SIDEBAR_WINDOW;
+        self.split.head_for(f32::from(self.pane.is_some()), glides);
+        let (split, moving) = self.split.sample(motion::now());
+        if moving {
+            skaera::widgets::motion::next_frame(w);
+        } else if self.pane.is_none() {
+            self.leaving_pane = None;
+        }
+        let leaving = self.pane.is_none();
+        self.pane_header = self.pane.as_ref().filter(|_| self.pane_active).map(|pane| {
+            let pane = pane.read(cx);
+            (pane.toolbar_shortcuts, pane.here().list)
+        });
+        let shown_pane = self.pane.clone().or_else(|| self.leaving_pane.clone());
+        let pane_w = shown_pane
             .as_ref()
-            .map(|_| ((full - if side_target { SIDEBAR_W } else { 0. }) / 2.).floor());
+            .map(|_| (half * split.clamp(0., 1.)).floor());
         let width = match (self.assigned_width.filter(|_| is_pane), pane_w) {
             (Some(own), _) => own,
             (None, Some(pane)) => full - pane,
@@ -702,7 +719,7 @@ impl Render for Browser {
         self.cols = if list {
             1
         } else {
-            match self.pane {
+            match shown_pane {
                 None if !is_pane => window_cols(width, self.tile_size()),
                 _ => cols(width, side_target, self.tile_size()),
             }
@@ -737,7 +754,7 @@ impl Render for Browser {
         // The sidebar against the window's left edge, its corners on the
         // window's: the shared split view's, beside the panes.
         // Before the desktop has given the window its size, it's only opening.
-        if std::mem::replace(&mut self.beside, side) != side && w.is_window_active() {
+        if std::mem::replace(&mut self.beside, side) != side && self.opened {
             self.crossed = Some(motion::now());
         }
         let crossing = self
@@ -776,7 +793,7 @@ impl Render for Browser {
         // At phone width before anything has been opened, the window starts
         // on Browse's list of places, where a phone's file app starts. Once it
         // has shown a folder wider, narrowing it stays in that folder.
-        if self.at_start && (phone || w.is_window_active()) {
+        if self.at_start && (phone || self.opened) {
             self.at_start = false;
             if phone && !self.here().recent {
                 self.browse_root = true;
@@ -795,25 +812,37 @@ impl Render for Browser {
             && compact
             && width < 140. + (2 + button_count) as f32 * if self.touch { 52. } else { 40. };
         let pane_width = width - side_w - 2. * MARGIN;
-        // Search stays for as long as there's a sidebar, as at phone width the
-        // page has its own. Forward goes first, and only half a window may do
-        // without both, for the location to keep room to be read.
-        let control = if self.touch { 52. } else { 40. };
-        let ends = if csd && pane_w.is_none() {
+        let control = control_height(self.touch) + SPACE_XS;
+        // The window's buttons stay in its corner as the second pane opens over
+        // them: they're this one's until there's room for them there.
+        let over = pane_w.unwrap_or(0.);
+        let ends_window = pane_w.is_none() || over < button_count as f32 * control;
+        let halved = is_pane || pane_w.is_some();
+        // Whether the header keeps Search, or the menu has it: with Back, Sort
+        // and the room that moves the window, it leaves the location its least.
+        let ends = if csd && ends_window && !split_chrome {
             button_count
         } else {
             0
         };
-        let fits =
-            |controls: usize| pane_width - LOCATION_LEAST >= (controls + ends) as f32 * control;
-        self.toolbar_shortcuts = pane_w.is_none() && !is_pane || fits(3);
-        let forward = !compact && fits(4);
+        let location_least = if halved {
+            LOCATION_LEAST
+        } else {
+            LOCATION_LEAST_WHOLE
+        };
+        let row = pane_width + 2. * (MARGIN - skaera::widgets::header_bar::padding(self.touch))
+            - ends as f32 * control;
+        self.toolbar_shortcuts =
+            !halved || row >= 3. * control + HEADER_DRAG + SPACE_XS + location_least;
+        // Back and Sort have no other place, so the location gives way to them.
+        let beside = row - 2. * control - HEADER_DRAG - SPACE_XS;
+        let location_least = beside.clamp(0., location_least);
         let room = HeaderRoom {
             csd,
-            compact,
-            forward,
+            location_least,
             split_chrome,
-            ends_window: pane_w.is_none(),
+            ends_window,
+            over,
         };
         let editing_location = matches!(self.surface, Some(Surface::Location));
         // At phone width the location shows only while it's being typed, in
@@ -1004,11 +1033,9 @@ impl Render for Browser {
             let tabs = skaera::widgets::motion::layer(tabs).inert(true);
             main = main.child(div().flex_none().h(foot).overflow_hidden().child(tabs));
         }
-        let pane_slot = self
-            .pane
-            .clone()
+        let pane_slot = shown_pane
             .zip(pane_w)
-            .map(|(pane, pane_w)| self.pane_slot(pane, pane_w, cx));
+            .map(|(pane, pane_w)| self.pane_slot(pane, pane_w, half, leaving, cx));
         root = if is_pane {
             root.child(main).children(pane_slot)
         } else {
@@ -1021,8 +1048,7 @@ impl Render for Browser {
                         view.sidebar(
                             NavigationPage::new("places", "Places")
                                 .no_header()
-                                // On its way out, it takes no keys or clicks.
-                                .content(skaera::widgets::motion::layer(sidebar).inert(!side)),
+                                .content(sidebar),
                         )
                     })
                     .content(

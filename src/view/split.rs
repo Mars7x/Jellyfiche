@@ -17,7 +17,7 @@ impl Browser {
         self.pane_owner.is_some()
     }
 
-    /// Closes the second pane at once. Its tabs, if it had several, join
+    /// Closes the second pane, which is drawn until it has slid out. Its tabs, if it had several, join
     /// this one's. Its file operations carry on: they
     /// belong to the window, so this pane takes them over, their cards and
     /// all, and they report here as they go and when they finish.
@@ -43,6 +43,7 @@ impl Browser {
         self.clashes.extend(clashes);
         self.busy = !self.operations.is_empty();
         self.pane_active = false;
+        self.leaving_pane = Some(pane);
         self.focus.focus(w);
         cx.notify();
     }
@@ -57,7 +58,6 @@ impl Browser {
             return;
         }
         if self.pane.is_some() {
-            // It goes at once, as it came.
             self.close_pane(w, cx);
             return;
         }
@@ -110,6 +110,7 @@ impl Browser {
             cx.notify();
         });
         self.pane = Some(pane);
+        self.leaving_pane = None;
         self.pane_active = true;
         cx.notify();
     }
@@ -162,11 +163,15 @@ impl Browser {
         }
     }
 
-    /// The second pane, beside the first with a hairline between them.
+    /// The second pane, `width` wide, beside the first with a hairline between
+    /// them. `shown` of it is seen, from the window's end; it's never laid out
+    /// narrower.
     pub(super) fn pane_slot(
         &mut self,
         pane: Entity<Browser>,
+        shown: f32,
         width: f32,
+        leaving: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         pane.update(cx, |p, _| p.assigned_width = Some(width - 1.));
@@ -174,14 +179,14 @@ impl Browser {
         div()
             .debug_selector(|| "split-slot".into())
             .flex_none()
-            .w(px(width))
+            .w(px(shown))
             .h_full()
             .relative()
             .flex()
             .justify_end()
             .overflow_hidden()
-            .child(
-                div()
+            .child({
+                let pane = div()
                     .id("split-pane")
                     .debug_selector(|| "split-pane".into())
                     .w(px(width - 1.))
@@ -203,8 +208,10 @@ impl Browser {
                             .absolute()
                             .size_full(),
                     )
-                    .child(pane),
-            )
+                    .child(pane);
+                // On its way out, it takes no keys or clicks.
+                skaera::widgets::motion::layer(pane).inert(leaving)
+            })
             .child(
                 div()
                     .absolute()

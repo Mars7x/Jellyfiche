@@ -1095,9 +1095,18 @@ struct Browser {
     /// The dialog open, or fading out.
     dialog: Presence<ShownDialog>,
     toolbar_shortcuts: bool,
+    /// With the second pane in use, whether its header has Search and whether
+    /// it's a list, for the main menu.
+    pane_header: Option<(bool, bool)>,
+    /// The window has been active, so the desktop has given it its size. It
+    /// isn't while its edge is dragged.
+    opened: bool,
     /// The sidebar is beside the folders, and when that last changed.
     beside: bool,
     crossed: Option<std::time::Instant>,
+    /// How much of the second pane shows, and the one closed, until it's gone.
+    split: skaera::widgets::motion::Glide,
+    leaving_pane: Option<Entity<Browser>>,
     /// How much of the tabs at a phone's foot shows.
     foot: skaera::widgets::motion::Glide,
     loading_feedback: Option<Task<()>>,
@@ -1599,8 +1608,12 @@ impl Browser {
             cancel: Default::default(),
             dialog: Default::default(),
             toolbar_shortcuts: false,
+            pane_header: None,
+            opened: false,
             beside: false,
             crossed: None,
+            split: skaera::widgets::motion::Glide::page(0.),
+            leaving_pane: None,
             foot: skaera::widgets::motion::Glide::new(0.),
             loading_feedback: None,
             listing: false,

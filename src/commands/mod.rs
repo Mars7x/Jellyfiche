@@ -38,12 +38,18 @@ impl Browser {
                     | Cmd::Drive(_)
                     | Cmd::NewTab
                     | Cmd::OpenTab(_)
+                    | Cmd::Search
+                    | Cmd::View
             )
         {
             self.close(w);
             pane.update(cx, |p, cx| {
+                // Typed in, the search field has the keyboard.
+                let searches = matches!(cmd, Cmd::Search);
                 p.dispatch(cmd, w, cx);
-                p.focus.focus(w);
+                if !searches {
+                    p.focus.focus(w);
+                }
             });
             cx.notify();
             return;

@@ -168,9 +168,13 @@ pub fn header_height(touch: bool) -> f32 {
     skaera::widgets::style::size::header_height(touch)
 }
 pub const SIDEBAR_W: f32 = 200.;
-/// What the location and the room beside it that moves the window have left,
-/// at the least, before the header does without a button.
+/// What the location has left, at the least, before the header of half a
+/// window does without a button. A window's own keeps them, as at phone width
+/// the page has others.
 pub const LOCATION_LEAST: f32 = 100.;
+pub const LOCATION_LEAST_WHOLE: f32 = 48.;
+/// The room in the header, beside its buttons, that moves the window.
+pub const HEADER_DRAG: f32 = 16.;
 pub const TILE: f32 = 176.;
 /// The size the view draws at when the zoom reads 100%: 3/4 of the old
 /// 100%, so every zoom level is a step smaller than before.
