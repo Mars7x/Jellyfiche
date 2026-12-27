@@ -7,6 +7,7 @@ use skaera::widgets::{
     HeaderBar, Item, Menu, MenuButton, MenuItem, NavigationPage, NavigationSplitView,
     NavigationView, PathBar, PathSegment, ScrolledWindow, SearchBar, SearchEntry, SelectionChange,
     SelectionMode, Sidebar, SidebarItem, SidebarSection, StatusPage, Style, ToolbarView, Windowing,
+    collections::{REVEAL_ROOM, reveal_offset},
     dialog::ResponseAppearance,
     header_bar,
     motion::{self, Glide, Phase},
@@ -145,14 +146,50 @@ impl Picker {
             self.go_back(window, cx);
         }
     }
-    /// Keys the grid would take for itself: Enter finishes, and choosing
-    /// several, Space ticks the item the keyboard is on.
+    /// Keys the grid would take for itself, as the main window's: Enter
+    /// finishes; choosing several, Space ticks the item the keyboard is on;
+    /// Left from the first column goes to the places, and Right stays on the
+    /// last item. Down goes from the search to what it found.
     fn grid_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.card || self.notice.is_some() || !self.focus.is_focused(window) {
+        if self.card || self.notice.is_some() {
             return;
         }
         let modifiers = event.keystroke.modifiers;
-        match event.keystroke.key.as_str() {
+        let key = event.keystroke.key.as_str();
+        if !self.focus.is_focused(window) {
+            let field = self.search.as_ref().filter(|_| self.searching);
+            if key == "down"
+                && !modifiers.modified()
+                && field.is_some_and(|field| field.read(cx).focus_handle(cx).is_focused(window))
+            {
+                cx.stop_propagation();
+                self.enter_results(window, cx);
+            }
+            return;
+        }
+        match key {
+            "left"
+                if !modifiers.modified()
+                    && self
+                        .cursor
+                        .is_some_and(|at| at.is_multiple_of(self.columns)) =>
+            {
+                cx.stop_propagation();
+                // In a narrow window there's nothing beside the files.
+                if (self.collapsed || !window.focus_toward(FocusDirection::Left)) && !event.is_held
+                {
+                    window.stop_focus(FocusDirection::Left);
+                }
+            }
+            "right"
+                if !modifiers.modified()
+                    && self.cursor.is_some_and(|at| at + 1 == self.entries.len()) =>
+            {
+                cx.stop_propagation();
+                if !event.is_held {
+                    window.stop_focus(FocusDirection::Right);
+                }
+            }
             "enter" if !modifiers.modified() => {
                 cx.stop_propagation();
                 if !event.is_held {
@@ -212,13 +249,18 @@ impl Picker {
                 }
             }
             "backspace" if !modifiers.modified() && self.focus.is_focused(window) => {
-                self.go_back(window, cx)
+                if self.searching {
+                    self.type_in_search(None, window, cx)
+                } else {
+                    self.go_back(window, cx)
+                }
             }
             _ => {
                 // Letters look for a file by its name. Any other key goes on,
                 // those typed in the search to its field.
                 let typed = skaera::widgets::input::search::typed(event, window);
-                match typed.filter(|_| !self.searching && self.files_shown) {
+                match typed.filter(|_| self.files_shown) {
+                    Some(text) if self.searching => self.type_in_search(Some(&text), window, cx),
                     Some(text) => self.open_search(&text, window, cx),
                     None => return,
                 }
@@ -637,6 +679,17 @@ impl Picker {
             0.,
             4.,
         );
+        self.columns = layout.columns.max(1);
+        // Gone out of a folder, it's in view, clear of the card.
+        if std::mem::take(&mut self.reveal)
+            && let Some(at) = self.cursor
+        {
+            let top = layout.cell_y(at);
+            let bottom = top + layout.cell_height + FOOT_ROOM - REVEAL_ROOM;
+            if let Some(to) = reveal_offset(&self.scroll, top, bottom) {
+                self.scroll.set_offset(skaera::point(px(0.), px(to)));
+            }
+        }
         let item = cx.processor(|s: &mut Picker, at: usize, window, cx| s.item(at, window, cx));
         let on_select = cx.listener(|s, change: &SelectionChange, _, cx| match *change {
             SelectionChange::Only(at)
@@ -655,6 +708,7 @@ impl Picker {
                 if s.keyboard {
                     s.choose_through(to, cx);
                 }
+                cx.notify();
             }
             SelectionChange::All => s.choose_all(cx),
             SelectionChange::Clear | SelectionChange::Band { .. } => {}
@@ -683,6 +737,8 @@ impl Picker {
         .focus_ring(&self.ring)
         .single_click_activate(true)
         .rubber_band(false)
+        // The keyboard's item stops clear of the card at the foot.
+        .padding(0., SIDES, FOOT_ROOM)
         .fill(Some(
             design::frame_size(false, zoom(self.room)).2 + PLATE / 2.,
         ))
@@ -696,7 +752,7 @@ impl Picker {
         };
         ScrolledWindow::new("files-page", &self.scroll, &self.bar)
             .shadows(false, false)
-            .child(div().px(px(SIDES)).pb(px(FOOT_ROOM)).child(grid))
+            .child(grid)
             .build(style)
             .into_any_element()
     }

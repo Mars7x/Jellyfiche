@@ -268,6 +268,148 @@ fn the_keyboard_alone_picks_a_file(cx: &mut TestAppContext) {
     );
 }
 
+fn go(asking: &Asking, w: &mut VisualTestContext, folder: &Path) {
+    asking.picker.update_in(w, |picker, window, cx| {
+        picker.go_to_place(Place::Folder(folder.to_owned()), window, cx)
+    });
+}
+/// The name of the item the keyboard is on.
+fn on(asking: &Asking, w: &mut VisualTestContext) -> Option<PathBuf> {
+    w.run_until_parked();
+    w.update(|_, cx| {
+        let picker = asking.picker.read(cx);
+        let entry = picker.entries.get(picker.cursor?)?;
+        Some(PathBuf::from(&entry.name))
+    })
+}
+
+#[skaera::test]
+fn the_keyboard_keeps_its_place_between_folders(cx: &mut TestAppContext) {
+    let home = Home::new();
+    let (asking, w) = start(cx, &home, open(true, false));
+    go(&asking, w, home.0.path());
+    until(w, |w| shows(w, "file-Pictures"));
+    w.simulate_keystrokes("right right right");
+    assert_eq!(on(&asking, w), Some(home.at("Pictures")));
+    // Into a folder, it's on the first item; out again, on the folder.
+    w.simulate_keystrokes("enter");
+    until(w, |w| shows(w, "file-Trips"));
+    assert_eq!(on(&asking, w), Some(home.at("Pictures/Trips")));
+    w.simulate_keystrokes("backspace");
+    until(w, |w| shows(w, "file-Pictures"));
+    assert_eq!(on(&asking, w), Some(home.at("Pictures")));
+    // And up from a folder come to some other way.
+    w.simulate_keystrokes("enter");
+    until(w, |w| shows(w, "file-Trips"));
+    w.simulate_keystrokes("alt-up");
+    until(w, |w| shows(w, "file-Pictures"));
+    assert_eq!(on(&asking, w), Some(home.at("Pictures")));
+}
+
+/// Twenty files in Downloads, opened there.
+fn start_on_many<'a>(
+    cx: &'a mut TestAppContext,
+    home: &Home,
+) -> (Asking, &'a mut VisualTestContext) {
+    for n in 0..20 {
+        fs::write(home.at(&format!("Downloads/{n:02}.png")), b"x").unwrap();
+    }
+    let (asking, w) = start(cx, home, open(true, false));
+    go(&asking, w, &home.at("Downloads"));
+    until(w, |w| shows(w, "file-00.png"));
+    (asking, w)
+}
+
+#[skaera::test]
+fn left_leaves_the_files_from_any_row(cx: &mut TestAppContext) {
+    let home = Home::new();
+    let (asking, w) = start_on_many(cx, &home);
+    w.simulate_keystrokes("right down");
+    let in_files =
+        |w: &mut VisualTestContext| w.update(|w, cx| asking.picker.read(cx).focus.is_focused(w));
+    assert!(in_files(w));
+    w.simulate_keystrokes("left");
+    assert!(!in_files(w), "to the places, not the row above");
+    w.simulate_keystrokes("right");
+    assert!(in_files(w), "back to the files");
+    // The last item is as far as Right goes.
+    w.simulate_keystrokes("end right");
+    assert!(in_files(w));
+    assert_eq!(on(&asking, w), Some(home.at("Downloads/19.png")));
+}
+
+#[skaera::test]
+fn the_keyboards_item_stays_clear_of_the_card(cx: &mut TestAppContext) {
+    let home = Home::new();
+    let (asking, w) = start_on_many(cx, &home);
+    w.simulate_keystrokes("right space");
+    until(w, |w| shows(w, "accept"));
+    for _ in 0..3 {
+        w.simulate_keystrokes("down");
+        w.cx.executor().advance_clock(Duration::from_secs(1));
+        until(w, |w| {
+            let name = on(&asking, w).unwrap();
+            let name = name.file_name().unwrap().to_str().unwrap().to_owned();
+            let item = w.debug_bounds(Box::leak(format!("file-{name}").into_boxed_str()));
+            let button = w.debug_bounds("accept").unwrap();
+            item.is_some_and(|item| item.bottom() <= button.top())
+        });
+    }
+}
+
+#[skaera::test]
+fn shift_chooses_from_the_keyboards_item_and_back(cx: &mut TestAppContext) {
+    let home = Home::new();
+    let (asking, w) = start_on_many(cx, &home);
+    let chosen = |w: &mut VisualTestContext| -> Vec<String> {
+        w.run_until_parked();
+        w.update(|_, cx| {
+            let paths = asking.picker.read(cx).chosen.iter();
+            paths
+                .map(|path| path.file_stem().unwrap().to_str().unwrap().to_owned())
+                .collect()
+        })
+    };
+    w.simulate_keystrokes("right space right right right");
+    assert_eq!(chosen(w), ["00"]);
+    w.simulate_keystrokes("shift-right shift-right");
+    assert_eq!(chosen(w), ["00", "03", "04", "05"]);
+    w.simulate_keystrokes("shift-left");
+    assert_eq!(chosen(w), ["00", "03", "04"]);
+}
+
+#[skaera::test]
+fn the_keyboard_goes_between_a_search_and_its_results(cx: &mut TestAppContext) {
+    let home = Home::new();
+    let (asking, w) = start_on_many(cx, &home);
+    w.simulate_keystrokes("right");
+    w.simulate_input("1");
+    until(w, |w| shows(w, "file-11.png") && !shows(w, "file-00.png"));
+    let state = |w: &mut VisualTestContext| {
+        w.run_until_parked();
+        w.update(|w, cx| {
+            let picker = asking.picker.read(cx);
+            (picker.focus.is_focused(w), picker.query(cx))
+        })
+    };
+    w.simulate_keystrokes("down");
+    assert_eq!(state(w), (true, "1".into()));
+    assert!(on(&asking, w).is_some());
+    // What's typed there goes on with the search.
+    w.simulate_input("2");
+    until(w, |w| shows(w, "file-12.png") && !shows(w, "file-11.png"));
+    assert_eq!(state(w), (false, "12".into()));
+    w.simulate_keystrokes("down backspace");
+    assert_eq!(state(w), (false, "1".into()));
+    until(w, |w| shows(w, "file-11.png"));
+    // Escape goes back to the field, then out.
+    w.simulate_keystrokes("down escape");
+    assert_eq!(state(w), (false, "1".into()));
+    w.simulate_keystrokes("escape escape");
+    until(w, |w| shows(w, "file-00.png"));
+    assert!(asking.waiting());
+}
+
 #[skaera::test]
 fn the_focus_ring_hides_once_the_keys_rest(cx: &mut TestAppContext) {
     let home = Home::new();

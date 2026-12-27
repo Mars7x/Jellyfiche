@@ -9,6 +9,11 @@ Changes that someone using Jellyfiche would notice, newest first.
 - The file picker for other apps looks and moves as Jellyfiche does, with its sidebar,
   path, Back and Forward. Folders slide, and saving to another folder keeps to the same
   small window.
+- The arrow keys work in it as they do in Jellyfiche: Left goes from any row to the
+  sidebar, and Right back; Down goes from the search to what it found; and going out of a
+  folder, the keyboard is on that folder. The item it's on is never under the card at
+  the foot.
+- Shift and the arrows choose files in it from the item the keyboard is on.
 - Searching in it takes every letter typed, not only the first.
 - It opens in the folder an app or website keeps using, once you've picked from it
   twice.

@@ -216,6 +216,15 @@ struct Visit {
     place: Place,
     depth: usize,
     offset: Point<Pixels>,
+    /// The item the keyboard was on.
+    at: Option<OsString>,
+}
+
+/// Where the keyboard goes on a page that's just coming.
+enum Land {
+    First,
+    /// The item it left from, scrolled to if the page isn't as it was left.
+    On(OsString, bool),
 }
 
 pub(crate) struct Picker {
@@ -258,6 +267,14 @@ pub(crate) struct Picker {
     chosen: Vec<PathBuf>,
     cursor: Option<usize>,
     anchor: Option<usize>,
+    /// What was chosen before Shift began choosing through from the anchor.
+    before_range: Option<Vec<PathBuf>>,
+    /// Where the keyboard goes on a page that's just coming.
+    land: Option<Land>,
+    /// Whether that item is to be scrolled to.
+    reveal: bool,
+    /// How many files are across.
+    columns: usize,
     /// The file last clicked, for a second click to finish with.
     clicked: Option<(PathBuf, Instant)>,
     facts: Option<Facts>,
@@ -356,7 +373,7 @@ impl Picker {
             }
             _ => None,
         };
-        let focus = cx.focus_handle();
+        let focus = cx.focus_handle().tab_stop(true);
         let mut folders: Vec<PathBuf> = Vec::new();
         let drive = Drives::external(cx).find_map(|drive| drive.mount.clone());
         let offered = [Some(folder.clone()), setup.usual.clone(), drive]
@@ -402,6 +419,10 @@ impl Picker {
             chosen: Vec::new(),
             cursor: None,
             anchor: None,
+            before_range: None,
+            land: None,
+            reveal: false,
+            columns: 1,
             clicked: None,
             facts: None,
             foot: Track::new(SNAP, EXIT, 0.),
@@ -514,6 +535,7 @@ impl Picker {
                 if let Some(offset) = self.offset.take() {
                     self.scroll.set_offset(offset);
                 }
+                self.land();
             }
             Err(error) => {
                 self.entries.clear();
@@ -521,7 +543,28 @@ impl Picker {
                 self.trouble = Some(error.to_string());
             }
         }
-        self.anchor = self.cursor;
+        self.anchor_at(self.cursor);
+    }
+    /// Puts the keyboard on the page's item it's meant for, once that's here.
+    fn land(&mut self) {
+        let (at, reveal) = match &self.land {
+            Some(Land::First) if !self.entries.is_empty() => (Some(0), false),
+            Some(Land::On(name, reveal)) => {
+                let at = self.entries.iter().position(|entry| entry.name == *name);
+                (at, *reveal)
+            }
+            _ => return,
+        };
+        if at.is_some() {
+            self.land = None;
+            self.cursor = at;
+            self.reveal = reveal;
+        }
+    }
+    /// Shift chooses from here on.
+    fn anchor_at(&mut self, at: Option<usize>) {
+        self.anchor = at;
+        self.before_range = None;
     }
     fn query(&self, cx: &App) -> String {
         self.search
@@ -537,6 +580,10 @@ impl Picker {
             place: self.place.clone(),
             depth: self.depth,
             offset: self.scroll.offset(),
+            at: self
+                .cursor
+                .and_then(|at| self.entries.get(at))
+                .map(|entry| entry.name.clone()),
         }
     }
     /// Goes to `place`, as deep as `depth`.
@@ -556,7 +603,12 @@ impl Picker {
     /// Out to a folder this one is in, `by` levels up.
     fn go_out(&mut self, path: PathBuf, by: usize, window: &mut Window, cx: &mut Context<Self>) {
         let depth = self.depth.saturating_sub(by);
+        let from = self.place.folder().and_then(|from| {
+            let inside = from.strip_prefix(&path).ok()?.components().next()?;
+            Some(path.join(inside).into_os_string())
+        });
         self.go(Place::Folder(path), depth, window, cx);
+        self.land = from.map(|from| Land::On(from, true)).or(self.land.take());
     }
     /// To one of the places, each somewhere to start from.
     fn go_to_place(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
@@ -604,6 +656,7 @@ impl Picker {
         self.page += 1;
         self.arrive(visit.place, window, cx);
         self.offset = Some(visit.offset);
+        self.land = visit.at.map(|at| Land::On(at, false));
     }
     fn arrive(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         self.searching = false;
@@ -613,7 +666,8 @@ impl Picker {
         self.place = place;
         self.entries.clear();
         self.cursor = None;
-        self.anchor = None;
+        self.anchor_at(None);
+        self.land = self.keyboard.then_some(Land::First);
         self.clicked = None;
         self.drop_previews(cx);
         // One file chosen goes with its folder; several are kept, gathered
@@ -647,9 +701,7 @@ impl Picker {
                             s.look(cx);
                         }
                         TextInputEvent::Submitted => {
-                            s.cursor = (!s.entries.is_empty()).then_some(0);
-                            window.focus(&s.focus);
-                            cx.notify();
+                            s.enter_results(window, cx);
                         }
                         TextInputEvent::Cancelled => {
                             if skaera::widgets::input::search::escape(field, cx) {
@@ -668,6 +720,34 @@ impl Picker {
             self.look(cx);
         }
         cx.notify();
+    }
+    /// From the search field to the first of what it found.
+    fn enter_results(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.entries.is_empty() {
+            return;
+        }
+        window.focus(&self.focus);
+        self.scroll.set_offset(Default::default());
+        self.come_to(0, cx);
+    }
+    /// The caret goes to the end of the search field, `typed` after what's
+    /// there; or, with nothing typed, its last letter goes.
+    fn type_in_search(&mut self, typed: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(field) = self.search.clone() else {
+            return;
+        };
+        window.focus(&field.read(cx).focus_handle(cx));
+        field.update(cx, |field, cx| {
+            let mut text = field.text().to_owned();
+            match typed {
+                Some(typed) => text.push_str(typed),
+                None => _ = text.pop(),
+            }
+            field.set_text(text, cx);
+        });
+        self.cursor = None;
+        self.scroll.set_offset(Default::default());
+        self.look(cx);
     }
     fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.searching = false;
@@ -729,14 +809,18 @@ impl Picker {
             Some(at) => drop(chosen.remove(at)),
             None => chosen.push(path),
         }
-        self.anchor = Some(at);
+        self.anchor_at(Some(at));
         self.choose(chosen, cx);
     }
-    /// The files from the anchor to `to`, added to what's chosen.
+    /// The files from the anchor to `to`, added to what was chosen before.
     fn choose_through(&mut self, to: usize, cx: &mut Context<Self>) {
         let from = self.anchor.unwrap_or(to);
-        let mut chosen = self.chosen.clone();
-        let had: HashSet<_> = self.chosen.iter().map(|path| path.as_os_str()).collect();
+        let before = self
+            .before_range
+            .get_or_insert_with(|| self.chosen.clone())
+            .clone();
+        let mut chosen = before.clone();
+        let had: HashSet<_> = before.iter().map(|path| path.as_os_str()).collect();
         for entry in self
             .entries
             .iter()
@@ -803,16 +887,14 @@ impl Picker {
     /// The keyboard came to an item: with one file to choose, it's chosen.
     fn come_to(&mut self, at: usize, cx: &mut Context<Self>) {
         self.cursor = Some(at);
+        self.anchor_at(Some(at));
         if !self.ask.several() {
-            self.anchor = Some(at);
             let file = self.entries.get(at).filter(|entry| self.choosable(entry));
             let chosen = file
                 .map(|entry| entry.name.clone().into())
                 .into_iter()
                 .collect();
             self.choose(chosen, cx);
-        } else if self.anchor.is_none() {
-            self.anchor = Some(at);
         }
         cx.notify();
     }
@@ -1021,6 +1103,11 @@ impl Picker {
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.notice.is_some() {
             self.close_notice(window, cx);
+        } else if let Some(field) = self.search.as_ref().filter(|_| {
+            // Back to the field, the results still there.
+            self.searching && self.focus.is_focused(window)
+        }) {
+            window.focus(&field.read(cx).focus_handle(cx));
         } else if self.searching {
             self.close_search(window, cx);
         } else if self.ask.saving() && !self.card {
