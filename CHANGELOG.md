@@ -4,19 +4,47 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ## 2026.12.27
 
-### A new name
+Jellyfiche is now a Flatpak, with a quick look that fills the window, folders in tabs, and
+a file picker for your other apps.
 
-- Aera is now called Jellyfiche, with a new icon. Your settings and previews come
-  with you the first time you open it.
-- Installing it takes the old Aera away.
+### Added
 
-### A Flatpak
+- Jellyfiche is a Flatpak, and does all it did before: every file and drive, phones and
+  servers, and opening files in your other apps.
+- Quick look fills the window with a picture, PDF, video, song, document or archive. It
+  finds words, and trims, crops and turns.
+- Folders open in tabs. Drag one off its strip and the page makes room where split view
+  can open, or let go outside the window to give it one of its own.
+- Other apps can open and save files with Jellyfiche, if you
+  [turn that on](docs/usage.md#choosing-files-in-other-apps).
 
-- Jellyfiche is now a Flatpak, and does all it did before: every file and drive, phones
-  and servers, and opening files in your other apps. It takes the place of one installed
-  without Flatpak, with your settings, previews and recent files as they were.
+### Changed
+
+- Aera is now called Jellyfiche, with a new icon.
+- A tab takes a firm pull to come off its strip, the same in every direction.
+- Tabs, menus, dialogs and switches settle without swinging back and forth.
+- Folders scroll more smoothly, and many small files are copied, renamed and moved to the
+  Trash many times faster.
+
+### Fixed
+
+- Undo works for things moved to another drive, and puts back a file that was replaced.
+- Ctrl+Q closes the window from anywhere, also from a menu or a dialog.
+- Files no longer light up as a tab is dragged over them.
 - Archives are read by newer parts, with the known security problems of the old ones
   fixed.
+
+### Moving to this release
+
+Your settings, previews and recent files come with you the first time you open it, from
+Aera too. If you built Aera or Jellyfiche yourself before, `scripts/install-flatpak.sh`
+also takes the old copy away.
+
+### Known problems
+
+- Another program on your computer could cut Jellyfiche off from the desktop with a
+  malformed message
+  ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)).
 
 ### Choosing files in other apps
 
@@ -89,7 +117,6 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 ### Files
 
-- Undo works for things moved to another drive, and puts back a file that was replaced.
 - Moving to the Trash and back works on USB sticks with FAT and exFAT.
 - Ejecting a drive or disconnecting a server leaves it in every tab and in both sides
   of a split view, so an open one no longer keeps it busy.
@@ -101,7 +128,6 @@ Changes that someone using Jellyfiche would notice, newest first.
 - On a phone, the Trash is called that at the top of its page, not "files".
 - The narrowest phones show two files side by side.
 - Changing a setting no longer brings back the window's size from before.
-- Many small files are copied, moved to the Trash, renamed and extracted many times faster.
 - With hidden files shown, what's still being copied or extracted no longer appears under a working name.
 - Settings are no longer lost to an odd window size, and a settings file that's a link stays one.
 - As many as 16,384 items can be copied, moved, dropped or compressed at once, where it was 1,024.
@@ -148,8 +174,6 @@ Changes that someone using Jellyfiche would notice, newest first.
 - Drag a tab off its strip and the page makes room at the right edge, where split view
   can open. Bring the tab over and that grows to half the window, the files moving aside
   to where they'll be. Let go, and the tab's folder opens there.
-- A tab takes a firm pull to come off its strip, the same in every direction. Let go
-  before it has, it goes back to its place.
 - With too many to fit, the strip scrolls and a button lists them all.
 - A new tab shows its files from the start, with no blank page first.
 - A dragged tab is on a spring and can be thrown. Let go outside the window, it gets a
@@ -178,7 +202,6 @@ Changes that someone using Jellyfiche would notice, newest first.
 - The window's buttons never take the keyboard's focus, Close included.
 - The focus ring moves smoothly while the name at the page's foot changes.
 - In Settings, the focus ring goes round a whole row, not close round its words.
-- Ctrl+Q closes the window from anywhere: the location bar, a menu or a dialog too.
 - Delete, Enter and Rename act only on an item you can see is chosen. In a folder
   you've just opened, the first arrow goes to the first item.
 - Ctrl+M opens the menu of a sidebar place or a search result too, beside it.

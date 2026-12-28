@@ -508,6 +508,13 @@ review the licences. A new dependency whose licence asks for a notice needs its
 text in `notices/`. The licence of `unrar-rs` is in `docs/licenses/`, and those
 of the logos in `assets/LICENSE`.
 
+A release's page on GitHub is laid out as Skaera's and its other apps' are, by Skaera's
+`scripts/release-notes.py`, which the workflow runs as a tag is built. It reads the
+release's entry in the changelog: a first paragraph that sums it up, then Added, Changed,
+Removed and Fixed, Moving to this release, and Known problems. What's under any other
+heading stays in the changelog. The name, the line under it and what's needed come from
+the README.
+
 ## Known limits and workarounds
 
 | Workaround | Why, and when it can go |

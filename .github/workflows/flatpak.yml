@@ -68,27 +68,29 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          # The tags too: the page links to what changed since the last one.
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           pattern: jellyfiche-*
+          path: downloads
           merge-multiple: true
+      # Skaera's script lays the page out, the same for every app. It's the one
+      # of the Skaera this is built with, or the newest if that has none yet.
+      - name: Write the release's page
+        id: page
+        run: |
+          skaera=$(sed -n 's/^skaera = .*Mars7x\/Skaera".*tag = "\([^"]*\)".*/\1/p' Cargo.toml | head -1)
+          from=https://raw.githubusercontent.com/Mars7x/Skaera
+          curl -fsSL "$from/$skaera/scripts/release-notes.py" -o "$RUNNER_TEMP/release-notes.py" ||
+            curl -fsSL "$from/main/scripts/release-notes.py" -o "$RUNNER_TEMP/release-notes.py"
+          python3 "$RUNNER_TEMP/release-notes.py" "$GITHUB_REF_NAME" downloads > "$RUNNER_TEMP/page.md"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
         with:
-          name: Jellyfiche ${{ github.ref_name }}
-          files: |
-            jellyfiche-x86_64.flatpak
-            jellyfiche-aarch64.flatpak
+          name: Jellyfiche ${{ steps.page.outputs.version }}
+          files: downloads/*.flatpak
           fail_on_unmatched_files: true
-          body: |
-            Jellyfiche as a Flatpak. Download the one for your computer and open it:
-
-            - `jellyfiche-x86_64.flatpak` for most PCs (Intel and AMD);
-            - `jellyfiche-aarch64.flatpak` for 64-bit ARM computers.
-
-            Or, from a terminal:
-
-            ```sh
-            flatpak install --user jellyfiche-$(uname -m).flatpak
-            ```
-
-            Its runtime comes from Flathub, which is added if it isn't there. What's new is in [CHANGELOG.md](https://github.com/Mars7x/Jellyfiche/blob/main/CHANGELOG.md).
+          body_path: ${{ runner.temp }}/page.md
