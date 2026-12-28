@@ -3,6 +3,12 @@
 What changed in Jellyfiche, newest first. A release's number is the day it was made:
 year, month, day.
 
+## Unreleased
+
+### Changed
+
+- The app icon has a taller page with clearer lines, and simpler drawings where it's small.
+
 ## 2026.12.27
 
 The first release. It runs on Linux with Wayland, and fits a desktop, a laptop or a
