@@ -6438,7 +6438,7 @@
         "type": "git",
         "url": "https://github.com/Mars7x/Skaera",
         "tag": "v2026.12.27",
-        "commit": "3cf4b3cd6ae6a0cd2ddd2ef80208df1bd5469242",
+        "commit": "9b0af1339a7bace939a08a91eedbf1f0359d6037",
         "dest": "cargo/skaera"
     },
     {
