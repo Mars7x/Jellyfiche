@@ -38,6 +38,7 @@ src/design.rs:play_glyph	The play mark on a video thumbnail: part of the picture
 src/view/directory.rs:loading_frame	An empty picture frame where the first tiles of a loading folder will be
 src/view/drag.rs:drag_frame_from	A dragged file picture on the backing its thumbnail sits on
 src/view/tabs.rs:tab_drop	The wash over the side a dragged tab would land on: a place, not a control
+src/view/tabs.rs:panel	The room made for a dragged tab, where split view opens: a place, not a control
 src/quick/glass.rs:seen	Quick look: controls are blurred glass over the picture: no widget is, and nothing else here
 src/quick/mod.rs:sheet	The page of a PDF, painted strip by strip: file content
 src/quick/mod.rs:whole	A picture, painted as large as the view: file content

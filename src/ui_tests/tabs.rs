@@ -1,5 +1,5 @@
 //! Tabs: folders kept open in a strip under the header.
-use super::browser::{menu_choices, until};
+use super::browser::{TestClock, menu_choices, until};
 use crate::{Browser, Cmd, Surface};
 use skaera::{
     Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point,
@@ -280,6 +280,113 @@ fn each_side_of_split_view_has_its_own_tabs(cx: &mut TestAppContext) {
     run(&browser, w, Cmd::SplitView);
     assert_eq!(tabs(&browser, w), (4, 0));
     assert_eq!(path(&browser, w), root.path().join("left"));
+}
+
+/// Takes hold of the tab at `index`, for [`pull`] and [`let_go`].
+fn take_hold(browser: &Entity<Browser>, w: &mut VisualTestContext, index: usize) {
+    let from = tab_at(browser, w, index);
+    w.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    pull(w, from + point(px(0.), px(9.)));
+}
+
+fn pull(w: &mut VisualTestContext, to: Point<Pixels>) {
+    for along in [0., 1.] {
+        let to = to + point(px(along), px(0.));
+        w.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+        w.run_until_parked();
+    }
+}
+
+fn let_go(w: &mut VisualTestContext, at: Point<Pixels>) {
+    w.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    w.run_until_parked();
+}
+
+/// The page makes a little room as a tab comes off the strip, and the whole
+/// half once it's over that, where split view opens.
+#[skaera::test]
+fn a_tab_off_the_strip_shows_where_split_view_opens(cx: &mut TestAppContext) {
+    let (root, browser, w) = two_folders(cx);
+    run(&browser, w, Cmd::OpenTab(root.path().join("right")));
+    let strip = w.debug_bounds("folder-tabs").unwrap();
+    let room = |w: &mut VisualTestContext| w.debug_bounds("tab-room").map(|room| room.size.width);
+    // Beside the sidebar, the page has its margins.
+    let page = w.update(|_, c| browser.read(c).pane_width) + 2. * 12.;
+    let half = px((page / 2.).floor());
+    let middle = px(1200.) - half;
+
+    // Still held by the strip, it opens nothing, wherever it's let go.
+    take_hold(&browser, w, 1);
+    let held = point(px(1100.), strip.bottom() + px(30.));
+    pull(w, held);
+    assert_eq!(room(w), None);
+    let_go(w, held);
+    w.update(|_, c| assert!(browser.read(c).pane.is_none()));
+
+    // Off it, there's a little room, and over the half all of it.
+    take_hold(&browser, w, 1);
+    pull(w, point(middle - px(100.), px(400.)));
+    assert_eq!(room(w), Some(px(38.)));
+    // The files it goes over don't light up.
+    let file = w.debug_bounds("entry-in-left.txt").unwrap().center();
+    pull(w, file);
+    w.update(|_, c| assert_eq!(browser.read(c).hovered, None));
+    pull(w, point(px(1100.), px(500.)));
+    assert_eq!(room(w), Some(half - px(12.)));
+    let page = w.debug_bounds("entry-in-left.txt").unwrap();
+    assert!(page.right() < middle, "the files have moved aside");
+    // A hair back over the middle doesn't close it; further does.
+    pull(w, point(middle - px(10.), px(500.)));
+    assert_eq!(room(w), Some(half - px(12.)));
+    let back = point(middle - px(60.), px(500.));
+    pull(w, back);
+    assert_eq!(room(w), Some(px(38.)));
+    // Let go there, it goes home.
+    let_go(w, back);
+    assert_eq!(room(w), None);
+    w.update(|_, c| assert!(browser.read(c).pane.is_none()));
+    assert_eq!(tabs(&browser, w).0, 2);
+}
+
+/// Let go over its half, the files stay where they've moved as the other side
+/// opens over the room made for it.
+#[skaera::test]
+fn split_view_opens_over_the_room_made_for_a_tab(cx: &mut TestAppContext) {
+    let (root, browser, w) = two_folders(cx);
+    // Three, so that the strip stays when one goes.
+    run(&browser, w, Cmd::OpenTab(root.path().into()));
+    run(&browser, w, Cmd::OpenTab(root.path().join("right")));
+    w.update(|window, c| {
+        window.activate_window();
+        browser.update(c, |s, _| s.animations = true);
+    });
+    w.run_until_parked();
+    let mut clock = TestClock::freeze();
+    let mut frame = |w: &mut VisualTestContext, ms| {
+        clock.advance(ms);
+        w.update(|_, c| browser.update(c, |_, c| c.notify()));
+        w.run_until_parked();
+    };
+    take_hold(&browser, w, 1);
+    let over = point(px(1100.), px(500.));
+    pull(w, over);
+    frame(w, 60);
+    let part = w.debug_bounds("tab-room").unwrap().size.width;
+    frame(w, 2000);
+    let room = w.debug_bounds("tab-room").unwrap();
+    assert!(part < room.size.width, "it grows");
+    let file = w.debug_bounds("entry-in-left.txt").unwrap();
+    let_go(w, over);
+    for step in 0..40 {
+        frame(w, if step < 30 { 16 } else { 300 });
+        assert_eq!(w.debug_bounds("entry-in-left.txt").unwrap(), file, "{step}");
+        if let Some(room) = w.debug_bounds("tab-room") {
+            let slot = w.debug_bounds("split-slot").unwrap();
+            assert!(room.right() <= slot.left());
+        }
+    }
+    assert!(w.debug_bounds("tab-room").is_none());
+    assert_eq!(w.debug_bounds("split-slot").unwrap().left(), room.left());
 }
 
 #[skaera::test]

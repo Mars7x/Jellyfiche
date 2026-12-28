@@ -5,8 +5,8 @@ The Flatpak builds offline (`cargo --offline --locked`), so it needs every
 package in Cargo.lock as a source, in the format of
 flatpak-builder-tools' flatpak-cargo-generator.py: the crate's archive with
 its sha256 (Cargo.lock's checksum) and an inline `.cargo-checksum.json`.
-Skaera is its Git repository, at the tag and commit Cargo.lock has; Cargo is told
-to find its crates there. This writes exactly that set, keeping crates.io entries
+Skaera is its Git repository, at the commit Cargo.lock has, with its tag if it's
+pinned by one; Cargo is told to find its crates there. This writes exactly that set, keeping crates.io entries
 already there, and prints what it added and removed.
 
 Run from the repository's root:
@@ -35,12 +35,13 @@ replace-with = "vendored-sources"
 
 def skaera(source: str) -> tuple[list[dict], str]:
     """Skaera's sources, and what Cargo's config needs to use them."""
-    pinned = re.fullmatch(rf"git\+{re.escape(SKAERA)}\?tag=([^#]+)#([0-9a-f]{{40}})", source)
+    pinned = re.fullmatch(rf"git\+{re.escape(SKAERA)}\?(tag|rev)=([^#]+)#([0-9a-f]{{40}})", source)
     if not pinned:
-        sys.exit(f"{source} isn't handled: only a tag of {SKAERA} is")
-    tag, commit = pinned.groups()
+        sys.exit(f"{source} isn't handled: only a tag or a commit of {SKAERA} is")
+    kind, name, commit = pinned.groups()
+    tag = {"tag": name} if kind == "tag" else {}
     sources = [
-        {"type": "git", "url": SKAERA, "tag": tag, "commit": commit, "dest": "cargo/skaera"},
+        {"type": "git", "url": SKAERA, **tag, "commit": commit, "dest": "cargo/skaera"},
         # Cargo takes a folder of crates, each with a checksum file: the ones
         # Skaera vendors join its own.
         {
@@ -54,9 +55,9 @@ def skaera(source: str) -> tuple[list[dict], str]:
         },
     ]
     config = f"""
-[source."git+{SKAERA}?tag={tag}"]
+[source."git+{SKAERA}?{kind}={name}"]
 git = "{SKAERA}"
-tag = "{tag}"
+{kind} = "{name}"
 replace-with = "skaera"
 
 [source.skaera]
@@ -78,7 +79,7 @@ def main() -> None:
         elif source:
             git.add(source)
     if len(git) != 1:
-        sys.exit(f"Cargo.lock should have one release of Skaera, not {sorted(git)}")
+        sys.exit(f"Cargo.lock should have one version of Skaera, not {sorted(git)}")
     toolkit, toolkit_config = skaera(git.pop())
 
     with open(SOURCES) as file:

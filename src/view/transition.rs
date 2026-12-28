@@ -271,7 +271,7 @@ impl Browser {
                 let content = div().id("elsewhere").flex().flex_col().children(files);
                 self.directory_pages(content, corner)
             };
-            page_layer().child(page_frame(over, pages, edge, titles))
+            page_layer().child(page_frame(over, pages, &TabRoom::default(), edge, titles))
         };
         self.ring = ring;
         self.browse_root = browse_root;

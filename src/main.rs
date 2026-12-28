@@ -1143,6 +1143,8 @@ struct Browser {
     /// How much of the second pane shows, and the one closed, until it's gone.
     split: skaera::widgets::motion::Glide,
     leaving_pane: Option<Entity<Browser>>,
+    /// The room the page makes for a tab dragged off the strip.
+    tab_room: view::TabRoom,
     /// How much of the tabs at a phone's foot shows.
     foot: skaera::widgets::motion::Glide,
     loading_feedback: Option<Task<()>>,
@@ -1661,6 +1663,7 @@ impl Browser {
             crossed: None,
             split: skaera::widgets::motion::Glide::page(0.),
             leaving_pane: None,
+            tab_room: Default::default(),
             foot: skaera::widgets::motion::Glide::new(0.),
             loading_feedback: None,
             listing: false,

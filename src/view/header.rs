@@ -210,7 +210,7 @@ impl Browser {
         // The folders open beside this one, as wide as the bar's own row.
         let ends = skaera::widgets::header_bar::padding(self.touch) - MARGIN;
         let tabs = self
-            .tab_strip(self.pane_width - 2. * ends, w, cx)
+            .tab_strip(self.pane_width + self.tab_room.taken - 2. * ends, w, cx)
             .map(|tabs| tabs.mx(px(ends)));
         header
             .children(split_chrome.then(|| self.split_chrome_row(&caps, w, cx)))

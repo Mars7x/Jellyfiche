@@ -238,8 +238,9 @@ impl Browser {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let frame =
-            |over, page, edge, titles| page_frame(over, page, edge, titles).into_any_element();
+        let frame = |over, page, edge, titles| {
+            page_frame(over, page, &TabRoom::default(), edge, titles).into_any_element()
+        };
         let over = div().flex_none().flex().flex_col();
         match old {
             OldPage::Browse => {

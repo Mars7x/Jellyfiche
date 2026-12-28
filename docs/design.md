@@ -46,6 +46,9 @@ named one, a dot between words, or an icon that doesn't ship.
 - In split view the sidebar acts on the pane in use.
 - Tabs are in a strip under the header, once there's more than one. Each pane has its
   own. They share its width, and past that it scrolls beside a button that lists them.
+- A tab dragged off its strip has the page make room for a panel at its right edge.
+  Over the right half, the panel takes all of it and the files move aside, as split view
+  will have them. Let go there, split view opens over the panel.
 - A new tab goes after the rest. The middle button opens one behind the folder shown.
 - There are no such tabs below 600 points. Those open wait until the window is wider.
 - The selected or focused item is named in a small label at the window's foot, with

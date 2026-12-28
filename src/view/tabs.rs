@@ -576,6 +576,55 @@ impl Browser {
         Some(div().flex_none().opacity(opacity).child(bar))
     }
 
+    /// How far under the window's top what's under the header and the strip
+    /// begins: they take a drop of their own.
+    fn under_strip(&self) -> f32 {
+        let strip = control_height(self.touch) + SPACE_S;
+        header_height(self.touch) + if self.tabs_shown() { strip } else { 0. }
+    }
+
+    /// The page makes a little room at its end as soon as a tab is off the
+    /// strip, and the other side's whole half, `half` wide, once the tab is
+    /// over it. Let go there, it keeps that until split view, `shown` wide so
+    /// far and `opening` still, has opened over it.
+    pub(super) fn make_tab_room(
+        &mut self,
+        half: f32,
+        shown: f32,
+        opening: bool,
+        w: &Window,
+        cx: &App,
+    ) {
+        let split = self.pane.is_some() || self.is_pane();
+        let out = !split && !self.phone && self.tabs.bar.is_out(cx);
+        let at = w.mouse_position();
+        let inset = w.client_inset().unwrap_or_default();
+        let end = w.viewport_size().width - inset;
+        // Once over it, it isn't left again by a hair.
+        let near = if self.tab_room.over { TAB_LEAVES } else { 0. };
+        self.tab_room.over = out
+            && at.y > inset + px(self.under_strip())
+            && at.x > end - px(half + near)
+            && at.x < end;
+        if split {
+            if !opening {
+                self.tab_room = TabRoom::default();
+            }
+        } else {
+            let to = match (out, self.tab_room.over) {
+                (_, true) => 1.,
+                (true, false) => (TAB_ROOM / half.max(1.)).min(1.),
+                (false, false) => 0.,
+            };
+            self.tab_room.open.head_for(to, self.animations);
+        }
+        let (open, moving) = self.tab_room.open.sample(motion::now());
+        if moving {
+            skaera::widgets::motion::next_frame(w);
+        }
+        self.tab_room.taken = ((half * open.clamp(0., 1.)).floor() - shown).max(0.);
+    }
+
     /// While a tab is dragged: where letting it go puts it on the other
     /// side, or opens split view with it there.
     pub(super) fn tab_drop(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -585,22 +634,24 @@ impl Browser {
         let split = self.pane.is_some() || self.is_pane();
         let own = self.tab_strip_id();
         let accent = cx.global::<skaera::widgets::Style>().accent;
+        let wash = accent.opacity(0.16);
+        let over = self.tab_room.over;
         let place = div()
             .id("tab-drop")
             .debug_selector(move || format!("{own}-drop"))
             .absolute()
-            .top_0()
-            .bottom_0()
-            .right_0()
-            .when(split, |place| place.left_0())
-            .when(!split, |place| place.w(relative(0.5)))
+            .inset_0()
+            // The files under it don't light up as the tab goes over them.
+            .occlude()
             .rounded(px(RADIUS_BUTTON))
             .can_drop(move |dragged, _, _| {
                 dragged
                     .downcast_ref::<DraggedTab>()
-                    .is_some_and(|tab| (tab.bar != own) == split)
+                    .is_some_and(|tab| (tab.bar != own) == split && (split || over))
             })
-            .drag_over::<DraggedTab>(move |place, _, _, _| place.bg(accent.opacity(0.16)))
+            .when(split, |place| {
+                place.drag_over::<DraggedTab>(move |place, _, _, _| place.bg(wash))
+            })
             .on_drop(cx.listener(move |s, tab: &DraggedTab, w, cx| {
                 let Some(id) = tab_number(tab) else {
                     return;
@@ -611,11 +662,66 @@ impl Browser {
                     s.split_with(id, w, cx);
                 }
             }));
-        // Under the header and the strip, which take a drop of their own.
-        let strip = control_height(self.touch) + SPACE_S;
-        let top = header_height(self.touch) + if self.tabs_shown() { strip } else { 0. };
-        let area = div().absolute().inset_0().top(px(top)).child(place);
-        Some(area)
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .top(px(self.under_strip()))
+                .child(place),
+        )
+    }
+}
+
+/// How much room the page makes for a tab that's off the strip, and how far
+/// back from the other side's half the tab goes before that closes again.
+const TAB_ROOM: f32 = 50.;
+const TAB_LEAVES: f32 = 30.;
+
+/// The room the page makes at its end for a tab that's dragged off the strip,
+/// where split view will open with it (`Browser::make_tab_room`).
+pub(crate) struct TabRoom {
+    /// How much of the half it has.
+    open: skaera::widgets::motion::Glide,
+    /// The tab is over that half: let go, it opens split view.
+    over: bool,
+    /// How much narrower the page is for it, in points.
+    pub(crate) taken: f32,
+}
+
+impl TabRoom {
+    /// What fills the room, laid over the page's end: that split view opens
+    /// there.
+    pub(super) fn panel(&self) -> Option<Div> {
+        let wide = self.taken - MARGIN;
+        let accent = skaera::widgets::Style::current().accent;
+        (wide > 0.).then(|| {
+            div()
+                .debug_selector(|| "tab-room".into())
+                .absolute()
+                .top_0()
+                .bottom(px(MARGIN))
+                .right(px(MARGIN))
+                .w(px(wide))
+                .flex()
+                .items_center()
+                .justify_center()
+                .overflow_hidden()
+                .rounded(px(RADIUS_BUTTON))
+                .bg(accent.opacity(0.16))
+                .border_1()
+                .border_color(accent)
+                .child(icon("split-view", 24.).text_color(accent))
+        })
+    }
+}
+
+impl Default for TabRoom {
+    fn default() -> TabRoom {
+        TabRoom {
+            open: skaera::widgets::motion::Glide::page(0.),
+            over: false,
+            taken: 0.,
+        }
     }
 }
 

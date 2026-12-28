@@ -41,7 +41,7 @@ pub(crate) use settings::{FolderKind, FolderList, SettingsPage};
 pub(crate) use skaera::widgets::dialog::SHEET_GAP;
 #[cfg(all(test, feature = "ui-tests"))]
 pub(crate) use skaera::widgets::preferences::sheet_height as settings_sheet_height;
-pub(crate) use tabs::FolderTabs;
+pub(crate) use tabs::{FolderTabs, TabRoom};
 pub(crate) use tiles::Replacing;
 pub(crate) mod item;
 pub(crate) use directory::subject_picture;
@@ -78,13 +78,20 @@ impl Browser {
     fn page_view(&mut self, over: Div, page: Div, results: bool, w: &mut Window) -> Stateful<Div> {
         let folder = !self.here().recent && !(self.phone && self.browse_root);
         let edge = self.page_edge(w);
-        page_frame(over, page, edge, folder && self.here().list && !results)
+        page_frame(
+            over,
+            page,
+            &self.tab_room,
+            edge,
+            folder && self.here().list && !results,
+        )
     }
 }
 
 /// A page's frame (`Browser::page_view`): `edge`, how strong the header's
-/// edge is, and whether column `titles` stay put over the page.
-fn page_frame(over: Div, page: Div, edge: f32, titles: bool) -> Stateful<Div> {
+/// edge is, the `room` it makes at its end for a tab, and whether column
+/// `titles` stay put over the page.
+fn page_frame(over: Div, page: Div, room: &TabRoom, edge: f32, titles: bool) -> Stateful<Div> {
     let mut view = toolbar_view("page-view")
         .top_bar(over.px(px(MARGIN)))
         .content(
@@ -93,8 +100,11 @@ fn page_frame(over: Div, page: Div, edge: f32, titles: bool) -> Stateful<Div> {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .px(px(MARGIN))
-                .child(page),
+                .pl(px(MARGIN))
+                .pr(px(MARGIN + room.taken))
+                .relative()
+                .child(page)
+                .children(room.panel()),
         )
         .top_shadow(EdgeShadow::Strength(edge));
     if titles {
@@ -687,7 +697,10 @@ impl Render for Browser {
             window_corner
         };
         let compact = if is_pane { width < 420. } else { width < 600. };
-        self.pane_width = width - side_w - 2. * MARGIN;
+        // What's under the header is narrower while it makes room for a tab.
+        self.make_tab_room(half, pane_w.unwrap_or(0.), moving, w, cx);
+        let page_width = width - self.tab_room.taken;
+        self.pane_width = page_width - side_w - 2. * MARGIN;
         let quick_shown = matches!(self.surface, Some(Surface::QuickLook(_)));
         if !quick_shown && let Some(quick) = self.quick.clone() {
             // Closed, it goes back into its file.
@@ -719,13 +732,15 @@ impl Render for Browser {
                 self.load_app_folders(cx);
             }
         }
-        self.tile_fit = tile_fit(width - side_w, TILE * self.chosen_zoom());
+        self.tile_fit = tile_fit(page_width - side_w, TILE * self.chosen_zoom());
         self.cols = if list {
             1
         } else {
             match shown_pane {
-                None if !is_pane => window_cols(width, self.tile_size()),
-                _ => cols(width, side_target, self.tile_size()),
+                None if !is_pane && self.tab_room.taken == 0. => {
+                    window_cols(width, self.tile_size())
+                }
+                _ => cols(page_width, side_target, self.tile_size()),
             }
         };
         self.settle_zoom_anchor();
@@ -739,7 +754,7 @@ impl Render for Browser {
             w.request_animation_frame();
         }
         let cols = self.cols;
-        let lane = lane_width(width - side_w - 2. * MARGIN, cols);
+        let lane = lane_width(page_width - side_w - 2. * MARGIN, cols);
         // Browse's places are stops themselves; what holds them isn't one.
         self.focus = self.focus.clone().tab_stop(!self.on_places());
         self.place_keyboard(w);

@@ -144,8 +144,12 @@ Changes that someone using Jellyfiche would notice, newest first.
 
 - Folders open in tabs, in a strip under the header: Ctrl+T, New tab in the menu, or
   the middle button on a folder. Each keeps its history, its picks and its place.
-- In split view each side has its own tabs. Drag one from side to side, or to the
-  right of the files to open split view with it.
+- In split view each side has its own tabs, and one can be dragged from side to side.
+- Drag a tab off its strip and the page makes room at the right edge, where split view
+  can open. Bring the tab over and that grows to half the window, the files moving aside
+  to where they'll be. Let go, and the tab's folder opens there.
+- A tab takes a firm pull to come off its strip, the same in every direction. Let go
+  before it has, it goes back to its place.
 - With too many to fit, the strip scrolls and a button lists them all.
 - A new tab shows its files from the start, with no blank page first.
 - A dragged tab is on a spring and can be thrown. Let go outside the window, it gets a
