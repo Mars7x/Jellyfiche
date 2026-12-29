@@ -1739,8 +1739,8 @@ impl Browser {
                 s.refresh_devices(cx);
             }
             if w.is_window_active() && s.copy.as_ref().is_some_and(|f| f.cut) {
-                let current = cx
-                    .read_from_clipboard()
+                let current = file_clipboard::ready(&mut cx.read_from_clipboard_async())
+                    .flatten()
                     .and_then(|v| file_clipboard::Files::read(&v).ok());
                 if !current
                     .as_ref()
@@ -2435,8 +2435,8 @@ impl Browser {
         busy(self) || self.pane.as_ref().is_some_and(|p| busy(p.read(cx)))
     }
 
-    /// Keeps up with the window's file operations: GNOME is asked to hold
-    /// off logging out while one runs, and a window asked to close once
+    /// Keeps up with the window's file operations: the desktop is asked to
+    /// hold off logout and suspend while one runs, and a window asked to close once
     /// they're done closes when they are.
     pub(crate) fn watch_jobs(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let busy = self.any_busy(cx);
@@ -2453,7 +2453,7 @@ impl Browser {
                     let Ok(request) = proxy
                         .inhibit(
                             None,
-                            InhibitFlags::Logout | InhibitFlags::UserSwitch,
+                            InhibitFlags::Logout | InhibitFlags::UserSwitch | InhibitFlags::Suspend,
                             "Copying or moving files",
                         )
                         .await
@@ -3805,8 +3805,8 @@ impl Browser {
                     if s.copy.as_ref().is_some_and(|v| v.same_payload(&cut)) {
                         s.copy = None;
                     }
-                    if cx
-                        .read_from_clipboard()
+                    if file_clipboard::ready(&mut cx.read_from_clipboard_async())
+                        .flatten()
                         .and_then(|v| file_clipboard::Files::read(&v).ok())
                         .is_some_and(|v| v.same_payload(&cut))
                     {

@@ -1,7 +1,19 @@
-//! Bounded local-file clipboard format. GNOME cut intent supplements URI lists.
+//! Bounded local-file clipboard format. Skaera supplies GNOME and KDE cut intent.
 use jellyfiche_core::{operations::chosen, outside};
 use skaera::ClipboardItem;
 use std::{collections::HashSet, io, path::PathBuf};
+
+/// Local and cached clipboard contents are ready synchronously. Never
+/// wait for an external application just to open a menu or refresh a cut.
+/// None means still reading. Some(None) is a known empty clipboard.
+pub fn ready(task: &mut skaera::Task<Option<ClipboardItem>>) -> Option<Option<ClipboardItem>> {
+    use std::task::{Context, Waker};
+    match std::pin::Pin::new(task).poll(&mut Context::from_waker(Waker::noop())) {
+        std::task::Poll::Ready(item) => Some(item),
+        std::task::Poll::Pending => None,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Files {
     pub items: Vec<(PathBuf, Option<u64>)>,
@@ -151,6 +163,14 @@ pub fn payload(item: &ClipboardItem) -> io::Result<Payload> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_selections_and_empty_clipboards_are_immediately_available() {
+        assert_eq!(ready(&mut skaera::Task::ready(None)), Some(None));
+        let item = ClipboardItem::new_string("local".into());
+        let mut read = skaera::Task::ready(Some(item.clone()));
+        assert_eq!(ready(&mut read), Some(Some(item)));
+    }
+
     #[test]
     fn uri_roundtrip_preserves_names_and_rejects_remote_and_plain_text() {
         use std::os::unix::ffi::OsStringExt;

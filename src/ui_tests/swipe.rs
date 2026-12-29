@@ -469,3 +469,33 @@ fn a_phones_tabs_turn_the_page_only_as_they_change(cx: &mut TestAppContext) {
     assert_eq!(tap(w, Cmd::BrowseTab), (start + 2, true, false));
     assert_eq!(tap(w, Cmd::BrowseTab), (start + 2, true, true));
 }
+
+/// A vertical gesture can start before Browse has finished sliding in.
+#[skaera::test]
+fn browse_scrolls_during_the_tab_turn(cx: &mut TestAppContext) {
+    cx.disable_accessibility();
+    let root = tempfile::tempdir().unwrap();
+    let (browser, w) = inside_child(cx, root.path(), size(px(390.), px(330.)), 0.);
+    let mut clock = TestClock::freeze();
+    let tap = |w: &mut VisualTestContext, cmd| {
+        w.update(|win, c| browser.update(c, |s, c| s.dispatch(cmd, win, c)));
+        w.run_until_parked();
+    };
+    tap(w, Cmd::BrowseRoot);
+    tap(w, Cmd::ShowRecent);
+    w.update(|_, c| c.set_animations_enabled(true));
+    tap(w, Cmd::BrowseTab);
+    clock.advance(180);
+    draw(w);
+    assert!(w.update(|_, c| browser.read(c).page_slide.is_some()));
+    let stack = w.debug_bounds("page-stack").unwrap();
+    let mut top = w.debug_bounds("trash").unwrap().top();
+    for _ in 0..3 {
+        fingers(w, &mut clock, stack.center(), &[(0., -12.)]);
+        w.update(|win, c| win.run_next_frame(c));
+        w.run_until_parked();
+        let next = w.debug_bounds("trash").unwrap().top();
+        assert!(next < top, "row stayed at {top:?}, now {next:?}");
+        top = next;
+    }
+}

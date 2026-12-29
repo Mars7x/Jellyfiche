@@ -136,9 +136,9 @@ impl Browser {
 
     /// Opens a menu; the search under it goes on.
     pub(crate) fn open_menu(&mut self, of: MenuOf, at: MenuAt, cx: &mut Context<Self>) {
-        self.paste_available = cx
-            .read_from_clipboard()
-            .is_some_and(|v| file_clipboard::available(&v));
+        self.paste_available = matches!(&of, MenuOf::Context(None, _)) && !self.viewing_trash()
+            && file_clipboard::ready(&mut cx.read_from_clipboard_async())
+                .is_none_or(|item| item.is_some_and(|v| file_clipboard::available(&v)));
         self.band = None;
         let separators = matches!(of, MenuOf::Context(..));
         let rows = self.label_rows(self.choices(&of), separators);

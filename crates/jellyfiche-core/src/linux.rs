@@ -122,29 +122,77 @@ fn named(
 /// Renames `old` in `old_dir` to `new` in `new_dir`, never over something
 /// already there (`EEXIST` if there is).
 ///
-/// Workaround: ntfs-3g, which mounts Windows drives through FUSE, and some
-/// network filesystems reject `renameat2`'s `RENAME_NOREPLACE` with `EINVAL`
-/// (copies to a Windows drive failed with "Invalid argument"). There, as
-/// GIO does everywhere, the name is checked first and then renamed: another
-/// program could take the name between the two, a window only those
-/// filesystems have. It can go when ntfs-3g supports the flag (or the drive
-/// is mounted with the kernel's ntfs3, which does).
+/// On filesystems without RENAME_NOREPLACE a hard link can still claim
+/// the name atomically. Refuse the operation where neither is possible
+/// (including directories on such drives). A plain rename could overwrite
+/// something that arrived after checking the name.
 pub fn rename_noreplace<P: rustix::path::Arg + Copy, Q: rustix::path::Arg + Copy>(
     old_dir: impl AsFd,
     old: P,
     new_dir: impl AsFd,
     new: Q,
 ) -> rustix::io::Result<()> {
-    use rustix::fs::{AtFlags, RenameFlags, renameat, renameat_with, statat};
+    use rustix::fs::{RenameFlags, renameat_with};
     use rustix::io::Errno;
     match renameat_with(&old_dir, old, &new_dir, new, RenameFlags::NOREPLACE) {
         Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {
-            match statat(&new_dir, new, AtFlags::SYMLINK_NOFOLLOW) {
-                Ok(_) => Err(Errno::EXIST),
-                Err(Errno::NOENT) => renameat(&old_dir, old, &new_dir, new),
-                Err(error) => Err(error),
-            }
+            move_by_link(old_dir, old, new_dir, new)
         }
         result => result,
+    }
+}
+
+fn move_by_link(
+    old_dir: impl AsFd,
+    old: impl rustix::path::Arg + Copy,
+    new_dir: impl AsFd,
+    new: impl rustix::path::Arg,
+) -> rustix::io::Result<()> {
+    use rustix::fs::{AtFlags, linkat, unlinkat};
+    // Never follow a symlink. If unlink fails, leave both names and
+    // report the error. Deleting the new name could remove another file.
+    linkat(&old_dir, old, new_dir, new, AtFlags::empty())?;
+    unlinkat(old_dir, old, AtFlags::empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::move_by_link;
+    use std::fs;
+
+    #[test]
+    fn fallback_never_replaces_an_arriving_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = fs::File::open(folder.path()).unwrap();
+        let old = folder.path().join("old");
+        let new = folder.path().join("new");
+        fs::write(&old, "original").unwrap();
+        fs::write(&new, "arrived").unwrap();
+        assert_eq!(
+            move_by_link(&dir, "old", &dir, "new"),
+            Err(rustix::io::Errno::EXIST)
+        );
+        assert_eq!(fs::read(&old).unwrap(), b"original");
+        assert_eq!(fs::read(&new).unwrap(), b"arrived");
+        fs::remove_file(&new).unwrap();
+        move_by_link(&dir, "old", &dir, "new").unwrap();
+        assert!(!old.exists());
+        assert_eq!(fs::read(&new).unwrap(), b"original");
+    }
+
+    #[test]
+    fn fallback_moves_links_themselves_and_leaves_directories_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = fs::File::open(folder.path()).unwrap();
+        std::os::unix::fs::symlink("absent", folder.path().join("link")).unwrap();
+        move_by_link(&dir, "link", &dir, "new").unwrap();
+        assert_eq!(
+            fs::read_link(folder.path().join("new")).unwrap(),
+            std::path::Path::new("absent")
+        );
+        fs::create_dir(folder.path().join("directory")).unwrap();
+        assert!(move_by_link(&dir, "directory", &dir, "other").is_err());
+        assert!(folder.path().join("directory").is_dir());
+        assert!(!folder.path().join("other").exists());
     }
 }

@@ -966,7 +966,6 @@ impl Render for Browser {
                     }),
             );
         }
-        let content = self.directory_content(results, lane, directory_focused, w, cx);
         let n = if results {
             self.search_hits.len()
         } else {
@@ -975,10 +974,8 @@ impl Render for Browser {
         if n > 0 && self.status.starts_with("Listing incomplete") {
             main = main.child(div().text_color(rgb(ERROR())).child(self.status.clone()))
         }
-        if phone && self.browse_root && !self.here().recent {
-            self.measure_free_space(cx);
-        }
         let pages = if phone && self.browse_root && !self.here().recent {
+            self.measure_free_space(cx);
             // It holds the keyboard as the file view and Recent do, so
             // window keys such as Ctrl+W and Ctrl+Q reach it.
             div()
@@ -995,6 +992,7 @@ impl Render for Browser {
         } else if self.here().recent {
             self.recent_page(false, corner, cx)
         } else {
+            let content = self.directory_content(results, lane, directory_focused, w, cx);
             self.directory_pages(content, corner)
         };
         main = main.children(self.empty_trash_row(cx));

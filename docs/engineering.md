@@ -383,7 +383,7 @@ To check a change, from `crates/jellyfiche-player` run an example on a film:
 
 | Area | How it works |
 | --- | --- |
-| Drag and drop, clipboard | The desktop's standard file lists, with GNOME's way of marking cut files |
+| Drag and drop, clipboard | URI lists, GNOME and KDE cut markers and portal-only file drops |
 | Drives | UDisks2 |
 | Phones, cameras and servers | GVfs, through the `gio` program |
 | Recent | The desktop's shared history (`recently-used.xbel`) and the Downloads folder |
@@ -391,7 +391,7 @@ To check a change, from `crates/jellyfiche-player` run an example on a film:
 | Light or dark, accent, animations | The settings portal |
 | Window buttons, header double click | GNOME's settings |
 | Default apps | GIO, through `gio`, then the Open URI portal |
-| Logging out | Held back through the inhibit portal while a file job runs |
+| Logging out and sleeping | The desktop is asked to hold both back through the inhibit portal while a file job runs |
 | Choosing files for other apps | A backend of the file chooser portal |
 
 `gio mount -o` runs while a window is open, to hear about phones coming and
@@ -526,7 +526,7 @@ the README.
 
 | Workaround | Why, and when it can go |
 | --- | --- |
-| Checking a name is free, then renaming plainly | ntfs-3g and some network drives refuse a rename that never replaces. Another program could take the name in between. Until they support it |
+| Claiming the new name with a hard link, then removing the old name | ntfs-3g and some network drives refuse a rename that never replaces. On these drives a directory or an item that cannot be linked stays put and an error is shown. An interrupted move may leave both names. |
 | New files under a hidden name | The same drives have no unnamed temporary files |
 
 Not supported yet:
@@ -537,11 +537,8 @@ Not supported yet:
   decodes.
 - Dragging items by touch, and pinching the files larger. Pinching in Quick look
   hasn't been tried on real hardware.
-- Cut files from KDE's apps, which mark them in their own way.
-- Files offered only through the file transfer portal, when dropped on Jellyfiche.
 - Opening as the desktop's file manager when another app asks to show a file
   (the FileManager1 service).
-- Holding back sleep during a file job. Only logging out is held back.
 
 Not tested on real hardware: touchscreens, input methods, and losing power or a
 drive in the middle of a job.

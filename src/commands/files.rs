@@ -872,8 +872,32 @@ impl Browser {
     }
 
     pub(super) fn paste(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let files = cx
-            .read_from_clipboard()
+        let mut read = cx.read_from_clipboard_async();
+        let parent = self.here().path.clone();
+        if let Some(item) = file_clipboard::ready(&mut read) {
+            self.paste_item(item, parent, w, cx);
+            return;
+        }
+        // Keep the original destination if the user navigates while the
+        // other app writes its selection. Never paste into the new folder.
+        cx.spawn_in(w, async move |this, cx| {
+            let item = read.await;
+            let _ = this.update_in(cx, |s, w, cx| {
+                s.paste_item(item, parent, w, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn paste_item(
+        &mut self,
+        item: Option<ClipboardItem>,
+        parent: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let files = item
             .ok_or_else(|| std::io::Error::other("Clipboard is empty"))
             .and_then(|v| file_clipboard::payload(&v));
         match files {
@@ -883,7 +907,6 @@ impl Browser {
                 {
                     files = local.clone();
                 }
-                let parent = self.here().path.clone();
                 self.begin_transfer(Transfer::Paste(files, parent), w, cx);
             }
             Ok(file_clipboard::Payload::Data {
@@ -891,7 +914,6 @@ impl Browser {
                 extension,
                 stem,
             }) => {
-                let parent = self.here().path.clone();
                 let cancel = self.cancel.clone();
                 self.pending_cut = None;
                 self.operation_with_feedback(
