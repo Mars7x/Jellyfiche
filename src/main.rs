@@ -1094,9 +1094,11 @@ struct Browser {
     /// Whether the window last laid out at phone width.
     phone: bool,
     /// At phone width, the page coming in: when, and from which side (1
-    /// from the right, going in; -1 from the left, going back; 0 fading in
-    /// place, changing tabs).
+    /// from the right, going in; -1 from the left, going back; 0
+    /// changing tabs, whose page turns under the header).
     page_slide: Option<view::PageSlide>,
+    /// How many times the phone's tab has changed: what turns its page.
+    tab_turns: u32,
     /// While Browse's list opens a place, the slide it started stands.
     slide_held: bool,
     /// Swiping between pages, back and forward.
@@ -1641,6 +1643,7 @@ impl Browser {
             folder_left: None,
             phone: false,
             page_slide: None,
+            tab_turns: 0,
             slide_held: false,
             swipe: Default::default(),
             stepped: None,
@@ -2627,6 +2630,9 @@ impl Browser {
     pub(crate) fn start_slide(&mut self, side: f32, list: bool) {
         if self.slide_held {
             return;
+        }
+        if side == 0. {
+            self.tab_turns = self.tab_turns.wrapping_add(1);
         }
         self.page_slide = (self.phone && self.animations).then(|| {
             let old = if side == 0. {

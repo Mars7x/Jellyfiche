@@ -10,6 +10,8 @@ year, month, day.
 - At phone width the tabs, and what can be done with chosen files, float over the page in a
   pill.
 - Sideways swipes no longer scroll a page up or down.
+- On a phone, Recent and Browse come in from their tab's side. Tapping Browse again slides back
+  to its list.
 - The app icon has a taller page with clearer lines, and simpler drawings where it's small.
 
 ### Fixed

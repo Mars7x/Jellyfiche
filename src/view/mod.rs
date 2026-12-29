@@ -828,7 +828,7 @@ impl Render for Browser {
             }
         }
         // Going in or back, the whole page slides; changing tabs, what's under
-        // the header fades in.
+        // the header turns, and the header's own buttons fade in.
         let (slide, fade) = match self.page_transition(w) {
             Some(moving) if moving.side == 0. => (None, Some(moving)),
             moving => (moving, None),
@@ -1042,7 +1042,7 @@ impl Render for Browser {
         if let Some((outer, shell)) = phone_outer.zip(shell) {
             // At phone width, the page, its header and all, which comes and
             // goes as a whole, and the tabs floating over its foot.
-            let page = page_layer().child(outer).child(self.page_stack(main, fade));
+            let page = page_layer().child(outer).child(self.page_stack(main));
             let page = self.swiped(page, slide, room, window_corner, w, cx);
             let tabs = self.tab_bar(cx).relative().top(sunk);
             main = shell.child(out_over_margins(

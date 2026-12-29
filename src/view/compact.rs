@@ -3,10 +3,9 @@
 //! listing the places, and a folder opened from it fills the window, with a
 //! back button, its name centred in the header, and a field to search it.
 use super::*;
+use skaera::widgets::motion::crossfade;
 use skaera::widgets::navigation::{PageTransition, back_button, page_title};
-use skaera::widgets::{
-    ActionBar, NavigationPage, NavigationView, ViewSwitcherBar, ViewSwitcherItem,
-};
+use skaera::widgets::{ActionBar, ViewSwitcherBar, ViewSwitcherItem};
 
 /// The page a slide leaves: drawn from what it showed, as it was.
 pub(crate) enum OldPage {
@@ -25,7 +24,8 @@ pub(crate) enum OldPage {
 /// field with it: going in, it slides across the window from the right over
 /// the page before, which stays where it is and dims under it; going back,
 /// the page on top slides away to the right, uncovering the one before.
-/// Changing tabs, what's under the header fades in where it is.
+/// Changing tabs, what's under the header comes in from its tab's side
+/// (`page_stack`), and what differs in the header fades in.
 pub(crate) struct PageSlide {
     start: std::time::Instant,
     /// 1 going in, -1 going back, 0 changing tabs.
@@ -151,10 +151,11 @@ impl Browser {
         Some(PageTransition { side, progress })
     }
 
-    /// What's under the header, `page`; changing tabs, it fades in there.
+    /// What's under the header, `page`; changing tabs, it comes in from the
+    /// side its tab is on, as what was there goes the other way.
     /// (A page going in or back slides as a whole, header and all:
     /// `swiped`.)
-    pub(super) fn page_stack(&self, page: Div, fade: Option<PageTransition>) -> Div {
+    pub(super) fn page_stack(&self, page: Div) -> Div {
         let layer = div()
             .size_full()
             .px(px(MARGIN))
@@ -170,9 +171,10 @@ impl Browser {
             .mx(px(-MARGIN))
             .overflow_hidden()
             .child(
-                NavigationView::new("page")
-                    .page(NavigationPage::new("page", "").no_header().content(layer))
-                    .transition(fade),
+                // Turned by a change of tab alone: into a folder and back,
+                // the whole page slides.
+                crossfade("page", self.tab_turns, rgb(MAIN()).into(), layer)
+                    .along(usize::from(!self.here().recent), skaera::Axis::Horizontal),
             )
     }
 

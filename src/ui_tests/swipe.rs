@@ -446,3 +446,26 @@ fn the_page_a_swipe_uncovers_shares_no_focus_with_the_one_shown(cx: &mut TestApp
     lift(w, &mut clock, pages.center());
     assert!(focused(w));
 }
+
+/// Each of a phone's tabs brings its page in from its own side, once. Browse
+/// tapped again goes back to its list, as Back does.
+#[skaera::test]
+fn a_phones_tabs_turn_the_page_only_as_they_change(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let phone = size(px(390.), px(800.));
+    let (browser, w) = inside_child(cx, root.path(), phone, 0.);
+    let tap = |w: &mut VisualTestContext, cmd: Cmd| {
+        w.update(|win, c| {
+            browser.update(c, |s, c| {
+                s.animations = true;
+                s.dispatch(cmd, win, c);
+                (s.tab_turns, s.page_slide.is_some(), s.browse_root)
+            })
+        })
+    };
+    let start = w.update(|_, c| browser.read(c).tab_turns);
+    assert_eq!(tap(w, Cmd::ShowRecent), (start + 1, true, false));
+    assert_eq!(tap(w, Cmd::ShowRecent).0, start + 1);
+    assert_eq!(tap(w, Cmd::BrowseTab), (start + 2, true, false));
+    assert_eq!(tap(w, Cmd::BrowseTab), (start + 2, true, true));
+}

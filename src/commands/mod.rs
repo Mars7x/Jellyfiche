@@ -217,13 +217,16 @@ impl Browser {
                         tab.focus = focus;
                         tab.restore_offset = Some(offset);
                     }
+                    self.slide_page(0.);
                 } else {
                     // On its own tab, Browse goes back to its list.
+                    if !self.browse_root {
+                        self.slide_page(-1.);
+                    }
                     self.browse_root = true;
                     self.browse_free_for.clear();
                     self.list_over = false;
                 }
-                self.slide_page(0.);
                 self.focus.focus(w);
                 cx.notify();
             }
@@ -732,8 +735,11 @@ impl Browser {
             }
             Cmd::ShowRecent => {
                 self.close(w);
+                let there = self.here().recent;
                 self.show_recent(Navigation::Open, cx);
-                self.slide_page(0.);
+                if !there {
+                    self.slide_page(0.);
+                }
                 self.focus.focus(w);
             }
             Cmd::FileHistory(on) => self.set_file_history(on, cx),
