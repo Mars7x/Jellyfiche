@@ -84,9 +84,11 @@ jobs:
         run: |
           skaera=$(sed -n 's/^skaera = .*Mars7x\/Skaera".*tag = "\([^"]*\)".*/\1/p' Cargo.toml | head -1)
           from=https://raw.githubusercontent.com/Mars7x/Skaera
-          curl -fsSL "$from/$skaera/scripts/release-notes.py" -o "$RUNNER_TEMP/release-notes.py" ||
-            curl -fsSL "$from/main/scripts/release-notes.py" -o "$RUNNER_TEMP/release-notes.py"
-          python3 "$RUNNER_TEMP/release-notes.py" "$GITHUB_REF_NAME" downloads > "$RUNNER_TEMP/page.md"
+          code=tools/release-notes/src/main.rs
+          curl -fsSL "$from/$skaera/$code" -o "$RUNNER_TEMP/release-notes.rs" ||
+            curl -fsSL "$from/main/$code" -o "$RUNNER_TEMP/release-notes.rs"
+          rustc --edition 2024 "$RUNNER_TEMP/release-notes.rs" -o "$RUNNER_TEMP/release-notes"
+          "$RUNNER_TEMP/release-notes" "$GITHUB_REF_NAME" downloads > "$RUNNER_TEMP/page.md"
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
         with:
