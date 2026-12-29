@@ -146,12 +146,33 @@ fn move_by_link(
     old_dir: impl AsFd,
     old: impl rustix::path::Arg + Copy,
     new_dir: impl AsFd,
-    new: impl rustix::path::Arg,
+    new: impl rustix::path::Arg + Copy,
 ) -> rustix::io::Result<()> {
-    use rustix::fs::{AtFlags, linkat, unlinkat};
-    // Never follow a symlink. If unlink fails, leave both names and
-    // report the error. Deleting the new name could remove another file.
-    linkat(&old_dir, old, new_dir, new, AtFlags::empty())?;
+    use rustix::fs::{AtFlags, fsync, linkat, statat};
+    let source = statat(&old_dir, old, AtFlags::SYMLINK_NOFOLLOW)?;
+    linkat(&old_dir, old, &new_dir, new, AtFlags::empty())?;
+    // A hard link and unlink aren't one transaction. Make the new name
+    // durable before removing the old one. On failure leave both alone.
+    fsync(&new_dir)?;
+    finish_link(old_dir, old, new_dir, new, (source.st_dev, source.st_ino))
+}
+
+fn finish_link(
+    old_dir: impl AsFd,
+    old: impl rustix::path::Arg + Copy,
+    new_dir: impl AsFd,
+    new: impl rustix::path::Arg,
+    expected: (u64, u64),
+) -> rustix::io::Result<()> {
+    use rustix::fs::{AtFlags, statat, unlinkat};
+    // Another app may have changed either name during the sync. Linux
+    // can't make the last check and unlink atomic, so keep them adjacent.
+    let linked = statat(new_dir, new, AtFlags::SYMLINK_NOFOLLOW)?;
+    let original = statat(&old_dir, old, AtFlags::SYMLINK_NOFOLLOW)?;
+    if (linked.st_dev, linked.st_ino) != expected || (original.st_dev, original.st_ino) != expected
+    {
+        return Err(rustix::io::Errno::STALE);
+    }
     unlinkat(old_dir, old, AtFlags::empty())
 }
 
@@ -159,6 +180,32 @@ fn move_by_link(
 mod tests {
     use super::move_by_link;
     use std::fs;
+
+    #[test]
+    fn fallback_keeps_both_files_if_either_name_changed() {
+        use std::os::unix::fs::MetadataExt;
+        for replaced in ["old", "new"] {
+            let folder = tempfile::tempdir().unwrap();
+            let dir = fs::File::open(folder.path()).unwrap();
+            let old = folder.path().join("old");
+            let new = folder.path().join("new");
+            fs::write(&old, "original").unwrap();
+            fs::hard_link(&old, &new).unwrap();
+            let source = old.metadata().unwrap();
+            let changed = folder.path().join(replaced);
+            fs::remove_file(&changed).unwrap();
+            fs::write(&changed, "replacement").unwrap();
+            assert_eq!(
+                super::finish_link(&dir, "old", &dir, "new", (source.dev(), source.ino())),
+                Err(rustix::io::Errno::STALE)
+            );
+            assert_eq!(fs::read(&changed).unwrap(), b"replacement");
+            assert_eq!(
+                fs::read(if changed == old { new } else { old }).unwrap(),
+                b"original"
+            );
+        }
+    }
 
     #[test]
     fn fallback_never_replaces_an_arriving_file() {

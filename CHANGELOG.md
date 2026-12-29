@@ -21,10 +21,13 @@ year, month, day.
 
 - On drives that can’t rename safely, Jellyfiche uses a hard link or stops. It could
   previously replace a file another app had just created.
+- When moving by hard link, Jellyfiche waits for the new name to reach the drive
+  and checks both names again before removing the old one.
 - Jellyfiche asks the desktop to postpone sleep while a file job runs.
 - Pasting from another app no longer makes the window wait for that app to respond.
 - Files cut in KDE apps move when pasted, and files offered only through the desktop’s
   transfer portal can be dropped in Jellyfiche.
+- Dropping files from another app asks for a copy so the sender keeps the originals.
 - Browse scrolls smoothly even if you start scrolling as it slides in beside Recent.
 - Undo checks a file’s size and modification time too. It could rename a different file
   that had taken the old one’s place.

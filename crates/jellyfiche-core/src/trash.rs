@@ -325,8 +325,9 @@ pub fn put(parent: &Path, name: &OsStr, inode: u64, home: &Path) -> io::Result<P
             Ok(())
         };
         if let Err(error) = go() {
-            // Its record goes with it, if it's still the one made here.
-            if same(&bin.info, &info, &file).is_ok() {
+            // A failed hard-link move may still have put the file in
+            // Trash. Keep its receipt so it can be restored.
+            if same(&bin.files, &dst, &source).is_err() && same(&bin.info, &info, &file).is_ok() {
                 let _ = sys::unlinkat(&bin.info, &info, AtFlags::empty());
             }
             return Err(error);
