@@ -79,8 +79,9 @@ flatpak uninstall io.github.Mars7x.Jellyfiche
 ### What it may reach
 
 A file manager needs more than most Flatpaks. Jellyfiche may read and change all the
-files you can, use your drives, and start other apps to open your files. So the
-sandbox doesn't protect your files from it. It has no internet access of its own.
+files you can, other Flatpaks' own data included, use your drives, and start other apps
+to open your files. So the sandbox doesn't protect your files from it. It has no
+internet access of its own.
 
 ## Documentation
 

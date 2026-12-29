@@ -94,6 +94,31 @@ fn private(parent: &File, n: &OsStr, create: bool) -> io::Result<File> {
     }
     Ok(d)
 }
+/// `dir` and the folder of the Trash at `home`, both reached through the
+/// computer's root, if it's only there that one can be renamed to the other.
+fn in_one_piece(dir: &File, home: &Path) -> io::Result<Option<(File, File)>> {
+    let data = home
+        .parent()
+        .ok_or_else(|| invalid("Invalid home Trash path"))?;
+    let (Some(whole_dir), Some(whole_data)) = (
+        crate::outside::whole(&path_of(dir)?),
+        crate::outside::whole(data),
+    ) else {
+        return Ok(None);
+    };
+    let Ok(at) = File::open(data) else {
+        return Ok(None);
+    };
+    if mount(dir)? == mount(&at)? || dir.metadata()?.dev() != at.metadata()?.dev() {
+        return Ok(None);
+    }
+    let (Ok(there), Ok(data)) = (File::open(whole_dir), File::open(whole_data)) else {
+        return Ok(None);
+    };
+    let id = |file: &File| file.metadata().map(|m| (m.dev(), m.ino()));
+    let one = mount(&there)? == mount(&data)? && id(&there)? == id(dir)? && id(&data)? == id(&at)?;
+    Ok(one.then_some((there, data)))
+}
 struct Bin {
     root: PathBuf,
     top: Option<PathBuf>,
@@ -236,10 +261,22 @@ fn same(dir: &File, n: &OsStr, f: &File) -> io::Result<()> {
 }
 pub fn put(parent: &Path, name: &OsStr, inode: u64, home: &Path) -> io::Result<PathBuf> {
     leaf(name)?;
-    let dir = File::open(parent)?;
-    let source = pin(&dir, name, inode)?;
-    let bin = Bin::for_dir(&dir, home, true)?;
-    let original = path_of(&dir)?.join(name);
+    let mut dir = File::open(parent)?;
+    let mut source = pin(&dir, name, inode)?;
+    let bin = match in_one_piece(&dir, home)? {
+        Some((there, data)) => {
+            dir = there;
+            source = pin(&dir, name, inode)?;
+            let mut bin = Bin::open(&data, "Trash".as_ref(), None, true)?;
+            bin.root = crate::outside::shown(&bin.root).into_owned();
+            bin
+        }
+        None => Bin::for_dir(&dir, home, true)?,
+    };
+    let mut original = path_of(&dir)?.join(name);
+    if bin.top.is_none() {
+        original = crate::outside::shown(&original).into_owned();
+    }
     if original.starts_with(&bin.root)
         || bin.root.starts_with(&original)
         || mount(&source)? != mount(&bin.files)?
@@ -310,7 +347,7 @@ pub fn put(parent: &Path, name: &OsStr, inode: u64, home: &Path) -> io::Result<P
 }
 pub fn restore(parent: &Path, name: &OsStr, inode: u64, home: &Path) -> io::Result<()> {
     leaf(name)?;
-    let dir = File::open(parent)?;
+    let mut dir = File::open(parent)?;
     let bin = Bin::for_dir(&dir, home, false)?;
     let a = dir.metadata()?;
     let b = bin.files.metadata()?;
@@ -355,9 +392,9 @@ pub fn restore(parent: &Path, name: &OsStr, inode: u64, home: &Path) -> io::Resu
     let parent = path
         .parent()
         .ok_or_else(|| invalid("Missing original parent"))?;
-    let dest = match sys::openat2(
+    let mut dest = match sys::openat2(
         sys::CWD,
-        parent,
+        &*crate::outside::reach(parent),
         DIR,
         Mode::empty(),
         sys::ResolveFlags::NO_SYMLINKS,
@@ -369,6 +406,12 @@ pub fn restore(parent: &Path, name: &OsStr, inode: u64, home: &Path) -> io::Resu
         }
         Err(error) => return Err(error.into()),
     };
+    if bin.top.is_none()
+        && let Some((there, data)) = in_one_piece(&dest, home)?
+    {
+        dest = there;
+        dir = File::from(sys::openat(&data, "Trash/files", DIR, Mode::empty())?);
+    }
     if mount(&dest)? != mount(&dir)? || path.starts_with(&bin.root) {
         return Err(invalid("Original directory is unavailable"));
     }

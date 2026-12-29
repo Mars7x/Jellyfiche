@@ -410,6 +410,9 @@ isn't is in `crates/jellyfiche-core/src/outside.rs`, and does nothing otherwise:
 - `/`, `/etc`, `/usr` and `/var` are the sandbox's own. The computer's are under
   `/run/host/root`. `reach` says where a path is read from, and `shown` how the user and
   other apps know it. Every path that comes in or goes out passes through one of them.
+- `~/.var/app` is mounted apart from Home, and nothing can be renamed from one mount to
+  another. `whole` reaches both through the computer's root, where they're in one piece,
+  so what's put in the trash there goes to the user's own.
 - `command` runs a program on the computer itself, and `app` starts one that stays.
   Programs in the sandbox know nothing of the user's apps, mounts or settings.
 - `dirs.rs` gives the user's own folders for settings, previews and data, not the ones

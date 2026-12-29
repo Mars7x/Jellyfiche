@@ -86,14 +86,23 @@ fn reach_in(path: &Path, same: impl Fn(&Path) -> bool) -> Cow<'_, Path> {
     if !known.is_absolute() || same(&known) {
         return known;
     }
+    Cow::Owned(at_root(&known))
+}
+fn at_root(path: &Path) -> PathBuf {
     // Joined by hand: an absolute path would replace the root.
     let mut there = PathBuf::from(ROOT);
     there.extend(
-        known
-            .components()
+        path.components()
             .filter(|part| !matches!(part, Component::RootDir)),
     );
-    Cow::Owned(there)
+    there
+}
+
+/// `path` as reached through the computer's root, where a Flatpak has the whole
+/// drive in one piece. At its own path a folder may be mounted apart, as
+/// `~/.var/app` is, and nothing can be renamed from one mount to another.
+pub(crate) fn whole(path: &Path) -> Option<PathBuf> {
+    (sandboxed() && path.is_absolute()).then(|| at_root(&shown_in(path)))
 }
 
 /// The computer's root, where it's read from.
@@ -234,6 +243,7 @@ mod tests {
     fn outside_a_flatpak_nothing_changes() {
         assert!(!sandboxed());
         assert_eq!(reach(Path::new("/etc")), Path::new("/etc"));
+        assert_eq!(whole(Path::new("/etc")), None);
         assert_eq!(
             shown(Path::new("/run/host/root")),
             Path::new("/run/host/root")

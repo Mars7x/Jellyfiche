@@ -19,6 +19,8 @@ finish-args:
   - --device=all
   # Every file: the computer's own system folders are at /run/host/root.
   - --filesystem=host
+  # What other Flatpaks keep, which the line above leaves out.
+  - --filesystem=~/.var/app
   - --filesystem=/tmp
   # Phones, cameras and servers, once GVfs has mounted them.
   - --filesystem=xdg-run/gvfs

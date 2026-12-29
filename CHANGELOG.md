@@ -12,6 +12,11 @@ year, month, day.
 - Sideways swipes no longer scroll a page up or down.
 - The app icon has a taller page with clearer lines, and simpler drawings where it's small.
 
+### Fixed
+
+- Other Flatpak apps' folders show in `.var/app`. Their recent files show in Recent too.
+- What you put in the trash from there goes to your own trash.
+
 ## 2026.12.27
 
 The first release. It runs on Linux with Wayland, and fits a desktop, a laptop or a
