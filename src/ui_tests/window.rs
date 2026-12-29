@@ -76,6 +76,9 @@ fn long_location_keeps_header_actions_reachable(cx: &mut TestAppContext) {
                 let back = w.debug_bounds("page-back").unwrap();
                 let title = w.debug_bounds("page-title").unwrap();
                 assert!(back.right() <= menu.left());
+                // Two circles, level with each other.
+                assert_eq!(back.size.width, back.size.height);
+                assert_eq!((back.size, back.top()), (menu.size, menu.top()));
                 assert!(title.left() >= back.right() && title.right() <= menu.left());
                 assert!(title.top() < menu.bottom() && title.bottom() > menu.top());
                 continue;

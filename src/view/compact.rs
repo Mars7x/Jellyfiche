@@ -4,8 +4,9 @@
 //! back button, its name centred in the header, and a field to search it.
 use super::*;
 use skaera::widgets::motion::crossfade;
-use skaera::widgets::navigation::{PageTransition, back_button, page_title};
-use skaera::widgets::{ActionBar, ViewSwitcherBar, ViewSwitcherItem};
+use skaera::widgets::navigation::{PageTransition, page_title};
+use skaera::widgets::style::radius;
+use skaera::widgets::{ActionBar, Button, ButtonSize, ViewSwitcherBar, ViewSwitcherItem};
 
 /// The page a slide leaves: drawn from what it showed, as it was.
 pub(crate) enum OldPage {
@@ -357,25 +358,28 @@ impl Browser {
             .child(side().justify_end().children(end))
     }
 
-    /// Back: an icon alone, as every page's header has it (the shared
-    /// navigation view's), named "Back" for screen readers. A press on it
-    /// can also start a window move, as on any header control.
+    /// Back: a circle over the page, as each button of a phone's header is,
+    /// named "Back" for screen readers. A press on it can also start a
+    /// window move, as on any header control.
     fn page_back_button(&self, cmd: Cmd, cx: &mut Context<Self>) -> Stateful<Div> {
         let style = cx.global::<skaera::widgets::Style>().clone();
-        back_button(
-            "page-back",
-            Some(&self.ring),
-            "chevron-left",
-            self.touch,
-            &style,
-            cx,
-        )
-        .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
-            cx.stop_propagation();
-            if e.is_keyboard() || !super::moved_click(e) {
-                s.dispatch(cmd.clone(), w, cx)
-            }
-        }))
+        let button = Button::new("page-back")
+            .floating()
+            .size(ButtonSize::Icon)
+            .icon("chevron-left")
+            .label("Back")
+            .shortcut("alt-left")
+            .touch(self.touch)
+            .build(&style)
+            .debug_selector(|| "page-back".into());
+        let ring = &self.ring;
+        ring.control(button, "page-back".into(), radius::PILL, cx)
+            .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
+                cx.stop_propagation();
+                if e.is_keyboard() || !super::moved_click(e) {
+                    s.dispatch(cmd.clone(), w, cx)
+                }
+            }))
     }
 
     /// The search field's look at rest, with its folder's name: `leaving`,

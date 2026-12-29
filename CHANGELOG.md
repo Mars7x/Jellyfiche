@@ -9,6 +9,7 @@ year, month, day.
 
 - At phone width the tabs, and what can be done with chosen files, float over the page in a
   pill.
+- On a phone, Back, Sort and the menu are round buttons at the top of the page.
 - Sideways swipes no longer scroll a page up or down.
 - On a phone, Recent and Browse come in from their tab’s side. Tapping Browse again slides back
   to its list.
