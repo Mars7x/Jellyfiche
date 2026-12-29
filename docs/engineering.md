@@ -23,8 +23,8 @@ looks is in [Design](design.md).
 
 Jellyfiche builds against [Skaera](https://github.com/Mars7x/Skaera), its UI toolkit,
 at the release `Cargo.toml` names, which Cargo downloads.
-`scripts/install-flatpak.sh` builds and installs its [Flatpak](#the-flatpak). To work
-on it, without Flatpak:
+The [README](../README.md#build-it-yourself) says how to build and install its
+[Flatpak](#the-flatpak). To work on it, without Flatpak:
 
 ```sh
 cargo build --release --locked           # the app: target/release/jellyfiche
@@ -32,7 +32,6 @@ cargo test --locked                      # files, archives, previews in the sand
 cargo test --locked --features ui-tests  # the window, with no display needed
 cargo test --locked -p jellyfiche-core         # the library alone
 cargo clippy --locked --all-targets --no-deps -- -D warnings
-scripts/check-nothing-custom.sh          # no control drawn by hand
 cargo fmt
 ```
 
@@ -57,12 +56,12 @@ touchscreen. To check those without disturbing your own session:
 | `src/ui_tests/` | Tests that drive the window |
 | `crates/jellyfiche-core/` | Everything that needs no window: listing, search, file jobs, archives, previews |
 | `crates/jellyfiche-player/` | Plays video and sound, with no toolkit in it |
-| `tests/` | Tests of the preview processes, and their sample files |
+| `tests/` | Tests of the preview processes with their sample files, and that no control is drawn by hand |
+| `examples/` | Programs for working on it: `fixtures` makes the sample files, `bench` measures speed |
 | `data/` | The desktop entry, what the desktop needs for the file picker, the app icon and the file type colours |
 | `assets/` | Logos of operating systems |
 | `packaging/flatpak/` | The Flatpak's manifest, and the crates it's built from |
-| `scripts/` | The Flatpak's installer and its list of crates, the hand-drawn control check, and makers of sample files |
-| `bench/` | Speed measurements |
+| `bench/` | How to measure speed, and what times a single function |
 | `vendor/upstream/` | Bug reports drafted for other projects |
 | `notices/`, `docs/licenses/` | Licences of the code Jellyfiche uses |
 
@@ -403,6 +402,9 @@ going. It ends with the window.
 It's built offline from `packaging/flatpak/cargo-sources.json`. Run
 `flatpak-sources` whenever `Cargo.lock` changes. It's a tool of Skaera's, installed with
 `cargo install --git https://github.com/Mars7x/Skaera flatpak-sources`.
+
+The builder runs with `--disable-rofiles-fuse`, because `fusermount` fails inside it on
+Ubuntu. That only guards the builder's cache, which one module hardly needs.
 
 Inside its sandbox, much is the same: Home, `/media`, `/mnt` and `/run/media`. What
 isn't is in `crates/jellyfiche-core/src/outside.rs`, and does nothing otherwise:

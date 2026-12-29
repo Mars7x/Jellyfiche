@@ -55,20 +55,17 @@ You also need `git`. Run:
 ```sh
 git clone https://github.com/Mars7x/Jellyfiche
 cd Jellyfiche
-scripts/install-flatpak.sh
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.flatpak.Builder
+flatpak run org.flatpak.Builder --user --install --force-clean --disable-rofiles-fuse \
+    --install-deps-from=flathub --state-dir=target/flatpak-state \
+    target/flatpak-build packaging/flatpak/io.github.Mars7x.Jellyfiche.yml
 ```
 
 This builds Jellyfiche and adds it to your app grid, for your user only. The first
-time, it also downloads the build tools, so it takes a while. If you installed
-Jellyfiche or Aera without Flatpak before, it takes the old one's place and keeps your
-settings.
+time, it also downloads the build tools, so it takes a while.
 
-To update, get the new code and install again:
-
-```sh
-git pull
-scripts/install-flatpak.sh
-```
+To update, get the new code with `git pull` and run the last command again.
 
 To uninstall:
 

@@ -36,6 +36,11 @@ png = "=0.18.1"
 resvg = { version = "=0.45.1", default-features = false, features = ["text"] }
 zip = { version = "=9.10.1", default-features = false, features = ["aes-crypto", "deflate-flate2", "deflate64", "bzip2", "time"] }
 
+# Makes the tests' sample files. Its own tests run with the rest.
+[[example]]
+name = "fixtures"
+test = true
+
 [lints.rust]
 unsafe_code = "deny"
 

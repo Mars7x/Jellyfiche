@@ -69,14 +69,15 @@ fn navigate_large_directory_by_keyboard(cx: &mut TestAppContext) {
         w.run_until_parked();
         let start = Instant::now();
         for _ in 0..32 {
-            w.simulate_keystrokes("left");
+            w.simulate_keystrokes("up");
             w.run_until_parked();
         }
         let elapsed = start.elapsed().as_micros();
         w.update(|_, c| {
             assert_eq!(
                 browser.read(c).here().focus.as_deref(),
-                Some(std::ffi::OsStr::new("photo-49967.txt"))
+                // 32 rows of twelve up from the last.
+                Some(std::ffi::OsStr::new("photo-49615.txt"))
             )
         });
         println!("focus-trial,{trial},{elapsed}");

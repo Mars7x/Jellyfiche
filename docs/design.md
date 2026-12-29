@@ -25,7 +25,7 @@ This page covers only what Jellyfiche adds.
   them is neutral grey.
 - Controls are Skaera's widgets. Jellyfiche draws only what is file content: folders,
   archives, type labels, the play mark on a video and the picture being dragged.
-  `scripts/check-nothing-custom.sh` checks this and lists what's allowed.
+  A test, `tests/nothing_custom.rs`, checks this and lists what's allowed.
 - An item behaves the same in a folder, in search results and in Recent.
 - A file job belongs to the window, not to a folder or a pane, so moving around
   never stops it.
@@ -169,7 +169,7 @@ The palette is Skaera's, in light and dark. Jellyfiche adds two things:
 
 - Folders are in the accent, which keeps the hue chosen on the desktop.
 - Each file type has a colour, listed in `data/file_type_colours.csv` and shown
-  in its label.
+  in its label. The test that compares it with the code says how to update that.
 
 Everything else stays neutral, including hover, selection and the current place.
 

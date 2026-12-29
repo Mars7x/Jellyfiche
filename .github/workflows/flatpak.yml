@@ -1,5 +1,5 @@
 # Builds Jellyfiche's Flatpak for x86_64 and aarch64 (ARM) with Flathub's builder,
-# as scripts/install-flatpak.sh does, each on a runner of its own kind, and
+# as the README says to, each on a runner of its own kind, and
 # keeps the bundles as artifacts. A pushed tag (v2026.12.26) also publishes both as
 # that tag's GitHub release, once both have built.
 #
