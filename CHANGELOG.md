@@ -14,6 +14,7 @@ year, month, day.
 
 ### Fixed
 
+- Going back to the tab just left always slides the highlight there. It could jump.
 - Other Flatpak apps' folders show in `.var/app`. Their recent files show in Recent too.
 - What you put in the trash from there goes to your own trash.
 
