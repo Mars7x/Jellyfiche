@@ -254,7 +254,11 @@ mod tests {
         let inode = fs::metadata(&path).unwrap().ino();
         assert!(!super::executable(&open_target(&path, inode).unwrap()).unwrap());
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-        let file = open_target(&path, inode).unwrap();
+        let pending = futures_lite::future::block_on(super::launch(&path, inode, false)).unwrap();
+        let super::Launch::Program(file) = pending else {
+            panic!("a program must wait for confirmation");
+        };
+        assert!(!dir.path().join("result").exists());
         assert!(super::executable(&file).unwrap());
         assert!(
             super::spawn_executable(file, &path)

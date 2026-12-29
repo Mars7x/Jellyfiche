@@ -19,6 +19,8 @@ year, month, day.
 
 ### Fixed
 
+- Updated the library Jellyfiche uses to talk to the desktop to fix
+  [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724).
 - Jellyfiche asks before running a program or mounting a disk image.
 - A broken video index can no longer send a preview round in circles. Saving part of
   a video stops if its packets add up to more than the whole file.
@@ -32,13 +34,6 @@ year, month, day.
 - In the main menu, "Keyboard shortcuts" and "Split view" have icons of their own.
 - Moving to the list’s column titles with the keyboard shows the focus ring.
 - A search that finds nothing says so once, and messages are worded alike throughout.
-
-### Known problems
-
-- Another program on your computer could cut Jellyfiche off from the desktop with a
-  malformed message
-  ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)). It comes from
-  `zbus`, which Jellyfiche uses to talk to the desktop.
 
 ## 2026.12.27
 
