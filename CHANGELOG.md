@@ -19,6 +19,8 @@ year, month, day.
 
 ### Fixed
 
+- Undo checks a file’s size and modification time too. It could rename a different file
+  that had taken the old one’s place.
 - Updated the library Jellyfiche uses to talk to the desktop to fix
   [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724).
 - Jellyfiche asks before running a program or mounting a disk image.

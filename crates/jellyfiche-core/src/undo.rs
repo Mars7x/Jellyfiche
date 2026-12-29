@@ -7,18 +7,42 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
+/// A number can be reused as soon as a file goes away. Check the same
+/// details as a copy does, without pinning every file in a large batch.
+/// A folder's contents change as the other steps in the batch are undone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Identity {
+    device: u64,
+    inode: u64,
+    kind: fs::FileType,
+    content: Option<(u64, i64, u64)>,
+}
+
+impl Identity {
+    pub(crate) fn of(st: &fs::Stat) -> Self {
+        let kind = fs::FileType::from_raw_mode(st.st_mode);
+        Self {
+            device: st.st_dev,
+            inode: st.st_ino,
+            kind,
+            content: (kind != fs::FileType::Directory)
+                .then_some((st.st_size as u64, st.st_mtime, st.st_mtime_nsec)),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Step {
     Move {
         current: PathBuf,
         original: PathBuf,
-        identity: (u64, u64),
+        identity: Identity,
     },
     /// Copied to another drive, and removed where it was.
     Carry {
         current: PathBuf,
         original: PathBuf,
-        identity: (u64, u64),
+        identity: Identity,
     },
     Restore {
         original: PathBuf,
@@ -29,7 +53,7 @@ pub enum Step {
     },
     Trash {
         path: PathBuf,
-        identity: (u64, u64),
+        identity: Identity,
         home: PathBuf,
     },
 }
@@ -106,7 +130,7 @@ pub fn created(dir: &File, name: &std::ffi::OsStr) {
     ) {
         record(Step::Trash {
             path: root.join(name),
-            identity: (st.st_dev, st.st_ino),
+            identity: Identity::of(&st),
             home,
         });
     }
@@ -144,7 +168,7 @@ pub fn carried(from: &File, old: &std::ffi::OsStr, to: &File, new: &std::ffi::Os
         record(Step::Carry {
             current: to.join(new),
             original: from.join(old),
-            identity: (st.st_dev, st.st_ino),
+            identity: Identity::of(&st),
         });
     }
 }
@@ -160,7 +184,7 @@ pub fn moved(from: &File, old: &std::ffi::OsStr, to: &File, new: &std::ffi::OsSt
         record(Step::Move {
             current: to.join(new),
             original: from.join(old),
-            identity: (st.st_dev, st.st_ino),
+            identity: Identity::of(&st),
         });
     }
 }
@@ -188,7 +212,7 @@ pub fn can_redo(history: &History) -> bool {
         .redo
         .is_empty()
 }
-fn checked(path: &Path, identity: (u64, u64)) -> io::Result<File> {
+fn checked(path: &Path, identity: Identity) -> io::Result<File> {
     let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let dir = File::from(fs::openat2(
         fs::CWD,
@@ -202,7 +226,7 @@ fn checked(path: &Path, identity: (u64, u64)) -> io::Result<File> {
         path.file_name().ok_or(io::ErrorKind::InvalidInput)?,
         AtFlags::SYMLINK_NOFOLLOW,
     )?;
-    if (st.st_dev, st.st_ino) != identity {
+    if Identity::of(&st) != identity {
         return Err(io::Error::other(Gone));
     }
     Ok(dir)
@@ -289,7 +313,7 @@ fn apply(step: &Step) -> io::Result<()> {
             crate::trash::put(
                 path.parent().unwrap(),
                 path.file_name().unwrap(),
-                identity.1,
+                identity.inode,
                 home,
             )
             .map(|_| ())

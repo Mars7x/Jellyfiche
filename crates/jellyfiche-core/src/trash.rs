@@ -418,10 +418,10 @@ pub fn restore(parent: &Path, name: &OsStr, inode: u64, home: &Path) -> io::Resu
     same(&dir, name, &source)?;
     same(&bin.info, &info, &pinned)?;
     crate::linux::rename_noreplace(&dir, name, &dest, target)?;
-    let metadata = source.metadata()?;
+    let metadata = sys::fstat(&source)?;
     crate::undo::record(crate::undo::Step::Trash {
         path: path.clone(),
-        identity: (metadata.dev(), metadata.ino()),
+        identity: crate::undo::Identity::of(&metadata),
         home: home.to_owned(),
     });
     (|| -> io::Result<()> {
