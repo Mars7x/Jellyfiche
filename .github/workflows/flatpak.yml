@@ -32,7 +32,11 @@ jobs:
       - name: Workspace tests
         run: cargo test --workspace --locked --no-fail-fast
       - name: Window tests
-        run: cargo test --locked -p jellyfiche --features ui-tests
+        # The sidebar tests scroll past the usual desktop folders. A bare
+        # runner has none, so its list would fit without a scrollbar.
+        run: |
+          mkdir -p "$HOME"/{Desktop,Documents,Downloads,Pictures,Music,Videos,Public,Templates,Projects}
+          cargo test --locked -p jellyfiche --features ui-tests
 
   flatpak:
     if: startsWith(github.ref, 'refs/heads/check-') == false
