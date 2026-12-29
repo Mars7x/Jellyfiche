@@ -95,7 +95,7 @@ pub(crate) fn settle() -> io::Result<()> {
     } = owed.unwrap_or_default();
     let settled = match each.len() > FEW {
         _ if failed => Err(io::Error::other(
-            "The drive couldn’t keep all that was written to it",
+            "The drive couldn't keep all that was written to it",
         )),
         true => drives.iter().try_for_each(|(_, on)| Ok(syncfs(on)?)),
         false => each.iter().try_for_each(|(_, what)| what.sync_all()),

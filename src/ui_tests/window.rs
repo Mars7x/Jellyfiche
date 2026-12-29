@@ -215,6 +215,19 @@ fn the_location_starts_from_home_as_a_house(cx: &mut TestAppContext) {
     });
 }
 
+/// Called what the sidebar calls it, not "/".
+#[skaera::test]
+fn the_location_names_the_filesystem(cx: &mut TestAppContext) {
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new("/usr".into(), w, c));
+    w.run_until_parked();
+    w.update(|_, c| {
+        let crumbs = browser.read(c).crumbs();
+        assert_eq!(crumbs[0].label, "Filesystem");
+        assert_eq!(crumbs[0].icon, Some("hard-drive"));
+        assert_eq!(crumbs[1].label, "usr");
+    });
+}
+
 #[skaera::test]
 fn the_location_sits_left_and_keeps_its_end_when_cut(cx: &mut TestAppContext) {
     use skaera::{px, size};

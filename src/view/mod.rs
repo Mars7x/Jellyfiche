@@ -949,6 +949,8 @@ impl Render for Browser {
         }
         let results = self.showing_results();
         if results && !self.search_status.is_empty() {
+            // With nothing found, the page itself says so.
+            let none = self.search_status == jellyfiche_core::search::matches(0);
             main = main.child(
                 div()
                     .id("search-status")
@@ -959,8 +961,9 @@ impl Render for Browser {
                     .text_size(skaera::widgets::text::SECONDARY.px())
                     .text_color(rgb(MUTED()))
                     .font_weight(FontWeight::NORMAL)
-                    .pb(px(8.))
-                    .child(self.search_status.clone()),
+                    .when(!none, |line| {
+                        line.pb(px(8.)).child(self.search_status.clone())
+                    }),
             );
         }
         let content = self.directory_content(results, lane, directory_focused, w, cx);

@@ -240,7 +240,9 @@ impl Browser {
 
     /// The Trash's own row under the header: emptying it, with something in it.
     pub(super) fn empty_trash_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        (self.is_trash(&self.here().path) && !self.entries.is_empty()).then(|| {
+        // Recent and a phone's list of places are over the folder last shown.
+        let over = self.here().recent || self.phone && self.browse_root;
+        (!over && self.is_trash(&self.here().path) && !self.entries.is_empty()).then(|| {
             div()
                 .flex()
                 .items_center()

@@ -40,7 +40,7 @@ impl Browser {
                 "Rename items",
                 self.batch
                     .as_ref()
-                    .map(|b| format!("{} chosen items", properties::grouped(b.items.len() as u64)))
+                    .map(|b| format!("{} items", properties::grouped(b.items.len() as u64)))
                     .unwrap_or_default(),
             ),
             Surface::Settings => ("Settings", String::new()),

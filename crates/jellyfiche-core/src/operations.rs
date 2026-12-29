@@ -22,10 +22,10 @@ pub const MOST_CHOSEN: usize = 1 << 14;
 /// Whether a job can take this many items, and why not.
 pub fn chosen(items: usize) -> io::Result<()> {
     match items {
-        0 => Err(io::Error::other("Nothing’s chosen")),
+        0 => Err(io::Error::other("Nothing's chosen")),
         1..=MOST_CHOSEN => Ok(()),
         _ => Err(io::Error::other(
-            "That’s more than 16,384 items. Take them in parts, or the folder they’re in.",
+            "That's more than 16,384 items. Take them in parts, or the folder they're in.",
         )),
     }
 }

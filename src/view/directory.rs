@@ -15,7 +15,7 @@ impl Browser {
                 ("Can't show this folder", "circle-alert", why)
             } else if self.status.is_empty() && !self.here().query.is_empty() {
                 (
-                    "No matches",
+                    "No results found",
                     "search",
                     "Nothing here has what you typed in its name.",
                 )

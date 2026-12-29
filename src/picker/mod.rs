@@ -1091,7 +1091,7 @@ impl Picker {
                 Ok(path) => s.go_to_place(Place::Folder(path), window, cx),
                 Err(error) => {
                     s.notice = Some(Notice::Trouble(
-                        "Couldn’t open the drive".into(),
+                        "Couldn't open the drive".into(),
                         crate::drives::describe(&error),
                     ));
                     cx.notify();
@@ -1206,7 +1206,7 @@ impl Picker {
                             }
                             _ => error.to_string(),
                         };
-                        let title = "Couldn’t make the folder".into();
+                        let title = "Couldn't make the folder".into();
                         s.notice = Some(Notice::Trouble(title, error));
                     }
                 }
@@ -1355,18 +1355,18 @@ fn unwritable(folder: &Path) -> Option<Notice> {
             let reason = match error {
                 rustix::io::Errno::NOENT => "The folder is gone.".into(),
                 rustix::io::Errno::ACCESS | rustix::io::Errno::ROFS => {
-                    "You can’t change what’s in this folder.".into()
+                    "You can't change what's in this folder.".into()
                 }
                 error => error.to_string(),
             };
-            Notice::Trouble(format!("Couldn’t save in {name}"), reason)
+            Notice::Trouble(format!("Couldn't save in {name}"), reason)
         })
 }
 fn save_check(path: &Path) -> Result<Vec<PathBuf>, Notice> {
     if let Ok(meta) = path.metadata() {
         if meta.is_dir() {
             return Err(Notice::Trouble(
-                "Couldn’t save the file".into(),
+                "Couldn't save the file".into(),
                 "A folder there already has that name.".into(),
             ));
         }

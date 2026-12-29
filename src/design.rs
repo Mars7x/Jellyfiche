@@ -464,6 +464,7 @@ impl AssetSource for Assets {
             "windows" => include_bytes!("../assets/windows.svg"),
             "ten-back" => include_bytes!("../assets/ten-back.svg"),
             "ten-on" => include_bytes!("../assets/ten-on.svg"),
+            "keyboard" => include_bytes!("../assets/keyboard.svg"),
             "split-view" => include_bytes!("../assets/split-view.svg"),
             // The rest are Skaera's.
             _ => return skaera::widgets::icons::Assets.load(shared_icon(path)),

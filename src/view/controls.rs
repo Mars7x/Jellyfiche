@@ -209,6 +209,8 @@ impl Browser {
                     (device.name.clone(), Some(icon))
                 } else if index == 0 && path == self.home {
                     ("Home".into(), Some("house"))
+                } else if path.as_os_str() == "/" {
+                    ("Filesystem".into(), Some("hard-drive"))
                 } else {
                     (label(path.file_name().unwrap_or(path.as_os_str())), None)
                 };

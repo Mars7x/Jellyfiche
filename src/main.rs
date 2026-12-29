@@ -2515,7 +2515,7 @@ impl Browser {
         };
         save_after_others(move || {
             if let Err(error) = preferences::save_window_size(&path, size) {
-                eprintln!("Could not save window size: {error}");
+                eprintln!("Couldn't save window size: {error}");
             }
         });
     }
@@ -2528,7 +2528,7 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         let Some(path) = self.settings_path.clone() else {
-            let missing = "Could not save settings — Settings location unavailable";
+            let missing = "Couldn't save settings — Settings location unavailable";
             self.open(Surface::Notice(missing.into()), w, cx);
             return;
         };
@@ -2562,7 +2562,7 @@ impl Browser {
                     }
                 }
                 Err(e) => {
-                    s.trouble = Some(format!("Could not save settings — {e}"));
+                    s.trouble = Some(format!("Couldn't save settings — {e}"));
                     cx.notify();
                 }
             });
@@ -4225,7 +4225,7 @@ fn main() {
                         browser.show_extensions = browser.preferences.show_extensions;
                     }
                     Err(err) => browser.open(
-                        Surface::Notice(format!("Could not read settings — {err}")),
+                        Surface::Notice(format!("Couldn't read settings — {err}")),
                         w,
                         cx,
                     ),

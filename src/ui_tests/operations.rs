@@ -859,3 +859,36 @@ fn what_was_skipped_is_listed_and_tried_again(cx: &mut TestAppContext) {
     until(w, |w| w.update(|_, c| !browser.read(c).busy));
     assert_eq!(fs::read(to.join("photos/b.sock")).unwrap(), b"mended");
 }
+
+/// Recent is shown over the folder it was opened from: from the Trash, its
+/// button to empty it stays behind.
+#[skaera::test]
+fn recent_opened_from_the_trash_has_no_empty_trash(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("Trash");
+    let item = root.path().join("discard");
+    fs::write(&item, b"data").unwrap();
+    use std::os::unix::fs::MetadataExt;
+    let files = crate::trash::put(
+        root.path(),
+        std::ffi::OsStr::new("discard"),
+        fs::metadata(&item).unwrap().ino(),
+        &home,
+    )
+    .unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| {
+        let mut browser = Browser::new(files, w, c);
+        browser.trash_home = Some(home);
+        browser.animations = false;
+        browser
+    });
+    until(w, |w| w.debug_bounds("empty-trash-action").is_some());
+    w.update(|_, c| {
+        browser.update(c, |s, c| {
+            s.here_mut().recent = true;
+            c.notify();
+        })
+    });
+    w.run_until_parked();
+    assert!(w.debug_bounds("empty-trash-action").is_none());
+}

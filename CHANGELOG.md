@@ -18,6 +18,10 @@ year, month, day.
 - Other Flatpak apps' folders show in `.var/app`. Their recent files show in Recent too.
 - What you put in the trash from there goes to your own trash.
 - At phone width, messages and the name of what's chosen sit just above the floating tabs.
+- Recent no longer shows "Empty Trash" when you come to it from the trash.
+- The filesystem is called that in the location bar, as it is in the sidebar.
+- In the main menu, "Keyboard shortcuts" and "Split view" have icons of their own.
+- A search that finds nothing says so once, and messages are worded alike throughout.
 
 ## 2026.12.27
 

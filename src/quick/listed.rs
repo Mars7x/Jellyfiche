@@ -154,7 +154,7 @@ pub(super) fn read(path: &Path, directory: bool) -> Option<Made> {
     let nothing = |why: &str| Made::Nothing("No preview", why.to_owned());
     if directory {
         return Some(match inside::folder(path) {
-            Ok(inside) if inside.rows.is_empty() => Made::Nothing("Empty folder", String::new()),
+            Ok(inside) if inside.rows.is_empty() => Made::Nothing("Folder is empty", String::new()),
             Ok(inside) => Made::Rows(Box::new(Rows::new(inside))),
             Err(error) => nothing(&error.to_string()),
         });
