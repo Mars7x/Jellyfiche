@@ -54,6 +54,7 @@ use transition::page_layer;
 
 use super::*;
 use design::*;
+use skaera::widgets::navigation::floating_room;
 use skaera::widgets::{
     EdgeShadow, NavigationPage, OverlaySplitView, PasswordEntry, RadioRow, SearchBar, SearchEntry,
     StatusPage, ToolbarView,
@@ -808,7 +809,14 @@ impl Render for Browser {
         if moving {
             skaera::widgets::motion::next_frame(w);
         }
-        let foot = (foot < 1.).then(|| px(header_height(self.touch) * foot.max(0.)));
+        let room_for_tabs = floating_room(w);
+        self.foot_room = if phone {
+            room_for_tabs * foot.clamp(0., 1.)
+        } else {
+            0.
+        };
+        // How far down they are on their way.
+        let sunk = px(room_for_tabs * (1. - foot));
         // At phone width before anything has been opened, the window starts
         // on Browse's list of places, where a phone's file app starts. Once it
         // has shown a folder wider, narrowing it stays in that folder.
@@ -1019,12 +1027,10 @@ impl Render for Browser {
         }
         if let Some((outer, shell)) = phone_outer.zip(shell) {
             // At phone width, the page, its header and all, which comes and
-            // goes as a whole, and the tabs along the foot, with the edge
-            // every tab bar has while the page runs on beneath.
-            let edge = self.tab_bar_edge(w);
+            // goes as a whole, and the tabs floating over its foot.
             let page = page_layer().child(outer).child(self.page_stack(main, fade));
             let page = self.swiped(page, slide, room, window_corner, w, cx);
-            let tabs = self.tab_bar(window_corner, cx);
+            let tabs = self.tab_bar(cx).relative().top(sunk);
             main = shell.child(out_over_margins(
                 toolbar_view("phone-view")
                     .content(
@@ -1036,21 +1042,21 @@ impl Render for Browser {
                             .px(px(MARGIN))
                             .child(page),
                     )
-                    .bottom_bar(
-                        div()
-                            .flex_none()
-                            .flex()
-                            .flex_col()
-                            .px(px(MARGIN))
-                            .when_some(foot, |el, foot| el.h(foot).overflow_hidden())
-                            .child(tabs),
-                    )
-                    .bottom_shadow(EdgeShadow::Strength(edge)),
+                    .floating_bar(tabs),
             ));
-        } else if let Some(foot) = foot.filter(|foot| *foot > px(0.)) {
-            let tabs = self.tab_bar(px(0.), cx);
-            let tabs = skaera::widgets::motion::layer(tabs).inert(true);
-            main = main.child(div().flex_none().h(foot).overflow_hidden().child(tabs));
+        } else if foot > 0. {
+            // Widened past a phone's width, they sink out of it.
+            let tabs = skaera::widgets::motion::layer(self.tab_bar(cx)).inert(true);
+            main = main.relative().child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .h(px(room_for_tabs))
+                    .overflow_hidden()
+                    .child(div().relative().top(sunk).child(tabs)),
+            );
         }
         let pane_slot = shown_pane
             .zip(pane_w)
@@ -1107,7 +1113,6 @@ impl Render for Browser {
         // own, for Tab to reach their buttons.
         let tabs = match &self.quick {
             Some(quick) if quick_shown => quick.read(cx).foot_room(),
-            _ if phone => header_height(self.touch),
             _ => 0.,
         };
         root = root.child(

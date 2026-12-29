@@ -87,7 +87,8 @@ fn modal_shortcuts_and_virtual_layout(cx: &mut TestAppContext) {
             if phone {
                 let tabs = window.debug_bounds("tab-bar").expect("tabs at phone width");
                 let height = window.update(|win, _| win.viewport_size().height);
-                assert_eq!(tabs.bottom(), height);
+                // Floating over the page's foot.
+                assert!(tabs.bottom() < height && tabs.bottom() > height - px(40.));
             } else {
                 assert!(window.debug_bounds("tab-bar").is_none());
             }

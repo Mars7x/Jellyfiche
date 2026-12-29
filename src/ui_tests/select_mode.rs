@@ -293,13 +293,6 @@ fn at_phone_width_the_mode_takes_the_header_and_the_tab_bar(cx: &mut TestAppCont
         })
     });
     until(w, |w| w.debug_bounds("entry-a.png").is_some());
-    // The chosen tab has the same room beside it as under it.
-    let tabs = w.debug_bounds("tab-bar").unwrap();
-    let browse = w.debug_bounds("tab-browse").unwrap();
-    assert_eq!(
-        tabs.right() - browse.right(),
-        tabs.bottom() - browse.bottom()
-    );
     w.update(|_, c| {
         browser.update(c, |s, c| {
             let a = s
@@ -325,7 +318,7 @@ fn at_phone_width_the_mode_takes_the_header_and_the_tab_bar(cx: &mut TestAppCont
     );
     let fold = w.debug_bounds("page-search-fold").unwrap();
     assert!(fold.size.height < skaera::px(1.), "{fold:?}");
-    // The actions where the tabs were, nothing floating over the files.
+    // The actions where the tabs were, with no other bar.
     let tabs = w.debug_bounds("tab-bar").unwrap();
     assert!(w.debug_bounds("tab-browse").is_none());
     let copy = w.debug_bounds("select-copy").expect("the actions");

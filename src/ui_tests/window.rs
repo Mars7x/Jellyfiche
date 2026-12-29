@@ -433,8 +433,8 @@ fn at_phone_width_pages_slide_in_and_the_tabs_edge_shows_over_content(cx: &mut T
     });
     w.update(|_, c| browser.update(c, |_, c| c.notify()));
     w.run_until_parked();
-    // The folder runs on under the tabs: the header's edge lies along them.
-    assert!(w.debug_bounds("phone-view-bottom-shadow").is_some());
+    // The folder runs on under the tabs, which float: no edge along them.
+    assert!(w.debug_bounds("phone-view-bottom-shadow").is_none());
     let title = w.debug_bounds("page-title").unwrap();
     let tile = w.debug_bounds("entry-file-00").unwrap();
     let mut clock = TestClock::freeze();
@@ -494,41 +494,12 @@ fn at_phone_width_pages_slide_in_and_the_tabs_edge_shows_over_content(cx: &mut T
     // files are there.
     clock.advance(600);
     until(w, |w| w.debug_bounds("entry-file-00").is_some());
-    // Scrolled to its end, the edge along the tabs fades out, as the
-    // header's does, rather than going at once.
-    for _ in 0..2 {
-        clock.advance(600);
-        w.update(|_, c| browser.update(c, |_, c| c.notify()));
-        w.run_until_parked();
-    }
-    let edge =
-        |w: &mut VisualTestContext| w.update(|_, c| browser.read(c).tab_edge.borrow().sample().0);
-    assert!(edge(w) > 0.99, "{}", edge(w));
-    w.update(|_, c| {
-        browser.update(c, |s, c| {
-            let handle = s.here().scroll.0.borrow().base_handle.clone();
-            let end = handle.max_offset().height;
-            handle.set_offset(skaera::point(px(0.), -end));
-            c.notify()
-        })
-    });
-    w.run_until_parked();
-    clock.advance(60);
-    w.update(|_, c| browser.update(c, |_, c| c.notify()));
-    w.run_until_parked();
-    let fading = edge(w);
-    assert!(fading > 0.05 && fading < 0.95, "{fading}");
-    clock.advance(400);
-    w.update(|_, c| browser.update(c, |_, c| c.notify()));
-    w.run_until_parked();
-    assert!(edge(w) < 0.01, "{}", edge(w));
     drop(clock);
 }
 #[skaera::test]
-fn browse_at_phone_width_keeps_its_scrollbar_inside_and_its_tabs_edge_fades(
+fn browse_at_phone_width_keeps_its_scrollbar_inside_and_scrolls_clear_of_its_tabs(
     cx: &mut TestAppContext,
 ) {
-    use super::browser::TestClock;
     use skaera::px;
     let root = tempfile::tempdir().unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
@@ -548,43 +519,11 @@ fn browse_at_phone_width_keeps_its_scrollbar_inside_and_its_tabs_edge_fades(
         .debug_bounds("browse-scrollbar")
         .expect("the list scrolls");
     assert!(bar.right() <= px(390.), "{bar:?}");
-    let edge =
-        |w: &mut VisualTestContext| w.update(|_, c| browser.read(c).tab_edge.borrow().sample().0);
-    assert!(edge(w) > 0.99, "{}", edge(w));
-    let mut clock = TestClock::freeze();
-    w.update(|_, c| {
-        browser.update(c, |s, c| {
-            s.animations = true;
-            let handle = s.browse_scroll.handle.clone();
-            let end = handle.max_offset().height;
-            handle.set_offset(skaera::point(px(0.), -end));
-            c.notify()
-        })
-    });
-    w.run_until_parked();
-    // It's under way at once: a few frames in, it has visibly begun.
-    clock.advance(30);
-    w.update(|_, c| browser.update(c, |_, c| c.notify()));
-    w.run_until_parked();
-    let begun = 1. - edge(w);
-    assert!(begun > 0.15, "{begun}");
-    clock.advance(30);
-    w.update(|_, c| browser.update(c, |_, c| c.notify()));
-    w.run_until_parked();
-    let fading = edge(w);
-    assert!(fading > 0.05 && fading < 0.95, "{fading}");
-    // Still well under way a tenth of a second in: it fades, rather than
-    // popping out in a frame or two.
-    clock.advance(50);
-    w.update(|_, c| browser.update(c, |_, c| c.notify()));
-    w.run_until_parked();
-    let midway = edge(w);
-    assert!(midway > 0.2 && midway < 0.8, "{midway}");
-    clock.advance(400);
-    w.update(|_, c| browser.update(c, |_, c| c.notify()));
-    w.run_until_parked();
-    assert!(edge(w) < 0.01);
-    drop(clock);
+    // The tabs float over it, and the last of it is clear of them at its end.
+    let list = w.debug_bounds("browse-page").unwrap();
+    let tabs = w.debug_bounds("tab-bar").unwrap();
+    assert!(list.bottom() > tabs.bottom(), "{list:?} {tabs:?}");
+    w.update(|_, c| assert!(px(browser.read(c).foot_room) > list.bottom() - tabs.top()));
 }
 #[skaera::test]
 fn a_press_on_a_scrollbar_track_glides_to_where_it_was_made(cx: &mut TestAppContext) {

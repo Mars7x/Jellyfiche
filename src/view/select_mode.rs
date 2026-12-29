@@ -5,6 +5,8 @@
 //! of actions rises from the bottom.
 use super::*;
 use crate::motion;
+use skaera::widgets::navigation::floating_palette;
+use skaera::widgets::style::radius;
 
 /// The circle on a grid item, and on a list row's picture.
 const CIRCLE: f32 = 22.;
@@ -260,6 +262,8 @@ impl Browser {
             "select-done" => "Done",
             _ => "More",
         });
+        // The actions at phone width have the ends of the pill they're in.
+        let round = self.phone && !matches!(id, "select-done" | "select-all");
         let button = skaera::widgets::Button::new(id)
             .size(if text.is_some() {
                 skaera::widgets::ButtonSize::Medium
@@ -268,6 +272,7 @@ impl Browser {
             })
             .icon(name)
             .touch(self.touch)
+            .when(round, |button| button.pill())
             .map(|button| match text {
                 Some(text) => button.label(text),
                 None => button.label(label),
@@ -285,7 +290,8 @@ impl Browser {
             // A press on it is its own: the header behind doesn't move the
             // window, nor the page let go of what's picked.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        self.ring.control(button, id.into(), RADIUS_BUTTON, cx)
+        let corners = if round { radius::PILL } else { RADIUS_BUTTON };
+        self.ring.control(button, id.into(), corners, cx)
     }
 
     /// The header in selection mode, in the location's place: done, how many
@@ -340,9 +346,9 @@ impl Browser {
     /// it rises: below the last item, so the bar never covers it, and kept
     /// clear when the keyboard brings an item into view.
     pub(crate) fn selection_bar_room(&self) -> f32 {
-        // At phone width the actions are docked, over nothing.
+        // At phone width the actions are in the tabs' place.
         if self.phone {
-            return 0.;
+            return self.foot_room;
         }
         let (shown, _) = self.select_shown();
         // The pills, the bar's padding and edge, and its gap above the
@@ -394,9 +400,11 @@ impl Browser {
         } else {
             Cmd::TrashItems(None)
         };
-        // The floating bar is raised; docked, they're on the page.
         let style = skaera::widgets::Style::current();
-        let style = &if docked { style } else { style.raised() };
+        let style = &match docked {
+            true => floating_palette(&style),
+            false => style.raised(),
+        };
         let (shown, _) = self.select_shown();
         let grow = |pill: Stateful<Div>| {
             if docked {

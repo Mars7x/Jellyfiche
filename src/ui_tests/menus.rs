@@ -702,11 +702,12 @@ fn about_pages_slide_under_a_stationary_close_button(cx: &mut TestAppContext) {
         // As a sheet it takes a little longer than a dialog.
         tick(w, &mut clock, 500);
         let bounds = w.debug_bounds("about").unwrap();
-        let close = w.debug_bounds("about-close").unwrap();
-        assert!(
-            close.center().x > bounds.right() - px(48.)
-                && close.center().y < bounds.top() + px(48.)
-        );
+        // A sheet has no close button: it's pulled down.
+        let close = w.debug_bounds("about-close");
+        assert_eq!(close.is_none(), width < 400.);
+        assert!(close.is_none_or(|close| {
+            close.center().x > bounds.right() - px(48.) && close.center().y < bounds.top() + px(48.)
+        }));
         let home = w.debug_bounds("about-main").unwrap();
         dispatch(w, Cmd::AboutPage(Some(AboutPage::Credits)));
         tick(w, &mut clock, 65);
@@ -720,14 +721,16 @@ fn about_pages_slide_under_a_stationary_close_button(cx: &mut TestAppContext) {
         assert!(forward.left() > home.left() && forward.left() < bounds.right());
         assert_eq!(w.debug_bounds("about-main").unwrap().left(), home.left());
         // The page's own close button comes with it.
-        assert!(w.debug_bounds("about-close").unwrap().left() > close.left());
+        if let Some(close) = close {
+            assert!(w.debug_bounds("about-close").unwrap().left() > close.left());
+        }
         dispatch(w, Cmd::AboutPage(None));
         assert_eq!(forward, w.debug_bounds("about-page-Credits").unwrap());
         // It turns round, rather than jumping back.
         tick(w, &mut clock, 130);
         assert!(w.debug_bounds("about-page-Credits").unwrap().left() > forward.left());
         tick(w, &mut clock, 600);
-        assert_eq!(close, w.debug_bounds("about-close").unwrap());
+        assert_eq!(close, w.debug_bounds("about-close"));
         assert_eq!(Some(home), w.debug_bounds("about-main"));
         assert!(w.debug_bounds("about-page-Credits").is_none());
         dispatch(w, Cmd::Close);

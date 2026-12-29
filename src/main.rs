@@ -1073,8 +1073,6 @@ struct Browser {
     browse_scroll: view::Scroll,
     /// The header's edge over Browse's scrolled list.
     browse_edge: std::cell::RefCell<motion::VisibilityFade>,
-    /// The edge over the tab bar, with a page's content running under it.
-    tab_edge: std::cell::RefCell<motion::VisibilityFade>,
     /// The free space Browse shows, by mount point, what it was measured
     /// for, and the measuring.
     browse_free: HashMap<PathBuf, u64>,
@@ -1147,6 +1145,8 @@ struct Browser {
     tab_room: view::TabRoom,
     /// How much of the tabs at a phone's foot shows.
     foot: skaera::widgets::motion::Glide,
+    /// The room a page keeps at its end for them to float over it.
+    foot_room: f32,
     loading_feedback: Option<Task<()>>,
     /// A folder's first listing is under way (from opening it until it's
     /// done): a change the watcher sees meanwhile is looked at once it's
@@ -1633,7 +1633,6 @@ impl Browser {
             browse_base: 0,
             browse_scroll: Default::default(),
             browse_edge: std::cell::RefCell::new(motion::VisibilityFade::edge()),
-            tab_edge: std::cell::RefCell::new(motion::VisibilityFade::edge()),
             browse_free: HashMap::new(),
             browse_free_for: Vec::new(),
             browse_free_task: None,
@@ -1665,6 +1664,7 @@ impl Browser {
             leaving_pane: None,
             tab_room: Default::default(),
             foot: skaera::widgets::motion::Glide::new(0.),
+            foot_room: 0.,
             loading_feedback: None,
             listing: false,
             rescan_after_listing: false,

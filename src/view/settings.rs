@@ -9,6 +9,7 @@
 use super::*;
 use crate::{places::STANDARD, preferences::SortOrder, sorting::Sort};
 use skaera::widgets::motion::{MOVE, Phase, Track, ease_in_out};
+use skaera::widgets::navigation::FloatingRoom;
 use skaera::widgets::preferences::{GROUP_GAP, PageTab};
 use skaera::widgets::{
     ActionRow, Button, ButtonRow, ButtonSize, ComboRow, Footnote, PreferencesDialog,
@@ -509,13 +510,14 @@ impl Browser {
             .min_h_0()
             .px(px(SPACE_XL))
             .child(div().flex().flex_col().gap(px(GROUP_GAP)).children(groups))
-            // The page's bottom spacing, inside the scroll.
+            // The page's bottom spacing, inside the scroll, and room for a sheet's tabs.
             .child(
                 div()
                     .flex_none()
                     .h(px(SPACE_XL))
                     .debug_selector(|| "settings-end".into()),
-            );
+            )
+            .child(FloatingRoom);
         let content = self.dialog_page(scroll);
         let pages = self.settings_pages();
         let shown = pages.iter().position(|p| *p == page).unwrap_or(0);
@@ -533,9 +535,8 @@ impl Browser {
             )
             .shown(shown)
             .content(content)
-            // Scrolled, the content passes under the title, and at phone
-            // width runs on over the tabs, with the shadows every page's
-            // header and tab bar cast (Skaera's `ToolbarView`).
+            // Scrolled, the content passes under the title, with the shadow every
+            // page's header casts (Skaera's `ToolbarView`), and under the tabs.
             .scroll(&self.dialog_scroll.handle)
             .on_page(move |index: &usize, w, cx| {
                 if let Some(page) = tabs.get(*index) {

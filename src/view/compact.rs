@@ -4,7 +4,9 @@
 //! back button, its name centred in the header, and a field to search it.
 use super::*;
 use skaera::widgets::navigation::{PageTransition, back_button, page_title};
-use skaera::widgets::{NavigationPage, NavigationView, ViewSwitcherBar, ViewSwitcherItem};
+use skaera::widgets::{
+    ActionBar, NavigationPage, NavigationView, ViewSwitcherBar, ViewSwitcherItem,
+};
 
 /// The page a slide leaves: drawn from what it showed, as it was.
 pub(crate) enum OldPage {
@@ -492,7 +494,7 @@ impl Browser {
                     .flex_1()
                     .min_h_0()
                     .px(px(MARGIN))
-                    .pb(px(SPACE_L))
+                    .pb(px(SPACE_L.max(self.foot_room)))
                     .child(self.browse_sections(cx)),
             )
             // In the margin at the window's edge, as Recent's is.
@@ -574,26 +576,8 @@ impl Browser {
         strength
     }
 
-    /// How strong the edge along the tab bar's top is: easing in and out
-    /// as the header's does, while the page shown runs on beneath.
-    pub(super) fn tab_bar_edge(&self, w: &mut Window) -> f32 {
-        let handle = self.page_scroll();
-        let most = f32::from(handle.max_offset().height);
-        let edge = handle.offset_as(move |at| header_edge(most + f32::from(at.y)));
-        let mut fade = self.tab_edge.borrow_mut();
-        fade.retarget(edge, self.animations);
-        let (strength, moving) = fade.sample();
-        if moving {
-            w.request_animation_frame();
-        }
-        strength
-    }
-
-    /// The tabs along the window's bottom, Recent and Browse, on the page's
-    /// colour: the one shown is a selected control, as the sidebar marks
-    /// where you are. With the page running on under it, the header's edge
-    /// shows along its top (`tab_bar_edge`, cast by the phone's page view).
-    pub(super) fn tab_bar(&self, corner: Pixels, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The tabs floating over the page's foot, Recent and Browse.
+    pub(super) fn tab_bar(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let recent = self.here().recent;
         // In selection mode the tabs give way to the actions on what's
         // picked, in their place rather than over the files.
@@ -639,21 +623,19 @@ impl Browser {
                     tab.debug_selector(move || id.into())
                 })
         });
+        let bar = match switcher {
+            Some(switcher) => switcher.into_any_element(),
+            None => ActionBar::new("tab-actions")
+                .label("Selection")
+                .pill(true)
+                .children(actions)
+                .build(&skaera::widgets::Style::current())
+                .into_any_element(),
+        };
         div()
             .id("tab-bar")
             .debug_selector(|| "tab-bar".into())
-            .flex_none()
-            .h(px(header_height(self.touch)))
-            .mx(px(-MARGIN))
-            // The tabs keep their own room, the same on every side.
-            .when(self.select, |bar| bar.px(px(MARGIN)))
-            .flex()
-            .items_center()
-            .gap(px(SPACE_S))
-            .relative()
-            .bg(rgb(MAIN()))
-            .rounded_b(corner)
-            .children(actions)
-            .children(switcher)
+            .w_full()
+            .child(bar)
     }
 }

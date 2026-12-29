@@ -647,13 +647,13 @@ fn settings_shows_one_page_at_a_time_from_its_side_list(cx: &mut TestAppContext)
     let empty = w.debug_bounds("recent-hidden-empty").unwrap();
     let add = w.debug_bounds("recent-hidden-add-first").unwrap();
     assert!(empty.contains(&add.center()));
-    // At phone width, the pages are tabs along the sheet's bottom.
+    // At phone width, the pages are tabs floating over the sheet's bottom.
     w.cx.simulate_window_resize(window, skaera::size(skaera::px(480.), skaera::px(700.)));
     w.run_until_parked();
     let tabs = w.debug_bounds("settings-nav").unwrap();
     let sheet = w.debug_bounds("settings").unwrap();
-    assert_eq!(tabs.size.width, sheet.size.width);
-    assert!(sheet.bottom() - tabs.bottom() < skaera::px(1.));
+    assert!(tabs.left() > sheet.left() && tabs.right() < sheet.right());
+    assert!(tabs.bottom() < sheet.bottom());
 }
 #[skaera::test]
 fn a_settings_row_stays_plain_under_the_pointer_and_its_button_lights_up(cx: &mut TestAppContext) {
@@ -736,10 +736,11 @@ fn settings_at_phone_width_rises_as_a_sheet_with_its_pages_along_the_bottom(
     assert!(tall < 700. - SHEET_GAP - 100.);
     assert_eq!((sheet.left(), sheet.right()), (px(0.), px(330.)));
     assert_eq!(sheet.bottom(), px(700.));
-    // Its pages are tabs along its bottom, under the page shown.
+    // Its pages are tabs floating over the foot of the page shown.
     let tabs = w.debug_bounds("settings-nav").unwrap();
     let page = w.debug_bounds("settings-content").unwrap();
-    assert!(tabs.top() >= page.bottom() && tabs.bottom() <= sheet.bottom());
+    assert_eq!(page.bottom(), sheet.bottom());
+    assert!(tabs.top() > page.top() && tabs.bottom() < sheet.bottom());
     let display = w.debug_bounds("settings-page-display").unwrap();
     assert!(tabs.contains(&display.center()));
     // Display offers only the remaining switches.

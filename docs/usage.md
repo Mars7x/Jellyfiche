@@ -97,7 +97,7 @@ in the main menu. Do the same again to close it.
 
 In a narrow window, Jellyfiche works like a file app on a phone:
 
-- Two tabs run along the bottom: Recent and Browse. Browse starts with your
+- Two tabs float along the bottom: Recent and Browse. Browse starts with your
   places.
 - Each folder fills the window, with Back at the top left and a search field
   above the files.
