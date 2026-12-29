@@ -401,7 +401,8 @@ going. It ends with the window.
 ### The Flatpak
 
 It's built offline from `packaging/flatpak/cargo-sources.json`. Run
-`python3 scripts/sync-cargo-sources.py` whenever `Cargo.lock` changes.
+`flatpak-sources` whenever `Cargo.lock` changes. It's a tool of Skaera's, installed with
+`cargo install --git https://github.com/Mars7x/Skaera flatpak-sources`.
 
 Inside its sandbox, much is the same: Home, `/media`, `/mnt` and `/run/media`. What
 isn't is in `crates/jellyfiche-core/src/outside.rs`, and does nothing otherwise:

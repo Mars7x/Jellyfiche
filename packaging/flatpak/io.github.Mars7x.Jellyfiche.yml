@@ -1,6 +1,6 @@
 # Jellyfiche as a Flatpak, the way it's packaged. scripts/install-flatpak.sh
 # builds and installs it. cargo-sources.json comes from Cargo.lock: run
-# scripts/sync-cargo-sources.py whenever the lock changes.
+# Skaera's flatpak-sources whenever the lock changes.
 id: io.github.Mars7x.Jellyfiche
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
