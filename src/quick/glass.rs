@@ -1,6 +1,5 @@
 //! The glass the quick view's controls are made of: the picture behind them,
-//! blurred. With the panels opened from them, which are Skaera's, it's the only blur in
-//! Jellyfiche (docs/design.md).
+//! blurred by the same amount as floating tabs and the panels opened from here.
 use skaera::{Div, Rgba, div, prelude::*, px, rgba};
 
 pub(super) const RIM: u32 = 0xffffff1c;
@@ -13,6 +12,7 @@ pub(super) fn glass(radius: f32) -> Div {
 }
 /// The same, only so much of it there.
 pub(super) fn seen(radius: f32, seen: f32) -> Div {
+    let solid = skaera::widgets::Style::with_current(|style| style.high_contrast);
     let colour = |hex: u32| -> Rgba {
         let whole: Rgba = rgba(hex);
         Rgba {
@@ -24,8 +24,8 @@ pub(super) fn seen(radius: f32, seen: f32) -> Div {
         // What's pressed on it isn't a press on the picture.
         .occlude()
         .rounded(px(radius))
-        .when(seen > 0., |pane| pane.backdrop_blur(px(22. * seen)))
-        .bg(colour(TINT))
+        .when(!solid && seen > 0., |pane| skaera::widgets::style::frost(pane, seen))
+        .bg(colour(if solid { TINT | 0xff } else { TINT }))
         .border_1()
         .border_color(colour(RIM))
 }

@@ -123,8 +123,7 @@ named one, a dot between words, or an icon that doesn't ship.
 
 - The file is all there is: edge to edge, on plain black, in the light theme too.
 - Its controls, and the panel and menus they open, are on blurred glass, so they can
-  be read over any picture. This is
-  the only blur in Jellyfiche. They fade a moment after the last move, and once a
+  be read over any picture. The blur matches the floating tabs. They fade a moment after the last move, and once a
   video plays, unless one is in use.
 - Pixel art is enlarged with its squares sharp.
 - Over a PDF's white paper the glass is darker, so its white words can still be read.
