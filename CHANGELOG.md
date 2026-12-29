@@ -11,9 +11,9 @@ year, month, day.
   pill.
 - On a phone, Back, Sort and the menu are round buttons at the top of the page.
 - Sideways swipes no longer scroll a page up or down.
-- On a phone, Recent and Browse come in from their tab’s side. Tapping Browse again slides back
-  to its list.
-- Settings’ pages come in from their tab’s side.
+- On a phone, Recent and Browse slide side by side, as their tabs are. Tapping Browse again
+  slides back to its list.
+- Settings’ pages slide the same way.
 - Titles and headings all have the same weight.
 - The app icon has a taller page with clearer lines, and simpler drawings where it’s small.
 
