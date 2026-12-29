@@ -64,6 +64,8 @@ fn navigate_large_directory_by_keyboard(cx: &mut TestAppContext) {
     until(w, |w| {
         w.update(|_, c| browser.read(c).entries.len() == 50_000)
     });
+    // What a key takes, not how long the movement it starts goes on.
+    w.update(|_, c| browser.update(c, |s, _| s.animations = false));
     for trial in 0..16 {
         w.simulate_keystrokes("end");
         w.run_until_parked();
