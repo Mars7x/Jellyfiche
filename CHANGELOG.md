@@ -19,6 +19,9 @@ year, month, day.
 
 ### Fixed
 
+- On a touchscreen the scrollbar widens as soon as you touch it. You can drag it
+  straight away, with one pulse when you take hold.
+
 - On drives that can’t rename safely, Jellyfiche uses a hard link or stops. It could
   previously replace a file another app had just created.
 - When moving by hard link, Jellyfiche waits for the new name to reach the drive
