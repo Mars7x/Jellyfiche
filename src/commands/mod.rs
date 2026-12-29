@@ -272,6 +272,17 @@ impl Browser {
             Cmd::MaximizeWindow => w.zoom_window(),
             Cmd::CloseWindow => self.close_window(w, cx),
             Cmd::EmptyTrash => self.empty_trash(w, cx),
+            Cmd::RunProgram(path, file) => {
+                self.close(w);
+                match platform::run_program(&file, &path) {
+                    Ok(()) => self.note_opened(path, cx),
+                    Err(error) => self.open(Surface::Notice(error.to_string()), w, cx),
+                }
+            }
+            Cmd::MountImage(path) => {
+                self.close(w);
+                self.open_image(path, w, cx);
+            }
             Cmd::ConfirmEmpty(plan) => self.confirm_empty_trash(plan, w, cx),
             Cmd::Resolve(transfer, conflict) => self.resolve_transfer(transfer, conflict, w, cx),
             Cmd::Eject(id) => self.eject_drive(id, w, cx),
@@ -571,7 +582,7 @@ impl Browser {
                 if !matches!(self.surface, Some(Surface::Search)) {
                     self.close(w);
                 }
-                self.launch(e, ask, cx);
+                self.launch(e, ask, w, cx);
             }
             Cmd::Close => self.close(w),
             Cmd::SortMenu => self.open_menu(MenuOf::Sort, MenuAt::Button("sort"), cx),

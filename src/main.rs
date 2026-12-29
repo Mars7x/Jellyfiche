@@ -255,6 +255,8 @@ enum Cmd {
     ToggleSearch,
     EmptyTrash,
     ConfirmEmpty(Arc<trash::EmptyPlan>),
+    RunProgram(PathBuf, Arc<std::fs::File>),
+    MountImage(PathBuf),
     /// Carries out a transfer that waited on a name clash, with the choice made.
     Resolve(Arc<Transfer>, operations::Conflict),
     /// Unmounts the drive holding this volume.
@@ -304,6 +306,8 @@ enum Surface {
     /// or keep the window.
     CloseBusy,
     EmptyTrash(Arc<trash::EmptyPlan>),
+    Program(PathBuf, Arc<std::fs::File>),
+    Image(PathBuf),
     /// Names in the destination that a transfer would clash with.
     Conflict(Arc<Transfer>, Arc<[OsString]>),
     /// An item that the job with this id couldn't take: whether to leave it
@@ -3065,8 +3069,8 @@ impl Browser {
             }
         }));
     }
-    fn launch(&mut self, e: Entry, ask: bool, cx: &mut Context<Self>) {
-        self.launch_path(self.here().path.join(e.name), e.inode, ask, cx)
+    fn launch(&mut self, e: Entry, ask: bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.launch_path(self.here().path.join(e.name), e.inode, ask, w, cx)
     }
     /// Extracts the archive at `path` beside it, with `password` where one
     /// was asked for. One that's encrypted asks for its password, again if
@@ -3149,35 +3153,41 @@ impl Browser {
             self.extract_archive(path, inode, None, w, cx);
         } else if !self.viewing_trash() && path.file_name().is_some_and(file_types::disk_image) {
             // A disk image is attached and mounted, and opens like a drive.
-            self.open_image(path, w, cx);
+            self.open(Surface::Image(path), w, cx);
         } else {
-            self.launch_path(path, inode, false, cx);
+            self.launch_path(path, inode, false, w, cx);
         }
     }
-    fn launch_path(&mut self, path: PathBuf, inode: u64, ask: bool, cx: &mut Context<Self>) {
-        // Asked which app to use, it's opened only once one is chosen.
-        if !ask {
-            self.note_opened(path.clone(), cx);
-        }
+    fn launch_path(
+        &mut self,
+        path: PathBuf,
+        inode: u64,
+        ask: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         #[cfg(all(test, feature = "ui-tests"))]
         if self.test_launches.is_some() {
-            if ask {
-                self.note_opened(path.clone(), cx);
-            }
+            self.note_opened(path.clone(), cx);
             if let Some(log) = &mut self.test_launches {
                 log.push((path, ask));
             }
             return;
         }
-        cx.spawn(async move |this, cx| {
+        let epoch = self.epoch;
+        cx.spawn_in(w, async move |this, cx| {
             let opened = path.clone();
             let result = cx
                 .background_executor()
                 .spawn(async move { platform::launch(&path, inode, ask).await })
                 .await;
-            let _ = this.update(cx, |s, cx| match result {
-                Ok(true) if ask => s.note_opened(opened, cx),
-                // Cancelled: the user closed the chooser, and knows.
+            let _ = this.update_in(cx, |s, w, cx| match result {
+                Ok(platform::Launch::Opened) => s.note_opened(opened, cx),
+                Ok(platform::Launch::Program(file))
+                    if s.epoch == epoch && matches!(s.surface, None | Some(Surface::Search)) =>
+                {
+                    s.open(Surface::Program(opened, Arc::new(file)), w, cx);
+                }
                 Ok(_) => {}
                 Err(err) => {
                     s.trouble = Some(err.to_string());

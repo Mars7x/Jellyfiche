@@ -284,7 +284,7 @@ fn sidebar_places_open_their_properties(cx: &mut TestAppContext) {
     });
 }
 #[skaera::test]
-fn opening_a_disk_image_mounts_it_rather_than_launching_it(cx: &mut TestAppContext) {
+fn opening_a_disk_image_asks_before_mounting(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("Fedora.img"), b"x").unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
@@ -294,11 +294,10 @@ fn opening_a_disk_image_mounts_it_rather_than_launching_it(cx: &mut TestAppConte
             s.test_launches = Some(Vec::new());
             let image = s.entries[0].clone();
             s.dispatch(Cmd::Activate(image), win, c);
-            // It starts mounting, and no app is launched for it.
-            assert_eq!(
-                s.operation_message(c).as_deref(),
-                Some("Mounting Fedora.img…")
-            );
+            assert!(matches!(&s.surface, Some(Surface::Image(path)) if path == &root.path().join("Fedora.img")));
+            s.dispatch(Cmd::Close, win, c);
+            assert!(s.surface.is_none());
+            assert!(s.operation_message(c).is_none());
             assert!(s.test_launches.as_ref().unwrap().is_empty());
         })
     });

@@ -19,6 +19,10 @@ year, month, day.
 
 ### Fixed
 
+- Jellyfiche asks before running a program or mounting a disk image.
+- A broken video index can no longer send a preview round in circles. Saving part of
+  a video stops if its packets add up to more than the whole file.
+- Subtitles with long runs of angle brackets open promptly.
 - Going back to the tab just left always slides the highlight there. It could jump.
 - Other Flatpak apps’ folders show in `.var/app`. Their recent files show in Recent too.
 - What you put in the trash from there goes to your own trash.

@@ -21,7 +21,7 @@ jellyfiche-player = { path = "crates/jellyfiche-player" }
 # design tokens, motion, the focus ring, icons and the typeface.
 skaera = { git = "https://github.com/Mars7x/Skaera", tag = "v0.2.3" }
 async-channel = "2"
-zbus = { version = "=5.12.0", default-features = false, features = ["async-io"] }
+zbus = { version = "=5.19.1", default-features = false, features = ["async-io"] }
 async-io = "=2.6.0"
 ashpd = { version = "=0.11.0", default-features = false, features = ["async-std"] }
 futures-lite = "=2.6.1"

@@ -358,7 +358,7 @@ To turn previews off, use Settings, Display, Thumbnails.
 
 - Click a drive to open it. If it's encrypted, Jellyfiche asks for its passphrase.
 - Before you unplug a drive, right-click it and choose Eject.
-- Click an `.img` disk image to open it like a drive. It's read-only.
+- Click an `.img` disk image and choose Mount to open it like a read-only drive.
 
 ### Phones and cameras
 
@@ -515,11 +515,9 @@ An item's kind, its size and its position in the folder aren't read out yet.
   clears up the next time it starts.
 - Moving to another drive deletes an original only after it has been copied and
   only if it hasn't changed since.
-- Previews are made by separate, locked-down processes, and so are the words of a
-  document and the list of what's in an archive. A damaged or harmful file can't
-  reach your other files or the network.
-- Opening a document, a picture or anything else that isn't a program never runs it,
-  even if it's marked as one.
+- Separate processes handle many previews. Video playback and some archive
+  listings still run in Jellyfiche itself.
+- Jellyfiche asks before running a program. Choose Cancel if you don’t trust it.
 - Previews are kept in `~/.cache/jellyfiche`, up to 512 MB. You can delete that folder
   at any time.
 - Jellyfiche uses the network only for servers you connect to.

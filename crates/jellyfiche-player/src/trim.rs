@@ -192,8 +192,13 @@ fn keep<'a>(file: &File, moov: Bytes<'a>, edit: &Edit) -> io::Result<Vec<Kept<'a
         (edit.from, edit.until) = at_frames(trak, film_clock, size, &edit)?;
     }
     let mut kept = Vec::new();
+    let mut samples_left = mp4::SAMPLES;
+    let mut bytes_left = size;
     let chapters = mp4::chapters(moov);
-    for (kind, trak) in moov.boxes().filter(|(kind, _)| kind == b"trak") {
+    for (index, (kind, trak)) in moov.boxes().filter(|(kind, _)| kind == b"trak").enumerate() {
+        if index >= 32 {
+            return Err(bad("Too many tracks"));
+        }
         debug_assert_eq!(&kind, b"trak");
         // Nor would where its chapters begin.
         if mp4::numbered(trak).is_ok_and(|number| chapters.contains(&number)) {
@@ -207,7 +212,17 @@ fn keep<'a>(file: &File, moov: Bytes<'a>, edit: &Edit) -> io::Result<Vec<Kept<'a
             // Time codes and the like, which would no longer be true.
             _ => continue,
         };
-        kept.extend(keep_track(trak, film_clock, size, &edit, (video, before))?);
+        if let Some(track) = keep_track(trak, film_clock, size, &edit, (video, before))? {
+            samples_left = samples_left
+                .checked_sub(track.samples.len())
+                .ok_or_else(|| bad("Too many samples"))?;
+            for sample in &track.samples {
+                bytes_left = bytes_left
+                    .checked_sub(u64::from(sample.size))
+                    .ok_or_else(|| bad("Samples larger than the file"))?;
+            }
+            kept.push(track);
+        }
     }
     match kept.iter().any(|kept| kept.video) {
         true => Ok(kept),

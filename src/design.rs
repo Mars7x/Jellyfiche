@@ -872,6 +872,7 @@ mod accent_tests {
         }
     }
 
+    #[cfg(feature = "ui-tests")]
     #[skaera::test]
     fn highlights_stay_neutral_across_desktop_accents(cx: &mut skaera::TestAppContext) {
         for accent in super::DESKTOP_ACCENTS {

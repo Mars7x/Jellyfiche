@@ -156,26 +156,35 @@ fn open_with_default(program: &str, path: &Path) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-/// Opens the file; false when, asked which app to use, the user cancelled.
-pub async fn launch(path: &Path, inode: u64, choose: bool) -> io::Result<bool> {
+pub enum Launch {
+    Opened,
+    Cancelled,
+    Program(File),
+}
+
+/// Run only the file held while its confirmation was on screen.
+pub fn run_program(file: &File, path: &Path) -> io::Result<()> {
+    let mut child = spawn_executable(file.try_clone()?, path)?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+pub async fn launch(path: &Path, inode: u64, choose: bool) -> io::Result<Launch> {
     let file = open_target(path, inode)?;
     let may_run = path
         .file_name()
         .is_some_and(jellyfiche_core::file_types::may_run);
     if !choose && may_run && executable(&file)? {
-        let mut child = spawn_executable(file, path)?;
-        // Reap explicitly launched applications without blocking Skaera or its pool.
-        std::thread::spawn(move || {
-            let _ = child.wait();
-        });
-        return Ok(true);
+        return Ok(Launch::Program(file));
     }
     // The file checked as the one chosen, it opens in the default app. The
     // portal, made for sandboxed apps, may ask instead of using it; it is
     // what Open With uses, and what opens a file with no default app.
     // Test builds never start a real app this way.
     if !choose && !cfg!(test) && open_with_default("gio", path) {
-        return Ok(true);
+        return Ok(Launch::Opened);
     }
     portal_answer(
         ashpd::desktop::open_uri::OpenFileRequest::default()
@@ -185,6 +194,13 @@ pub async fn launch(path: &Path, inode: u64, choose: bool) -> io::Result<bool> {
             .await
             .and_then(|request| request.response()),
     )
+    .map(|opened| {
+        if opened {
+            Launch::Opened
+        } else {
+            Launch::Cancelled
+        }
+    })
 }
 
 /// The portal's answer: cancelled, as when its app chooser is closed, is the

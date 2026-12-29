@@ -62,7 +62,7 @@ struct Lane {
     count: u64,
 }
 impl Lane {
-    fn add(&mut self, offset: u64, size: u32, key: bool) {
+    fn add(&mut self, left: &mut usize, offset: u64, size: u32, key: bool) {
         let units = self.start + self.count;
         let at = u128::from(units) * 1_000_000_000 * u128::from(self.scale);
         self.count += match self.unit {
@@ -70,7 +70,8 @@ impl Lane {
             unit => u64::from(size) / unit,
         };
         // An empty one is the picture before, for longer.
-        if size > 0 && size as usize <= PACKET && self.samples.len() < crate::mp4::SAMPLES {
+        if size > 0 && size as usize <= PACKET && *left > 0 {
+            *left -= 1;
             self.samples.push(Sample {
                 offset,
                 size,
@@ -118,17 +119,25 @@ pub(crate) fn open(file: &File) -> io::Result<Movie> {
         at = stop.next_multiple_of(2).max(at + 12);
     }
     let first = *movies.first().ok_or_else(|| bad("No film"))?;
+    let mut remaining = crate::mp4::SAMPLES;
+    let mut budget = INDEX;
     if lanes.iter().any(|lane| !lane.index.is_empty()) {
         for lane in &mut lanes {
-            open_dml(file, lane, end)?;
+            open_dml(file, lane, end, &mut budget, &mut remaining)?;
         }
     } else if let Some((at, long)) = old {
-        old_index(&read(file, at, long, INDEX)?, first.0, file, &mut lanes)?;
+        old_index(
+            &read(file, at, long, INDEX)?,
+            first.0,
+            file,
+            &mut lanes,
+            &mut remaining,
+        )?;
     }
     if lanes.iter().all(|lane| lane.samples.is_empty()) {
         // No index: along it, a chunk at a time.
         for (from, to) in movies {
-            walk(file, from + 4, to, &mut lanes)?;
+            walk(file, from + 4, to, &mut lanes, &mut remaining)?;
         }
     }
     film(file, lanes)
@@ -137,7 +146,7 @@ pub(crate) fn open(file: &File) -> io::Result<Movie> {
 fn read_header(header: &[u8]) -> Vec<Lane> {
     let lists =
         chunks(header).filter(|(name, inside)| name == b"LIST" && inside.starts_with(b"strl"));
-    let lanes = lists.map(|(_, inside)| {
+    let lanes = lists.take(100).map(|(_, inside)| {
         let mut lane = Lane {
             kind: [0; 4],
             handler: [0; 4],
@@ -180,7 +189,13 @@ fn lane_of(name: &[u8]) -> Option<usize> {
     Some((digit(0)? * 10 + digit(1)?) as usize)
 }
 
-fn open_dml(file: &File, lane: &mut Lane, end: u64) -> io::Result<()> {
+fn open_dml(
+    file: &File,
+    lane: &mut Lane,
+    end: u64,
+    budget: &mut u64,
+    remaining: &mut usize,
+) -> io::Result<()> {
     let index = std::mem::take(&mut lane.index);
     let said = Low(&index);
     let mut one = |bytes: &[u8]| {
@@ -191,7 +206,7 @@ fn open_dml(file: &File, lane: &mut Lane, end: u64) -> io::Result<()> {
             let (offset, size) = (Low(row).u32(0), Low(row).u32(4));
             let place = base.saturating_add(offset.into());
             if place < end {
-                lane.add(place, size & 0x7fff_ffff, size >> 31 == 0);
+                lane.add(remaining, place, size & 0x7fff_ffff, size >> 31 == 0);
             }
         }
     };
@@ -201,22 +216,27 @@ fn open_dml(file: &File, lane: &mut Lane, end: u64) -> io::Result<()> {
     }
     let (rows, _) = index.get(24..).unwrap_or_default().as_chunks::<16>();
     // All of them aren't more than an index can be.
-    let mut left = INDEX;
     for row in rows.iter().take(said.u32(4) as usize) {
         let (at, long) = (Low(row).u64(0), Low(row).u32(8));
-        if at + 8 < end && long > 8 {
+        if at.saturating_add(8) < end && long > 8 {
             let long = u64::from(long - 8).min(end - at - 8);
-            let Some(less) = left.checked_sub(long) else {
+            let Some(less) = budget.checked_sub(long) else {
                 break;
             };
-            left = less;
+            *budget = less;
             one(&read(file, at + 8, long, INDEX)?);
         }
     }
     Ok(())
 }
 
-fn old_index(index: &[u8], movie: u64, file: &File, lanes: &mut [Lane]) -> io::Result<()> {
+fn old_index(
+    index: &[u8],
+    movie: u64,
+    file: &File,
+    lanes: &mut [Lane],
+    remaining: &mut usize,
+) -> io::Result<()> {
     let (rows, _) = index.as_chunks::<16>();
     // Places are from the film's start, or, by some writers, the file's.
     let Some(first) = rows.iter().find(|row| lane_of(&row[..]).is_some()) else {
@@ -230,13 +250,19 @@ fn old_index(index: &[u8], movie: u64, file: &File, lanes: &mut [Lane]) -> io::R
         if let Some(lane) = lane_of(&row[..]).and_then(|which| lanes.get_mut(which)) {
             let said = Low(row);
             let offset = base + u64::from(said.u32(8)) + 8;
-            lane.add(offset, said.u32(12), said.u32(4) & 0x10 != 0);
+            lane.add(remaining, offset, said.u32(12), said.u32(4) & 0x10 != 0);
         }
     }
     Ok(())
 }
 
-fn walk(file: &File, mut at: u64, end: u64, lanes: &mut [Lane]) -> io::Result<()> {
+fn walk(
+    file: &File,
+    mut at: u64,
+    end: u64,
+    lanes: &mut [Lane],
+    remaining: &mut usize,
+) -> io::Result<()> {
     let mut head = [0; 12];
     while at + 12 <= end {
         file.read_exact_at(&mut head, at)?;
@@ -254,7 +280,7 @@ fn walk(file: &File, mut at: u64, end: u64, lanes: &mut [Lane]) -> io::Result<()
                 let read = file.read_exact_at(&mut start, at + 8);
                 read.is_ok() && begins(codec, &start)
             });
-            lane.add(at + 8, size, start.unwrap_or(true));
+            lane.add(remaining, at + 8, size, start.unwrap_or(true));
         }
         at += 8 + u64::from(size).next_multiple_of(2);
     }

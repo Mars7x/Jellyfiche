@@ -216,17 +216,17 @@ impl Browser {
         } else if e.link {
             let p = self.here().path.join(&e.name);
             let epoch = self.epoch;
-            cx.spawn(async move |this, cx| {
+            cx.spawn_in(w, async move |this, cx| {
                 let dir = cx
                     .background_executor()
                     .spawn(async move { p.is_dir() })
                     .await;
-                let _ = this.update(cx, |s, cx| {
+                let _ = this.update_in(cx, |s, w, cx| {
                     if epoch == s.epoch && s.surface.is_none() {
                         if dir {
                             s.go(s.here().path.join(e.name), Navigation::Open, cx)
                         } else {
-                            s.launch(e, false, cx)
+                            s.launch(e, false, w, cx)
                         }
                         cx.notify()
                     }

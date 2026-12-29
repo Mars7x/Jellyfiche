@@ -162,7 +162,9 @@ fn files_beside(video: &Path) -> Vec<(PathBuf, String)> {
 }
 
 fn read(path: &Path) -> io::Result<String> {
-    let file = fs::File::open(path)?;
+    use rustix::fs::{Mode, OFlags, open};
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOFOLLOW;
+    let file = fs::File::from(open(path, flags, Mode::empty())?);
     if !file.metadata()?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -288,17 +290,17 @@ fn untagged(text: &str) -> String {
         plain.push_str(&rest[..at]);
         let tag = &rest[at + 1..];
         let named = tag.starts_with(|c: char| c == '/' || c.is_ascii_alphanumeric());
+        if !named {
+            plain.push('<');
+            rest = tag;
+            continue;
+        }
         match tag.find('>') {
-            Some(end) if named => rest = &tag[end + 1..],
+            Some(end) => rest = &tag[end + 1..],
             // Nor does any after it end.
             None => {
                 rest = &rest[at..];
                 break;
-            }
-            // "I <3 you" is said as it is.
-            _ => {
-                plain.push('<');
-                rest = tag;
             }
         }
     }
@@ -351,6 +353,11 @@ fn unstyled(text: &str) -> String {
 mod tests {
     use super::*;
     const SECOND: Time = 1_000_000_000;
+
+    #[test]
+    fn literal_angles_and_tags_can_share_a_cue() {
+        assert_eq!(untagged("1 < 2 << <i>hello</i>"), "1 < 2 << hello");
+    }
 
     #[test]
     fn subrip_and_webvtt_are_read() {

@@ -540,6 +540,9 @@ pub(crate) fn indexed(
         .collect();
     let mut left = samples.iter_mut().peekable();
     for (i, (first, each)) in runs.iter().enumerate() {
+        if *first == 0 || *each == 0 || (i > 0 && *first <= runs[i - 1].0) {
+            return Err(bad("Invalid sample-to-chunk table"));
+        }
         let end = runs
             .get(i + 1)
             .map_or(chunks.len(), |next| next.0.saturating_sub(1));

@@ -129,6 +129,17 @@ impl Browser {
                 }
                 .into(),
             ),
+            Surface::Program(path, _) => (
+                "Run this program?",
+                format!(
+                    "Only run programs you trust. This one can change your files.\n\n{}",
+                    path.display()
+                ),
+            ),
+            Surface::Image(path) => (
+                "Mount this disk image?",
+                format!("Only mount images you trust.\n\n{}", path.display()),
+            ),
             Surface::EmptyTrash(plan) => (
                 "Empty Trash?",
                 format!(
@@ -207,6 +218,8 @@ impl Browser {
                 .into_any_element(),
             Surface::Notice(_)
             | Surface::CloseBusy
+            | Surface::Program(..)
+            | Surface::Image(_)
             | Surface::EmptyTrash(_)
             | Surface::Conflict(..)
             | Surface::Question(..)
@@ -269,6 +282,24 @@ impl Browser {
                     Cmd::CloseWhenDone,
                 ));
                 default = Some("close-when-done");
+            }
+            Surface::Program(path, file) => {
+                answers.push(("dismiss".into(), "Cancel", Plain, Cmd::Close));
+                answers.push((
+                    "run-program".into(),
+                    "Run",
+                    Destructive,
+                    Cmd::RunProgram(path.clone(), file.clone()),
+                ));
+            }
+            Surface::Image(path) => {
+                answers.push(("dismiss".into(), "Cancel", Plain, Cmd::Close));
+                answers.push((
+                    "mount-image".into(),
+                    "Mount",
+                    Destructive,
+                    Cmd::MountImage(path.clone()),
+                ));
             }
             Surface::EmptyTrash(plan) => {
                 alert = alert.icon("trash-2");
