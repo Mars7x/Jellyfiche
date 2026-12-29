@@ -996,11 +996,22 @@ impl Render for Browser {
         };
         main = main.children(self.empty_trash_row(cx));
         let status = self.item_status(w, cx);
+        let out = px(if phone { SPACE_L - SPACE_S } else { 0. });
         let left = self.pointer_left(cx);
         let view = self
             .page_view(main, pages, results, w)
             .child(left)
-            .child(status)
+            .child(
+                // Over the tabs, where they float, as far as a toast is, and
+                // no further out than they are.
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(out)
+                    .right(out)
+                    .bottom(px((self.foot_room - SPACE_L).max(0.)))
+                    .child(status),
+            )
             .children(self.tab_drop(cx));
         // At phone width, the page view goes under a header of its own.
         let (mut main, shell) = match &phone_outer {
@@ -1109,11 +1120,18 @@ impl Render for Browser {
         root = root.children(over);
         // Toasts are over everything, a dialog too, which may be what they're
         // about: a folder pinned in Settings. They stay over the page's foot,
-        // clear of the tabs and of selection mode's bar. A section of their
+        // clear of selection mode's bar and the quick view's controls. Over a
+        // phone's floating tabs Skaera raises them itself. A section of their
         // own, for Tab to reach their buttons.
-        let tabs = match &self.quick {
-            Some(quick) if quick_shown => quick.read(cx).foot_room(),
-            _ => 0.,
+        let raised = match phone {
+            true => floating_room(w) - SPACE_L + SPACE_S - skaera::widgets::toast::BOTTOM,
+            false => 0.,
+        };
+        let above = match &self.quick {
+            // The tabs are under it, and don't count.
+            Some(quick) if quick_shown => quick.read(cx).foot_room() - raised,
+            _ if phone => 0.,
+            _ => self.selection_bar_room(),
         };
         root = root.child(
             div()
@@ -1123,7 +1141,7 @@ impl Render for Browser {
                 .top_0()
                 .left(px(side_w))
                 .right(px(pane_w.unwrap_or(0.)))
-                .bottom(px(tabs + self.selection_bar_room()))
+                .bottom(px(above))
                 .child(self.operation_feedback(cx)),
         );
         // Skaera hides it once the keys have rested a while.

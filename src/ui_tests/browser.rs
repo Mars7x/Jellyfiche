@@ -720,6 +720,60 @@ fn the_chosen_file_is_said_with_its_size(cx: &mut TestAppContext) {
     w.simulate_keystrokes("home");
     until(w, |w| says(w) == Some(("album".into(), "2 items".into())));
 }
+/// On a phone, a toast and the pill saying what's selected are both just over the
+/// floating tabs.
+#[skaera::test]
+fn whats_at_a_phones_foot_is_just_over_the_tabs(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("a.txt"), b"x").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    let handle = w.cx.windows()[0];
+    w.cx.simulate_window_resize(handle, skaera::size(skaera::px(390.), skaera::px(800.)));
+    w.update(|win, c| {
+        browser.update(c, |s, c| {
+            s.at_start = false;
+            s.animations = false;
+            s.dispatch(Cmd::Go(s.here().path.clone()), win, c)
+        })
+    });
+    until(w, |w| w.debug_bounds("entry-a.txt").is_some());
+    let over = |w: &mut VisualTestContext, what: &'static str| {
+        let tabs = w.debug_bounds("tab-bar").unwrap();
+        let at = w.debug_bounds(what)?;
+        Some(f32::from(tabs.top() - at.bottom()))
+    };
+    let close =
+        |gap: Option<f32>| gap.is_some_and(|gap| (gap - crate::design::SPACE_S).abs() <= 1.);
+    w.simulate_keystrokes("right");
+    until(w, |w| w.debug_bounds("item-status").is_some());
+    w.run_until_parked();
+    let gap = over(w, "item-status");
+    assert!(close(gap), "the pill: {gap:?}");
+    let (tabs, pill) = (w.debug_bounds("tab-bar"), w.debug_bounds("item-status"));
+    let past = f32::from(pill.unwrap().right() - tabs.unwrap().right());
+    assert!(past.abs() <= 1., "level with the tabs' end: {past}");
+    w.update(|_, c| {
+        browser.update(c, |s, c| {
+            let toast = skaera::widgets::Toast::new("Moved a.txt to Trash");
+            s.toasts.update(c, |toasts, c| toasts.push(toast, c))
+        })
+    });
+    until(w, |w| w.debug_bounds("toast").is_some());
+    w.run_until_parked();
+    let gap = over(w, "toast");
+    assert!(close(gap), "the toast: {gap:?}");
+    // Its buttons are where the pill was, which comes back after it.
+    until(w, |w| w.debug_bounds("item-status").is_none());
+    w.update(|_, c| {
+        browser.update(c, |s, c| {
+            s.toasts.update(c, |toasts, c| {
+                let id = toasts.current().unwrap().0;
+                toasts.dismiss(id, c)
+            })
+        })
+    });
+    until(w, |w| w.debug_bounds("item-status").is_some());
+}
 /// Files scrolling under a still pointer: it's always the one there now
 /// that's lit and spoken of, never one that has gone.
 #[skaera::test]

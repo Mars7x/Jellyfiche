@@ -8,7 +8,7 @@ use std::path::Path;
 
 impl Browser {
     /// The pill over the page. It has nothing to say while a drag, a menu or
-    /// a dialog is what's going on, nor in selection mode, whose bar is where
+    /// a dialog is what's going on, a toast is where it would be, nor in selection mode, whose bar is where
     /// it would be.
     pub(super) fn item_status(&mut self, w: &Window, cx: &mut Context<Self>) -> ItemStatus {
         self.files_focused = self.focus.is_focused(w);
@@ -16,7 +16,11 @@ impl Browser {
         let free = matches!(self.surface, None | Some(Surface::Search));
         // Browse's list is over the folder's files.
         let covered = self.phone && self.browse_root;
-        if !free || covered || self.select || cx.has_active_drag() {
+        // On a phone a toast is as wide as the page, with its buttons just there.
+        let toast = self.phone
+            && (self.toasts.read(cx).current().is_some()
+                || self.operations.iter().any(|job| job.visible));
+        if !free || covered || toast || self.select || cx.has_active_drag() {
             return status.away();
         }
         let Some(entry) = self.told_entry() else {
