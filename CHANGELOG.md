@@ -3,7 +3,7 @@
 What changed in Jellyfiche, newest first. A release’s number is the day it was made:
 year, month, day.
 
-## Unreleased
+## 2026.12.29
 
 ### Changed
 
@@ -13,6 +13,8 @@ year, month, day.
 - Sideways swipes no longer scroll a page up or down.
 - On a phone, Recent and Browse come in from their tab’s side. Tapping Browse again slides back
   to its list.
+- Settings’ pages come in from their tab’s side.
+- Titles and headings all have the same weight.
 - The app icon has a taller page with clearer lines, and simpler drawings where it’s small.
 
 ### Fixed
@@ -26,6 +28,13 @@ year, month, day.
 - In the main menu, "Keyboard shortcuts" and "Split view" have icons of their own.
 - Moving to the list’s column titles with the keyboard shows the focus ring.
 - A search that finds nothing says so once, and messages are worded alike throughout.
+
+### Known problems
+
+- Another program on your computer could cut Jellyfiche off from the desktop with a
+  malformed message
+  ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)). It comes from
+  `zbus`, which Jellyfiche uses to talk to the desktop.
 
 ## 2026.12.27
 
