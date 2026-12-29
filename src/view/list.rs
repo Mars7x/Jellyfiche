@@ -266,6 +266,7 @@ impl Browser {
         // selection circle's room and its picture.
         let start = 36. + 8. + self.list_pick_room();
         ColumnViewHeader::new("list-header", columns.into_iter().map(|(_, c)| c))
+            .focus_ring(&self.ring)
             .sorted(sorted.map(|at| (at, order)))
             .inset(start, 8.)
             .on_sort(move |index, w, cx| {
