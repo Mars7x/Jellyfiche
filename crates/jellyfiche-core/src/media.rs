@@ -935,7 +935,7 @@ fn decode_at(
             .unwrap_or_else(|e| e.into_inner())
             .contains(key)
     {
-        return Err(io::Error::other("The device couldn't send it"));
+        return Err(io::Error::other("The device couldn’t send it"));
     }
     if cancelled() {
         return Err(io::ErrorKind::Interrupted.into());
@@ -1037,7 +1037,7 @@ fn decode_at(
 /// A PDF's first page, up to `edge` long, drawn by the worker that draws them
 /// all.
 fn first_page(executable: &Path, path: &Path, edge: u32) -> io::Result<RgbaImage> {
-    let unreadable = |_| io::Error::other("The PDF can't be read");
+    let unreadable = |_| io::Error::other("The PDF can’t be read");
     let mut pdf =
         crate::pdf::Pdf::open(executable.to_owned(), path, "".into()).map_err(unreadable)?;
     let (width, height) = pdf.sizes()[0];

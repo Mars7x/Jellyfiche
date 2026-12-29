@@ -584,7 +584,7 @@ pub fn mount(
             let _ = child.wait();
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                "The server didn't answer",
+                "The server didn’t answer",
             ));
         }
         if let Ok(Some(_)) = child.try_wait() {
@@ -601,12 +601,12 @@ pub fn mount(
             .map(|l| l.trim_start_matches("gio: ").trim())
             .rfind(|l| !l.is_empty())
             .map(|l| l.rsplit_once(": ").map_or(l, |(_, r)| r).to_owned())
-            .unwrap_or_else(|| "Couldn't connect".into());
+            .unwrap_or_else(|| "Couldn’t connect".into());
         return Err(io::Error::other(reason));
     }
     local_path(program, &uri)
         .map(Mounted::At)
-        .ok_or_else(|| io::Error::other("Connected, but its files can't be browsed"))
+        .ok_or_else(|| io::Error::other("Connected, but its files can’t be browsed"))
 }
 /// Disconnects from `uri`.
 pub fn unmount(program: &str, uri: &str) -> io::Result<()> {

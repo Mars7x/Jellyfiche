@@ -352,7 +352,7 @@ pub fn restore(parent: &Path, name: &OsStr, inode: u64, home: &Path) -> io::Resu
     let a = dir.metadata()?;
     let b = bin.files.metadata()?;
     if (a.dev(), a.ino()) != (b.dev(), b.ino()) {
-        return Err(invalid("Restore requires an item in this user's Trash"));
+        return Err(invalid("Restore requires an item in this user’s Trash"));
     }
     let source = pin(&dir, name, inode)?;
     let info = receipt(name);
@@ -402,7 +402,7 @@ pub fn restore(parent: &Path, name: &OsStr, inode: u64, home: &Path) -> io::Resu
         Ok(dest) => File::from(dest),
         // Not "not found", which would be of the item.
         Err(rustix::io::Errno::NOENT) => {
-            return Err(invalid("The folder it was in isn't there any more"));
+            return Err(invalid("The folder it was in isn’t there any more"));
         }
         Err(error) => return Err(error.into()),
     };
@@ -507,7 +507,7 @@ pub fn plan_empty(files: &Path, home: &Path) -> io::Result<EmptyPlan> {
     let m = dir.metadata()?;
     let b = bin.files.metadata()?;
     if (m.dev(), m.ino()) != (b.dev(), b.ino()) {
-        return Err(invalid("Not this user's Trash"));
+        return Err(invalid("Not this user’s Trash"));
     }
     let entries = names(&dir)?
         .into_iter()

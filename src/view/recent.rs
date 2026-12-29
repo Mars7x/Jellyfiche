@@ -702,7 +702,7 @@ impl Browser {
                 .filter(|i| !self.preferences.hidden_from_recent(&i.path))
                 .collect(),
             Err(e) => {
-                self.failed("Couldn't read Recent", e.to_string(), cx);
+                self.failed("Couldn’t read Recent", e.to_string(), cx);
                 Vec::new()
             }
         };
@@ -761,7 +761,7 @@ impl Browser {
                 .await;
             let _ = this.update(cx, |s, cx| {
                 if let Err(e) = result {
-                    s.failed("Couldn't change file history", e.to_string(), cx);
+                    s.failed("Couldn’t change file history", e.to_string(), cx);
                 }
                 s.check_file_history(cx);
             });

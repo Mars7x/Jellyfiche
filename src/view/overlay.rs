@@ -112,9 +112,9 @@ impl Browser {
             }
             Surface::Skip(_, problem) => (
                 if problem.moving {
-                    "Can't move an item"
+                    "Can’t move an item"
                 } else {
-                    "Can't copy an item"
+                    "Can’t copy an item"
                 },
                 "Skip it to carry on with the rest.".into(),
             ),
@@ -124,8 +124,8 @@ impl Browser {
                     Some(Doing::Moving) => {
                         "Everything else was moved. These are still where they were."
                     }
-                    Some(Doing::Extracting) => "Everything else was extracted. These weren't.",
-                    _ => "Everything else was copied. These weren't.",
+                    Some(Doing::Extracting) => "Everything else was extracted. These weren’t.",
+                    _ => "Everything else was copied. These weren’t.",
                 }
                 .into(),
             ),

@@ -61,7 +61,7 @@ fn drawn(data: &[u8], font: Option<Vec<u8>>, edge: u32) -> io::Result<image::Dyn
     options.fontdb_mut().load_font_data(font);
     let named = options.fontdb.faces().next();
     let named = named.and_then(|face| Some(face.families.first()?.0.clone()));
-    options.font_family = named.ok_or_else(|| io::Error::other("The font can't be read"))?;
+    options.font_family = named.ok_or_else(|| io::Error::other("The font can’t be read"))?;
     let tree = usvg::Tree::from_data(data, &options).map_err(io::Error::other)?;
     if denied.load(Ordering::Relaxed) {
         return Err(io::Error::new(

@@ -188,7 +188,7 @@ pub(crate) fn follow(path: &std::path::Path) -> Result<PathBuf, &'static str> {
     match file.metadata() {
         Ok(about) if about.is_file() => Ok(file),
         Ok(about) if about.is_dir() => Err("Folder"),
-        _ => Err("The file it links to can't be opened"),
+        _ => Err("The file it links to can’t be opened"),
     }
 }
 impl PartialEq for Item {
@@ -859,7 +859,7 @@ impl QuickView {
                             }
                             Content::Playing(Box::new(playing))
                         }
-                        Err(error) => Content::Nothing("Can't play this", error.to_string()),
+                        Err(error) => Content::Nothing("Can’t play this", error.to_string()),
                     };
                 });
                 if shows {
@@ -938,7 +938,7 @@ impl QuickView {
         // It never got as far as a frame.
         let failed = playing.last.failed && playing.last.frame.is_none();
         if failed {
-            self.page.content = Content::Nothing("Can't play this", String::new());
+            self.page.content = Content::Nothing("Can’t play this", String::new());
             cx.notify();
             return;
         }
@@ -2137,7 +2137,7 @@ impl QuickView {
         let field = PasswordEntry::new("quick-password", lock.field.clone())
             .error(
                 lock.wrong
-                    .then_some("That password isn't right. Try again."),
+                    .then_some("That password isn’t right. Try again."),
             )
             .touch(self.touch)
             .focus_ring(&ring)
@@ -2852,7 +2852,7 @@ impl Page {
                     let frame = image::Frame::new(pixels);
                     Content::Picture(Arc::new(RenderImage::new([frame])))
                 }
-                Err(error) => Content::Nothing("Can't show a preview", error.to_string()),
+                Err(error) => Content::Nothing("Can’t show a preview", error.to_string()),
             };
             let of = item.clone();
             let _ = this.update(cx, |view, cx| {

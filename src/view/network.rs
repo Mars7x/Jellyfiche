@@ -108,17 +108,17 @@ impl Browser {
                         }
                         // Something else is being done: it's not closed.
                         Ok(_) if s.surface.is_some() => {
-                            s.flash(format!("Couldn't open {}", device.name), cx)
+                            s.flash(format!("Couldn’t open {}", device.name), cx)
                         }
                         Err(e) if s.surface.is_some() => {
-                            s.failed(&format!("Couldn't open {}", device.name), e.to_string(), cx)
+                            s.failed(&format!("Couldn’t open {}", device.name), e.to_string(), cx)
                         }
                         // A phone asks on its own screen, never Jellyfiche's: on an
                         // iPhone "Trust This Computer?", on Android whether to
                         // allow access to its files.
                         Ok(Mounted::NeedsLogin | Mounted::Question(..)) => s.open(
                             Surface::Notice(format!(
-                                "Couldn't open {}. Unlock it and allow access on its screen, then try again.",
+                                "Couldn’t open {}. Unlock it and allow access on its screen, then try again.",
                                 device.name
                             )),
                             w,
@@ -126,7 +126,7 @@ impl Browser {
                         ),
                         Err(e) => s.open(
                             Surface::Notice(format!(
-                                "Couldn't open {} — {e}. Unlock it and allow access on its screen, then try again.",
+                                "Couldn’t open {} — {e}. Unlock it and allow access on its screen, then try again.",
                                 device.name
                             )),
                             w,
@@ -284,7 +284,7 @@ impl Browser {
     ) {
         let Some(gio) = self.gio.clone() else {
             self.open(
-                Surface::Notice("Network locations need GNOME's gio.".into()),
+                Surface::Notice("Network locations need GNOME’s gio.".into()),
                 w,
                 cx,
             );
@@ -321,14 +321,14 @@ impl Browser {
                             s.flash(format!("{name} needs you to sign in"), cx)
                         }
                         Err(e) if s.surface.is_some() => {
-                            s.failed("Couldn't connect", e.to_string(), cx)
+                            s.failed("Couldn’t connect", e.to_string(), cx)
                         }
                         Ok(Mounted::NeedsLogin) => s.open_login(uri, login.is_some(), w, cx),
                         Ok(Mounted::Question(text, choices)) => {
                             s.open(Surface::Question(uri, login, text, choices.into()), w, cx)
                         }
                         Err(e) => s.open(
-                            Surface::Notice(format!("Couldn't connect to {uri} — {e}")),
+                            Surface::Notice(format!("Couldn’t connect to {uri} — {e}")),
                             w,
                             cx,
                         ),
@@ -397,7 +397,7 @@ impl Browser {
                 match result {
                     Ok(()) if device => s.flash("Unmounted".into(), cx),
                     Ok(()) => s.flash("Disconnected".into(), cx),
-                    Err(e) => s.failed("Couldn't disconnect", e.to_string(), cx),
+                    Err(e) => s.failed("Couldn’t disconnect", e.to_string(), cx),
                 }
                 s.refresh_shares(cx);
                 s.refresh_devices(cx);
@@ -442,10 +442,10 @@ impl Browser {
                         .debug_selector(|| "login-refused".into())
                         .role(skaera::Role::Alert)
                         .aria_live(skaera::Live::Assertive)
-                        .aria_label("That user and password weren't accepted.")
+                        .aria_label("That user and password weren’t accepted.")
                         .text_color(rgb(ERROR()))
                         .text_size(skaera::widgets::text::BODY.px())
-                        .child("That user and password weren't accepted."),
+                        .child("That user and password weren’t accepted."),
                 )
             })
     }

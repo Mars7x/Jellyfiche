@@ -111,7 +111,7 @@ impl Measured {
             Self::Counting(t) => format!("{}…", t.describe()),
             Self::Done(t) if t.items == 0 => "Empty".into(),
             Self::Done(t) => t.describe(),
-            Self::Failed(e) => format!("Couldn't count — {e}"),
+            Self::Failed(e) => format!("Couldn’t count — {e}"),
         }
     }
     /// The count alone, for the top of a drive, where Used gives the room
@@ -123,7 +123,7 @@ impl Measured {
             Self::Counting(t) => format!("{}…", items(t)),
             Self::Done(t) if t.items == 0 => "Empty".into(),
             Self::Done(t) => items(t),
-            Self::Failed(e) => format!("Couldn't count — {e}"),
+            Self::Failed(e) => format!("Couldn’t count — {e}"),
         }
     }
 }

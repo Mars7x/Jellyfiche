@@ -19,7 +19,7 @@
       <li>Tabs, and two folders side by side</li>
       <li>Copying that can be undone, and never leaves half a file behind</li>
       <li>ZIP, RAR, 7z and tar archives</li>
-      <li>Fits a phone's screen as well as a desktop's</li>
+      <li>Fits a phone’s screen as well as a desktop’s</li>
     </ul>
   </description>
   <launchable type="desktop-id">io.github.Mars7x.Jellyfiche.desktop</launchable>

@@ -1,6 +1,6 @@
 # Changelog
 
-What changed in Jellyfiche, newest first. A release's number is the day it was made:
+What changed in Jellyfiche, newest first. A release’s number is the day it was made:
 year, month, day.
 
 ## Unreleased
@@ -10,19 +10,20 @@ year, month, day.
 - At phone width the tabs, and what can be done with chosen files, float over the page in a
   pill.
 - Sideways swipes no longer scroll a page up or down.
-- On a phone, Recent and Browse come in from their tab's side. Tapping Browse again slides back
+- On a phone, Recent and Browse come in from their tab’s side. Tapping Browse again slides back
   to its list.
-- The app icon has a taller page with clearer lines, and simpler drawings where it's small.
+- The app icon has a taller page with clearer lines, and simpler drawings where it’s small.
 
 ### Fixed
 
 - Going back to the tab just left always slides the highlight there. It could jump.
-- Other Flatpak apps' folders show in `.var/app`. Their recent files show in Recent too.
+- Other Flatpak apps’ folders show in `.var/app`. Their recent files show in Recent too.
 - What you put in the trash from there goes to your own trash.
-- At phone width, messages and the name of what's chosen sit just above the floating tabs.
+- At phone width, messages and the name of what’s chosen sit just above the floating tabs.
 - Recent no longer shows "Empty Trash" when you come to it from the trash.
 - The filesystem is called that in the location bar, as it is in the sidebar.
 - In the main menu, "Keyboard shortcuts" and "Split view" have icons of their own.
+- Moving to the list’s column titles with the keyboard shows the focus ring.
 - A search that finds nothing says so once, and messages are worded alike throughout.
 
 ## 2026.12.27
@@ -31,7 +32,7 @@ The first release. It runs on Linux with Wayland, and fits a desktop, a laptop o
 phone-sized screen.
 
 - Previews of pictures, videos, album art and camera raw files, and small pictures of
-  what's inside a folder
+  what’s inside a folder
 - Quick look, which fills the window with a picture, PDF, video, song, document or
   archive, plays most films, finds words, and trims, crops and turns
 - Search that starts as you type, in one folder or everything under it

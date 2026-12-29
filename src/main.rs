@@ -2531,7 +2531,7 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         let Some(path) = self.settings_path.clone() else {
-            let missing = "Couldn't save settings — Settings location unavailable";
+            let missing = "Couldn’t save settings — Settings location unavailable";
             self.open(Surface::Notice(missing.into()), w, cx);
             return;
         };
@@ -2565,7 +2565,7 @@ impl Browser {
                     }
                 }
                 Err(e) => {
-                    s.trouble = Some(format!("Couldn't save settings — {e}"));
+                    s.trouble = Some(format!("Couldn’t save settings — {e}"));
                     cx.notify();
                 }
             });
@@ -3101,7 +3101,7 @@ impl Browser {
                 let _ = this.update_in(cx, |s, w, cx| {
                     s.open(Surface::ArchivePassword(archive, inode), w, cx);
                     if wrong {
-                        s.name_error = Some("That password isn't right. Try again.".into());
+                        s.name_error = Some("That password isn’t right. Try again.".into());
                     }
                     cx.notify();
                 });
@@ -3868,7 +3868,7 @@ impl Browser {
                     // Failed, it says so in the corner, the error in full a
                     // click away, until it's closed.
                     Err(e) => s.report(
-                        format!("Couldn't finish {}", lower_first(&failure_title)),
+                        format!("Couldn’t finish {}", lower_first(&failure_title)),
                         NoticeExtra {
                             subject: done_subject,
                             undo: false,
@@ -3946,7 +3946,7 @@ fn quick_text(path: &Path) -> std::io::Result<(String, bool)> {
         let from = bytes.len();
         file.by_ref().take(part as u64).read_to_end(&mut bytes)?;
         if bytes[from..].contains(&0) {
-            return Err(std::io::Error::other("This file isn't text"));
+            return Err(std::io::Error::other("This file isn’t text"));
         }
     }
     let cut = file.read(&mut [0])? > 0;
@@ -4231,7 +4231,7 @@ fn main() {
                         browser.show_extensions = browser.preferences.show_extensions;
                     }
                     Err(err) => browser.open(
-                        Surface::Notice(format!("Couldn't read settings — {err}")),
+                        Surface::Notice(format!("Couldn’t read settings — {err}")),
                         w,
                         cx,
                     ),

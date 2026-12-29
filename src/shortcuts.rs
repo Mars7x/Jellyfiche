@@ -112,8 +112,8 @@ pub const HELP: &[Page] = &[
             ("Move to Trash", "Delete"),
             ("Undo", "Ctrl+Z"),
             ("Redo", "Ctrl+Shift+Z or Ctrl+Y"),
-            ("Item's menu", "Ctrl+M or Menu"),
-            ("Folder's menu", "Ctrl+Shift+M"),
+            ("Item’s menu", "Ctrl+M or Menu"),
+            ("Folder’s menu", "Ctrl+Shift+M"),
         ],
     ),
     (

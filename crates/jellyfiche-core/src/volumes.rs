@@ -872,10 +872,10 @@ pub fn describe(e: &zbus::Error) -> String {
     };
     let lower = text.to_lowercase();
     if name.ends_with("NotAuthorized") || name.ends_with("NotAuthorizedDismissed") {
-        "You aren't allowed to do that with this drive.".into()
+        "You aren’t allowed to do that with this drive.".into()
     } else if lower.contains("cannot mount") && lower.contains("read-only") {
-        "It can't be opened read-only: its filesystem wasn't closed cleanly, and the \
-         changes it still has to write can't go to a read-only drive."
+        "It can’t be opened read-only: its filesystem wasn’t closed cleanly, and the \
+         changes it still has to write can’t go to a read-only drive."
             .into()
     } else if name.ends_with("DeviceBusy") || lower.contains("target is busy") {
         "The drive is in use. Close any files or programs using it, then try again.".into()
@@ -883,9 +883,9 @@ pub fn describe(e: &zbus::Error) -> String {
         || lower.contains("no key available")
         || lower.contains("operation not permitted") && lower.contains("unlock")
     {
-        "That passphrase isn't right.".into()
+        "That passphrase isn’t right.".into()
     } else if text.is_empty() {
-        "The drive didn't respond.".into()
+        "The drive didn’t respond.".into()
     } else {
         text
     }
@@ -956,14 +956,14 @@ mod tests {
                 "org.freedesktop.UDisks2.Error.Failed",
                 "Error unlocking /dev/sdb1: Failed to activate device: Incorrect passphrase."
             )),
-            "That passphrase isn't right."
+            "That passphrase isn’t right."
         );
         assert_eq!(
             describe(&error(
                 "org.freedesktop.UDisks2.Error.NotAuthorizedDismissed",
                 ""
             )),
-            "You aren't allowed to do that with this drive."
+            "You aren’t allowed to do that with this drive."
         );
     }
     #[test]
@@ -1314,7 +1314,7 @@ mod tests {
         assert_eq!(recovery_options("ext4"), Some("ro,noload"));
         assert_eq!(recovery_options("btrfs"), Some("ro,rescue=nologreplay"));
         assert_eq!(recovery_options("vfat"), None);
-        assert!(describe(&refused).starts_with("It can't be opened read-only"));
+        assert!(describe(&refused).starts_with("It can’t be opened read-only"));
     }
     #[test]
     fn drives_show_what_they_are() {

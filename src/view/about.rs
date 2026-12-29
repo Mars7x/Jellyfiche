@@ -21,7 +21,7 @@ pub(crate) fn page_id(page: AboutPage) -> &'static str {
 const PROJECT_CREDITS: &[(&str, &str)] = &[
     (
         "Interface and graphics",
-        "Skaera, started from Zed's GPUI, and blade",
+        "Skaera, started from Zed’s GPUI, and blade",
     ),
     (
         "Icons and typography",

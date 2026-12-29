@@ -20,7 +20,7 @@ pub struct PasswordNeeded {
 impl std::fmt::Display for PasswordNeeded {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(if self.wrong {
-            "That password isn't right"
+            "That password isn’t right"
         } else {
             "This archive is protected by a password"
         })

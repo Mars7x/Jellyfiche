@@ -136,7 +136,7 @@ pub fn problem(items: &[Item], names: &[OsString], others: &HashSet<OsString>) -
             ));
         }
         if bytes.contains(&b'/') || bytes.contains(&0) {
-            return Some("Names can't contain a slash.".into());
+            return Some("Names can’t contain a slash.".into());
         }
         if !seen.insert(name.clone()) {
             return Some(format!(

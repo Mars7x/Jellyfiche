@@ -160,7 +160,7 @@ pub(crate) fn index(file: &File) -> io::Result<Vec<u8>> {
         let (kind, size, before) = outermost(file, at, end)?;
         if &kind == b"moov" {
             if size > INDEX || at.checked_add(size).is_none_or(|to| to > end) {
-                return Err(bad("An index that can't be"));
+                return Err(bad("An index that can’t be"));
             }
             let mut bytes = vec![0; (size - before) as usize];
             file.read_exact_at(&mut bytes, at + before)?;
@@ -282,7 +282,7 @@ pub(crate) fn clock(header: &mut Bytes) -> io::Result<(u64, u64)> {
         header.u32()?.into()
     };
     match clock {
-        0 => Err(bad("A clock that doesn't tick")),
+        0 => Err(bad("A clock that doesn’t tick")),
         clock => Ok((clock.into(), length)),
     }
 }

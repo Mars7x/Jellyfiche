@@ -782,7 +782,7 @@ impl Picker {
         }
         let folders = self.ask.folders();
         let status = if let Some(trouble) = &self.trouble {
-            StatusPage::new("trouble", "Couldn't open this folder")
+            StatusPage::new("trouble", "Couldn’t open this folder")
                 .icon("dialog-warning")
                 .description(trouble.clone())
         } else if self.searching {
@@ -1072,7 +1072,7 @@ impl Picker {
             Notice::Replace(path) => {
                 let name = crate::names::folder(&path);
                 let alert = AlertDialog::new("replace", format!("Replace “{name}”?"))
-                    .body("The file that's there now will be gone for good.")
+                    .body("The file that’s there now will be gone for good.")
                     .response("cancel", "Cancel", ResponseAppearance::Default)
                     .response("go", "Replace", ResponseAppearance::Destructive);
                 (alert, Some(Notice::Replace(path)))

@@ -219,7 +219,7 @@ fn folder(path: &Path) -> io::Result<File> {
     );
     match opened {
         Err(rustix::io::Errno::NOENT) => Err(io::Error::other(format!(
-            "The folder {} isn't there any more",
+            "The folder {} isn’t there any more",
             crate::names::label(path.file_name().unwrap_or(path.as_os_str()))
         ))),
         opened => Ok(File::from(opened?)),

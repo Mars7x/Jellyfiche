@@ -94,7 +94,7 @@ fn a_password_protected_zip_asks_for_its_password(cx: &mut TestAppContext) {
         w.update(|_, c| matches!(browser.read(c).surface, Some(Surface::ArchivePassword(..))))
     };
     until(w, |w| asking(w));
-    // Not a failure: no "Couldn't finish" notice, and the field hides
+    // Not a failure: no "Couldn’t finish" notice, and the field hides
     // what's typed.
     w.update(|_, c| {
         let s = browser.read(c);
@@ -481,7 +481,7 @@ fn unavailable_trash_keeps_file_and_reports_failure(cx: &mut TestAppContext) {
     w.update(|_, c| {
         let s = browser.read(c);
         let message = s.operation_message(c).unwrap_or_default();
-        assert!(message.starts_with("Couldn't finish"), "{message}");
+        assert!(message.starts_with("Couldn’t finish"), "{message}");
         let failed = s
             .toasts
             .read(c)
@@ -772,7 +772,7 @@ fn an_item_that_cannot_be_copied_asks_to_be_skipped(cx: &mut TestAppContext) {
             state.answer = None;
             state.question = Some(Problem {
                 path: root.path().join("photos/a.jpg"),
-                reason: "You don't have permission".into(),
+                reason: "You don’t have permission".into(),
                 moving: false,
             });
         }

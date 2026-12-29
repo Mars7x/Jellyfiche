@@ -12,7 +12,7 @@ impl Browser {
     pub(super) fn nothing_shown(&self) -> Nothing {
         let (title, icon, description) =
             if let Some(why) = self.status.strip_prefix("Listing incomplete — ") {
-                ("Can't show this folder", "circle-alert", why)
+                ("Can’t show this folder", "circle-alert", why)
             } else if self.status.is_empty() && !self.here().query.is_empty() {
                 (
                     "No results found",

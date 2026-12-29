@@ -22,10 +22,10 @@ pub const MOST_CHOSEN: usize = 1 << 14;
 /// Whether a job can take this many items, and why not.
 pub fn chosen(items: usize) -> io::Result<()> {
     match items {
-        0 => Err(io::Error::other("Nothing's chosen")),
+        0 => Err(io::Error::other("Nothing’s chosen")),
         1..=MOST_CHOSEN => Ok(()),
         _ => Err(io::Error::other(
-            "That's more than 16,384 items. Take them in parts, or the folder they're in.",
+            "That’s more than 16,384 items. Take them in parts, or the folder they’re in.",
         )),
     }
 }
@@ -344,12 +344,12 @@ fn ends_the_job(error: &io::Error) -> bool {
 fn reason(error: &io::Error) -> String {
     use rustix::io::Errno;
     match Errno::from_io_error(error) {
-        Some(Errno::ACCESS | Errno::PERM) => "You don't have permission".into(),
-        Some(Errno::NOENT) => "It isn't there any more".into(),
-        Some(Errno::IO) => "The drive couldn't read or write it".into(),
-        Some(Errno::FBIG) => "It's too large for this drive".into(),
+        Some(Errno::ACCESS | Errno::PERM) => "You don’t have permission".into(),
+        Some(Errno::NOENT) => "It isn’t there any more".into(),
+        Some(Errno::IO) => "The drive couldn’t read or write it".into(),
+        Some(Errno::FBIG) => "It’s too large for this drive".into(),
         Some(Errno::EXIST) => "Another item here has its name on this drive".into(),
-        Some(Errno::NAMETOOLONG | Errno::INVAL) => "Its name can't be used here".into(),
+        Some(Errno::NAMETOOLONG | Errno::INVAL) => "Its name can’t be used here".into(),
         _ => error.to_string(),
     }
 }
@@ -496,7 +496,7 @@ impl<C: Fn() -> bool> Copier<'_, C> {
                 crate::settle::folder(&to)?;
             }
             _ => {
-                return Err(io::Error::other("A special file, which can't be copied"));
+                return Err(io::Error::other("A special file, which can’t be copied"));
             }
         }
         Ok(())
@@ -659,7 +659,7 @@ fn transfer(
     }
     let folder = is_dir(&st);
     if folder && inside(dest, ident(&st))? {
-        return Err(io::Error::other("A folder can't be put inside itself").into());
+        return Err(io::Error::other("A folder can’t be put inside itself").into());
     }
     let mut target = target.to_os_string();
     let mut replace = None;
@@ -685,7 +685,7 @@ fn transfer(
             Conflict::Replace => {
                 if is_dir(&existing) && inside(src, ident(&existing))? {
                     return Err(io::Error::other(
-                        "An item can't replace the folder that contains it",
+                        "An item can’t replace the folder that contains it",
                     )
                     .into());
                 }

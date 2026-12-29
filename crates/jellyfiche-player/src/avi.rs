@@ -39,7 +39,7 @@ fn chunks(mut bytes: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
 }
 fn read(file: &File, at: u64, long: u64, most: u64) -> io::Result<Vec<u8>> {
     if long > most {
-        return Err(bad("A part that can't be"));
+        return Err(bad("A part that can’t be"));
     }
     let mut bytes = vec![0; long as usize];
     file.read_exact_at(&mut bytes, at)?;

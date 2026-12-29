@@ -100,7 +100,7 @@ pub fn edit_picture(
         true => turned_png(&bytes, quarters, part)?,
         false if part.is_some() => cropped_jpeg(&bytes, quarters, part)?,
         false => turned(&bytes, quarters)
-            .ok_or_else(|| io::Error::other("The picture can't be turned"))?,
+            .ok_or_else(|| io::Error::other("The picture can’t be turned"))?,
     };
     to.write_all(&turned)
 }
@@ -300,7 +300,7 @@ fn turned_png(png: &[u8], quarters: u8, part: Option<[f32; 4]>) -> io::Result<Ve
     let input = io::Cursor::new(png);
     let decoder = png::PngDecoder::with_limits(input, limits).map_err(io::Error::other)?;
     if decoder.is_apng().map_err(io::Error::other)? {
-        return Err(io::Error::other("A moving picture can't be turned"));
+        return Err(io::Error::other("A moving picture can’t be turned"));
     }
     let picture = DynamicImage::from_decoder(decoder).map_err(io::Error::other)?;
     let picture = remade(picture, quarters, part);
