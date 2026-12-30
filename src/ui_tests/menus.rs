@@ -262,7 +262,7 @@ fn default_sort_order_menu_opens_in_the_dialog(cx: &mut TestAppContext) {
             s.settings_path = Some(prefs.path().join("settings"));
             s.dispatch(Cmd::Settings, win, c);
             s.dispatch(
-                Cmd::SettingsPage(crate::view::SettingsPage::Sorting),
+                Cmd::SettingsPage(crate::view::SettingsPage::General),
                 win,
                 c,
             );
@@ -430,7 +430,7 @@ fn sort_menu_stays_inside_a_short_window(cx: &mut TestAppContext) {
                 s.close(win);
                 s.dispatch(Cmd::Settings, win, c);
                 s.dispatch(
-                    Cmd::SettingsPage(crate::view::SettingsPage::Sorting),
+                    Cmd::SettingsPage(crate::view::SettingsPage::General),
                     win,
                     c,
                 );
@@ -440,12 +440,18 @@ fn sort_menu_stays_inside_a_short_window(cx: &mut TestAppContext) {
         // Scroll the row into view, as a person would.
         let content = w.debug_bounds("settings-content").unwrap();
         let row = w.debug_bounds("default-order").unwrap();
-        if row.bottom() > content.bottom() {
+        let nav = w.debug_bounds("settings-nav").unwrap();
+        let bottom = if nav.top() > content.top() {
+            nav.top().min(content.bottom())
+        } else {
+            content.bottom()
+        };
+        if row.bottom() > bottom {
             w.update(|_, c| {
                 browser.update(c, |s, c| {
                     s.dialog_scroll.handle.set_offset(skaera::point(
                         px(0.),
-                        content.bottom() - row.bottom() - px(8.),
+                        bottom - row.bottom() - px(8.),
                     ));
                     c.notify();
                 })
@@ -507,7 +513,7 @@ fn a_click_inside_settings_closes_its_dropdown(cx: &mut TestAppContext) {
             s.settings_path = Some(prefs.path().join("settings"));
             s.dispatch(Cmd::Settings, win, c);
             s.dispatch(
-                Cmd::SettingsPage(crate::view::SettingsPage::Sorting),
+                Cmd::SettingsPage(crate::view::SettingsPage::General),
                 win,
                 c,
             );

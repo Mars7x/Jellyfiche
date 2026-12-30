@@ -5,6 +5,10 @@ year, month, day.
 
 ## 2026.12.30
 
+### Changed
+
+- Settings tabs sit in the title bar on desktop and stay at the bottom on phones. Display, sorting, behaviour and previews are together under General, alongside separate Sidebar and Privacy tabs.
+
 ### Fixed
 
 - On phones, content behind floating tabs can extend to the bottom of the screen.

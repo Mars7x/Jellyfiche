@@ -1,5 +1,4 @@
-//! The Settings dialog: its pages (Display, Behavior, Sorting, Sidebar and
-//! Privacy) listed down its side, the chosen one's rows beside them in
+//! The Settings dialog has General, Sidebar and Privacy tabs, with
 //! groups on cards (the shared `skaera::widgets::PreferencesDialog` and
 //! `skaera::widgets::PreferencesGroup`), each row with a title, an optional
 //! description and one control. The widgets bring the close button, the
@@ -42,48 +41,34 @@ const ORDERS: [(&str, Sort, bool); 8] = [
     ("Type, Z to A", Sort::Type, true),
 ];
 
-/// A page of Settings, as its side list offers them.
+/// A page of Settings, in tab order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum SettingsPage {
     #[default]
-    Display,
-    Behavior,
-    Sorting,
+    General,
     Sidebar,
     Privacy,
 }
 impl SettingsPage {
-    const ALL: [Self; 5] = [
-        Self::Display,
-        Self::Behavior,
-        Self::Sorting,
-        Self::Sidebar,
-        Self::Privacy,
-    ];
+    const ALL: [Self; 3] = [Self::General, Self::Sidebar, Self::Privacy];
     pub(crate) fn title(self) -> &'static str {
         match self {
-            Self::Display => "Display",
-            Self::Behavior => "Behaviour",
-            Self::Sorting => "Sorting",
+            Self::General => "General",
             Self::Sidebar => "Sidebar",
             Self::Privacy => "Privacy",
         }
     }
     fn icon(self) -> &'static str {
         match self {
-            Self::Display => "eye",
-            Self::Behavior => "sliders",
-            Self::Sorting => "arrow-down-up",
+            Self::General => "settings",
             Self::Sidebar => "panel-left",
             Self::Privacy => "lock",
         }
     }
-    /// Its entry's focus id in the side list.
+    /// The tab’s focus id.
     pub(crate) fn id(self) -> &'static str {
         match self {
-            Self::Display => "settings-page-display",
-            Self::Behavior => "settings-page-behavior",
-            Self::Sorting => "settings-page-sorting",
+            Self::General => "settings-page-general",
             Self::Sidebar => "settings-page-sidebar",
             Self::Privacy => "settings-page-privacy",
         }
@@ -395,8 +380,7 @@ impl Browser {
         self.sort_menu = false;
     }
 
-    /// Settings: Skaera's `PreferencesDialog`, its pages down its side and
-    /// the one shown beside them, with the default sort order's menu.
+    /// Settings with the default sort menu over General.
     pub(super) fn settings_dialog(
         &self,
         phase: Phase,
@@ -427,7 +411,7 @@ impl Browser {
                 Cmd::Hidden,
             ),
         ];
-        let display = PreferencesGroup::new().rows(
+        let display = PreferencesGroup::new().heading("Display").rows(
             display
                 .into_iter()
                 .map(|(id, title, description, on, cmd)| {
@@ -435,7 +419,7 @@ impl Browser {
                 })
                 .collect::<Vec<_>>(),
         );
-        let behavior = PreferencesGroup::new().row(
+        let behavior = PreferencesGroup::new().heading("Behaviour").row(
             ActionRow::new("Open items with")
                 .id("open-items-row")
                 // No room for the choice beside its title there.
@@ -485,9 +469,7 @@ impl Browser {
         let sheet = self.phone;
         let page = self.settings_page();
         let groups = match page {
-            SettingsPage::Display => vec![display],
-            SettingsPage::Behavior => vec![behavior, previews],
-            SettingsPage::Sorting => vec![sorting],
+            SettingsPage::General => vec![display, sorting, behavior, previews],
             SettingsPage::Sidebar | SettingsPage::Privacy => Vec::new(),
         };
         let style = dialog_style();
@@ -720,12 +702,7 @@ impl Browser {
     fn settings_row_width(&self, w: &Window) -> f32 {
         let inset = w.client_inset().map(f32::from).unwrap_or(0.);
         let width = f32::from(w.viewport_size().width) - 2. * inset;
-        let page = if self.phone {
-            width
-        } else {
-            let dialog = (width - 24.).min(SETTINGS_WIDTH);
-            dialog - if dialog < 560. { 56. } else { SIDEBAR_W }
-        };
+        let page = skaera::widgets::preferences::dialog::content_width(width, self.phone);
         page - 2. * SPACE_XL - 2. * SPACE_XS
     }
     /// A row titled `title` with a small button called `id` at its end.
@@ -889,6 +866,3 @@ impl FolderList {
         self.empty.track.sample().1 || self.rows.iter().any(|(_, row)| row.track.sample().1)
     }
 }
-
-/// How wide Settings is, where the window has room.
-pub(crate) const SETTINGS_WIDTH: f32 = skaera::widgets::preferences::dialog::WIDTH;

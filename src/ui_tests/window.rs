@@ -907,7 +907,7 @@ fn screen_readers_get_named_controls_and_their_states(cx: &mut TestAppContext) {
             s.settings_path = Some(prefs.path().join("settings"));
             s.dispatch(Cmd::Settings, win, c);
             s.dispatch(
-                Cmd::SettingsPage(crate::view::SettingsPage::Sorting),
+                Cmd::SettingsPage(crate::view::SettingsPage::General),
                 win,
                 c,
             );
@@ -916,17 +916,11 @@ fn screen_readers_get_named_controls_and_their_states(cx: &mut TestAppContext) {
     let nodes = w.a11y_nodes();
     assert_eq!(unnamed(&nodes), []);
     find(&nodes, Role::TabList, "Settings");
-    assert_eq!(find(&nodes, Role::Tab, "Sorting").3, Some(true));
-    assert_eq!(find(&nodes, Role::Tab, "Display").3, Some(false));
+    assert_eq!(find(&nodes, Role::Tab, "General").3, Some(true));
+    assert_eq!(find(&nodes, Role::Tab, "Sidebar").3, Some(false));
     // A combo box named by its title, its value what's chosen.
     find(&nodes, Role::ComboBox, "Default sort order");
 
-    let page = |w: &mut VisualTestContext, page| {
-        w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::SettingsPage(page), win, c)));
-        w.a11y_nodes()
-    };
-    let nodes = page(w, crate::view::SettingsPage::Behavior);
-    assert_eq!(unnamed(&nodes), []);
     assert!(nodes.iter().any(|n| n.0 == Role::RadioGroup));
     assert_eq!(
         find(&nodes, Role::RadioButton, "Single click").2,
@@ -936,8 +930,6 @@ fn screen_readers_get_named_controls_and_their_states(cx: &mut TestAppContext) {
         find(&nodes, Role::RadioButton, "Double click").2,
         Some(Toggled::False)
     );
-    let nodes = page(w, crate::view::SettingsPage::Display);
-    assert_eq!(unnamed(&nodes), []);
     assert!(
         nodes.iter().any(|n| n.0 == Role::Switch && n.2.is_some()),
         "switches say whether they're on"

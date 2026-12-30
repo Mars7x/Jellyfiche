@@ -21,28 +21,26 @@ fn directory_sort_and_settings_default_are_independent(cx: &mut TestAppContext) 
             s.dispatch(Cmd::Settings, w, c);
         })
     });
-    // Tab goes down the side list first: Display, Behavior, then Sorting,
-    // which Enter shows; Tab then reaches its default order button, past
-    // the rest of the list. It offers Automatic and each order.
+    // Tab moves from the categories into the controls on General.
     let focused = |w: &mut VisualTestContext, id: &'static str| {
         w.update(|win, c| browser.read(c).ring.handle(id.into(), c).is_focused(win))
     };
     let mut tabs = 0;
-    while !focused(w, "settings-page-sorting") && tabs < 6 {
+    while !focused(w, "settings-page-general") && tabs < 12 {
         w.simulate_keystrokes("tab");
         tabs += 1;
     }
-    assert!(focused(w, "settings-page-sorting"), "{tabs}");
+    assert!(focused(w, "settings-page-general"), "{tabs}");
     // Skaera's dialog acts on Enter as it's let go.
     w.simulate_keystrokes("enter");
     w.update(|_, c| {
         assert_eq!(
             browser.read(c).settings_page(),
-            crate::view::SettingsPage::Sorting
+            crate::view::SettingsPage::General
         )
     });
     let mut tabs = 0;
-    while !focused(w, "default-order") && tabs < 6 {
+    while !focused(w, "default-order") && tabs < 12 {
         w.simulate_keystrokes("tab");
         tabs += 1;
     }
@@ -103,7 +101,7 @@ fn settings_toggle_keeps_original_rename_target(cx: &mut TestAppContext) {
             s.dispatch(Cmd::Settings, w, c);
         })
     });
-    // File extensions, on the Display page shown first.
+    // File extensions, in Display on General.
     w.update(|win, c| {
         browser.update(c, |s, c| {
             s.ring.handle("show-extensions".into(), c).focus(win)
@@ -184,31 +182,20 @@ fn settings_rows_align_and_menu_separators_reserve_space(cx: &mut TestAppContext
             let handle = w.cx.windows()[0];
             w.cx.simulate_window_resize(handle, skaera::size(skaera::px(width), skaera::px(640.)));
             w.run_until_parked();
-            // The side list sits left of the page (at phone width, a sheet's
-            // tabs lie below it); a page's rows share its
-            // width, stay inside the window and keep their controls on
-            // screen, on each page.
-            let page = |w: &mut VisualTestContext, p: crate::view::SettingsPage| {
-                w.update(|win, c| {
-                    browser.update(c, |s, c| s.dispatch(Cmd::SettingsPage(p), win, c))
-                });
-                w.run_until_parked();
-            };
-            page(w, crate::view::SettingsPage::Display);
+            // The tabs are above the rows on desktop and at the foot on a phone.
             let nav = w.debug_bounds("settings-nav").unwrap();
             let a = w.debug_bounds("show-extensions").unwrap();
             let b = w.debug_bounds("show-hidden").unwrap();
             if width < crate::design::SIDEBAR_WINDOW {
                 assert!(nav.top() >= a.bottom(), "{width} {nav:?} {a:?}");
             } else {
-                assert!(nav.right() <= a.left(), "{width} {nav:?} {a:?}");
+                assert!(nav.bottom() <= a.top(), "{width} {nav:?} {a:?}");
             }
             assert_eq!(a.left(), b.left());
             assert_eq!(a.right(), b.right());
             assert!(a.left() >= skaera::px(12.) && a.right() <= skaera::px(width - 12.));
             assert!(a.top() < b.top());
             assert!(a.size.height >= skaera::px(48.));
-            page(w, crate::view::SettingsPage::Behavior);
             let single = w.debug_bounds("open-single").unwrap();
             let double = w.debug_bounds("open-double").unwrap();
             let row = w.debug_bounds("open-items-with").unwrap_or(a);
@@ -226,7 +213,6 @@ fn settings_rows_align_and_menu_separators_reserve_space(cx: &mut TestAppContext
                 assert!(double.right() > row.right() - skaera::px(8.));
                 assert!(row.size.height < skaera::px(100.), "{row:?}");
             }
-            page(w, crate::view::SettingsPage::Sorting);
             let order = w.debug_bounds("default-order").unwrap();
             assert_eq!(order.left(), a.left());
             assert!(order.right() <= skaera::px(width - 12.));
@@ -460,7 +446,7 @@ fn settings_choose_how_items_open_and_list_every_standard_folder(cx: &mut TestAp
     w.update(|win, c| {
         browser.update(c, |s, c| {
             s.dispatch(
-                Cmd::SettingsPage(crate::view::SettingsPage::Behavior),
+                Cmd::SettingsPage(crate::view::SettingsPage::General),
                 win,
                 c,
             )
@@ -515,11 +501,11 @@ fn settings_choose_how_items_open_and_list_every_standard_folder(cx: &mut TestAp
             ]
         );
     });
-    // No folder has its own order, so the Sorting page has nothing to reset.
+    // No folder has its own order, so the General tab has nothing to reset.
     w.update(|win, c| {
         browser.update(c, |s, c| {
             s.dispatch(
-                Cmd::SettingsPage(crate::view::SettingsPage::Sorting),
+                Cmd::SettingsPage(crate::view::SettingsPage::General),
                 win,
                 c,
             )
@@ -572,7 +558,7 @@ fn settings_scroll_with_a_scrollbar(cx: &mut TestAppContext) {
     assert!(bar.top() >= content.top() && bar.bottom() <= content.bottom());
 }
 #[skaera::test]
-fn settings_shows_one_page_at_a_time_from_its_side_list(cx: &mut TestAppContext) {
+fn settings_reopens_on_the_last_tab(cx: &mut TestAppContext) {
     use crate::view::SettingsPage;
     let root = tempfile::tempdir().unwrap();
     let prefs = tempfile::tempdir().unwrap();
@@ -593,28 +579,21 @@ fn settings_shows_one_page_at_a_time_from_its_side_list(cx: &mut TestAppContext)
         assert_eq!(
             browser.read(c).settings_pages(),
             [
-                SettingsPage::Display,
-                SettingsPage::Behavior,
-                SettingsPage::Sorting,
+                SettingsPage::General,
                 SettingsPage::Sidebar,
                 SettingsPage::Privacy
             ]
         )
     });
-    // It opens on Display, wide enough for the side list's names.
+    // Display preferences and sorting share General. Sidebar is a separate tab.
     assert!(w.debug_bounds("show-thumbnails").is_some());
-    assert!(w.debug_bounds("default-order").is_none());
-    // Its side list is a panel as wide as the window's sidebar, in its colour.
-    assert_eq!(
-        w.debug_bounds("settings-side").unwrap().size.width,
-        skaera::px(crate::design::SIDEBAR_W)
-    );
-    // A click on Sorting in the side list shows it, alone.
-    let at = w.debug_bounds("settings-page-sorting").unwrap().center();
+    assert!(w.debug_bounds("default-order").is_some());
+    assert!(w.debug_bounds("settings-side").is_none());
+    let at = w.debug_bounds("settings-page-sidebar").unwrap().center();
     w.simulate_click(at, Default::default());
     w.run_until_parked();
-    assert!(w.debug_bounds("default-order").is_some());
-    assert!(w.debug_bounds("show-thumbnails").is_none());
+    assert!(w.debug_bounds("default-order").is_none());
+    w.update(|_, c| assert_eq!(browser.read(c).settings_page(), SettingsPage::Sidebar));
     // Closed and opened again, it comes back on the page it was on.
     w.update(|win, c| {
         browser.update(c, |s, c| {
@@ -623,7 +602,7 @@ fn settings_shows_one_page_at_a_time_from_its_side_list(cx: &mut TestAppContext)
         })
     });
     w.run_until_parked();
-    assert!(w.debug_bounds("default-order").is_some());
+    w.update(|_, c| assert_eq!(browser.read(c).settings_page(), SettingsPage::Sidebar));
     // Privacy lists a folder kept out of Recent, and adds more.
     w.update(|win, c| {
         browser.update(c, |s, c| {
@@ -664,7 +643,7 @@ fn a_settings_row_stays_plain_under_the_pointer_and_its_button_lights_up(cx: &mu
             s.animations = false;
             s.dispatch(Cmd::Settings, win, c);
             s.dispatch(
-                Cmd::SettingsPage(crate::view::SettingsPage::Sorting),
+                Cmd::SettingsPage(crate::view::SettingsPage::General),
                 win,
                 c,
             );
@@ -741,9 +720,9 @@ fn settings_at_phone_width_rises_as_a_sheet_with_its_pages_along_the_bottom(
     let page = w.debug_bounds("settings-content").unwrap();
     assert_eq!(page.bottom(), sheet.bottom());
     assert!(tabs.top() > page.top() && tabs.bottom() < sheet.bottom());
-    let display = w.debug_bounds("settings-page-display").unwrap();
+    let display = w.debug_bounds("settings-page-general").unwrap();
     assert!(tabs.contains(&display.center()));
-    // Display offers only the remaining switches.
+    // General includes the display switches.
     assert!(w.debug_bounds("show-hidden").is_some());
     for id in [
         "accent-folders",
@@ -771,7 +750,7 @@ fn settings_at_phone_width_rises_as_a_sheet_with_its_pages_along_the_bottom(
     drop(clock);
 }
 #[skaera::test]
-fn settings_side_list_runs_to_the_dialogs_edge(cx: &mut TestAppContext) {
+fn settings_tabs_are_centred_between_title_and_close(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     let window = w.cx.windows()[0];
@@ -783,16 +762,13 @@ fn settings_side_list_runs_to_the_dialogs_edge(cx: &mut TestAppContext) {
         })
     });
     w.run_until_parked();
-    // The side list runs to the dialog's edge, just inside its one-point
-    // outline (Skaera's dialog), so its corner follows the dialog's.
     let dialog = w.debug_bounds("settings").unwrap();
-    let side = w.debug_bounds("settings-side").unwrap();
-    let edge = skaera::px(1.);
-    assert_eq!(
-        (side.left(), side.top()),
-        (dialog.left() + edge, dialog.top() + edge)
-    );
-    assert_eq!(side.bottom(), dialog.bottom() - edge);
+    let title = w.debug_bounds("settings-title").unwrap();
+    let tabs = w.debug_bounds("settings-nav").unwrap();
+    let close = w.debug_bounds("settings-close").unwrap();
+    assert!(title.right() < tabs.left() && tabs.right() < close.left());
+    assert!((tabs.center().x - dialog.center().x).abs() < skaera::px(1.));
+    assert!((tabs.center().y - close.center().y).abs() < skaera::px(1.));
 }
 #[skaera::test]
 fn dialogs_lie_on_whole_pixels_at_any_window_size(cx: &mut TestAppContext) {
@@ -838,7 +814,7 @@ fn a_switch_lights_up_while_the_pointer_is_on_its_row(cx: &mut TestAppContext) {
     w.run_until_parked();
     let tinted = skaera::widgets::switch::tinted_paints;
     let row = w.debug_bounds("show-thumbnails").unwrap();
-    let page = w.debug_bounds("settings-page-title").unwrap();
+    let page = w.debug_bounds("settings-title").unwrap();
     // Off the rows: no switch is tinted.
     w.simulate_mouse_move(page.center(), None, Default::default());
     w.run_until_parked();
