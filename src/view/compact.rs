@@ -317,16 +317,28 @@ impl Browser {
                     .into_any_element(),
             );
         }
+        let trigger = if head.sort { "sort" } else { "actions" };
+        let alpha = skaera::widgets::menu::header_trigger_opacity(
+            trigger,
+            self.menu_button_open(trigger),
+            w,
+            cx,
+        );
         if head.sort {
             end.push(
                 div()
-                    .opacity(head.shown)
+                    .opacity(head.shown * alpha)
                     .child(self.control("sort", "arrow-down-up", None, Cmd::SortMenu, cx))
                     .into_any_element(),
             );
         } else {
             // Both top-level pages keep the main menu where a folder has Sort.
-            end.push(self.control("actions", "open-menu", None, Cmd::Menu, cx));
+            end.push(
+                div()
+                    .opacity(alpha)
+                    .child(self.control("actions", "open-menu", None, Cmd::Menu, cx))
+                    .into_any_element(),
+            );
         }
         if csd {
             end.extend(self.csd_buttons(true, caps, w, cx));
