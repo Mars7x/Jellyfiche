@@ -161,9 +161,11 @@ impl Browser {
             .px(px(MARGIN))
             .flex()
             .flex_col()
-            .bg(rgb(MAIN()))
             .child(page.flex_1().min_h_0());
         div()
+            // A single backing under both tabs leaves the departing items
+            // visible between the arriving rows.
+            .bg(rgb(MAIN()))
             .debug_selector(|| "page-stack".into())
             .relative()
             .flex_1()

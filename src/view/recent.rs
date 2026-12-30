@@ -1357,7 +1357,7 @@ impl Browser {
             .rounded_br(corner)
             .rounded_bl(self.page_corner_left)
             .overflow_hidden()
-            .bg(rgb(MAIN()))
+            .when(!self.phone || elsewhere, |page| page.bg(rgb(MAIN())))
             .relative()
             .child(page)
             .children(scrollbar)

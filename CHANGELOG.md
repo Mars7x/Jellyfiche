@@ -10,6 +10,7 @@ year, month, day.
 - At phone width the top buttons sit directly on the page and light up when pressed. Menus pick up colour from the page. Switches stretch as they slide.
 - System details in About includes the Skaera version when you view or copy it.
 - At narrow widths, menus stay clear of Close and labels appear in sequence as the menu grows.
+- Switching tabs brings rows and tiles into view in a short sequence, with each heading beside its group.
 - Header shadows fade smoothly. Floating pills sit directly on the content without shading the page.
 - At phone width the menu grows from its button and folds back into it.
 
