@@ -351,13 +351,13 @@ impl Browser {
             .child(side().justify_end().children(end))
     }
 
-    /// Back: a circle over the page, as each button of a phone's header is,
+    /// Back in the mobile header,
     /// named "Back" for screen readers. A press on it can also start a
     /// window move, as on any header control.
     fn page_back_button(&self, cmd: Cmd, cx: &mut Context<Self>) -> Stateful<Div> {
         let style = cx.global::<skaera::widgets::Style>().clone();
         let button = Button::new("page-back")
-            .floating()
+            .mobile_header()
             .size(ButtonSize::Icon)
             .icon("chevron-left")
             .label("Back")

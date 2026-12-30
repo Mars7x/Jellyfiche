@@ -7,14 +7,13 @@ year, month, day.
 
 ### Changed
 
-- Floating controls and menus pick up colour from the page. Switches stretch as they slide.
+- At phone width the top buttons sit directly on the page and light up when pressed. Menus pick up colour from the page. Switches stretch as they slide.
 
 - Floating tabs pick up a little colour from the page. The highlight stays translucent as the pointer moves over the tabs.
 - Quick View’s controls and menus blur the picture by the same amount as the tabs.
 
 - At phone width the tabs, and what can be done with chosen files, float over the page in a
   pill.
-- On a phone, Back, Sort and the menu are round buttons at the top of the page.
 - Sideways swipes no longer scroll a page up or down.
 - On a phone, Recent and Browse slide side by side, as their tabs are. Tapping Browse again
   slides back to its list.
