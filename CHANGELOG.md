@@ -11,6 +11,7 @@ year, month, day.
 
 ### Fixed
 
+- Settings cards slide between tabs without cutting off controls at their resting edges.
 - Dragging across a row or tile and back no longer opens it when you let go.
 - Flat mobile toolbar buttons show a rounded rectangle under the pointer and keep their separate press feedback.
 - Switching back to a tab quickly keeps rows and tiles moving individually.
