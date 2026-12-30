@@ -48,7 +48,6 @@ pub(super) struct PhoneHead {
     title: String,
     back: Option<Cmd>,
     sort: bool,
-    menu: bool,
     /// How far Back and Sort have faded in: they do as the tab changes.
     shown: f32,
 }
@@ -199,21 +198,18 @@ impl Browser {
                     title: "Browse".into(),
                     back: None,
                     sort: false,
-                    menu: true,
                     shown: 1.,
                 },
                 OldPage::Recent => PhoneHead {
                     title: "Recent".into(),
                     back: None,
                     sort: false,
-                    menu: false,
                     shown: 1.,
                 },
                 OldPage::Folder { title, .. } => PhoneHead {
                     title: title.clone(),
                     back: Some(Cmd::Back),
                     sort: true,
-                    menu: false,
                     shown: 1.,
                 },
             };
@@ -290,9 +286,6 @@ impl Browser {
             title: self.page_title(),
             back: self.page_back().map(|(_, cmd)| cmd),
             sort: !self.browse_root && !self.here().recent,
-            // The main menu (☰) is the places page's, as the sidebar's
-            // header has it where the sidebar shows.
-            menu: self.browse_root,
             shown,
         }
     }
@@ -331,8 +324,8 @@ impl Browser {
                     .child(self.control("sort", "arrow-down-up", None, Cmd::SortMenu, cx))
                     .into_any_element(),
             );
-        }
-        if head.menu {
+        } else {
+            // Both top-level pages keep the main menu where a folder has Sort.
             end.push(self.control("actions", "open-menu", None, Cmd::Menu, cx));
         }
         if csd {

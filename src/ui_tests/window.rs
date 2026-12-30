@@ -66,7 +66,7 @@ fn long_location_keeps_header_actions_reachable(cx: &mut TestAppContext) {
             w.cx.simulate_window_resize(handle, skaera::size(skaera::px(width), skaera::px(640.)));
             w.run_until_parked();
             // The header's last control: Sort (the main menu is the
-            // sidebar's, or the places page's at phone width).
+            // sidebar's, or either tab's root at phone width).
             let menu = w.debug_bounds("sort").unwrap();
             assert!(menu.right() <= skaera::px(width));
             if width < 600. {
@@ -816,10 +816,18 @@ fn the_browse_tab_returns_to_the_list_and_back_is_an_icon(cx: &mut TestAppContex
         w.simulate_click(at, Default::default());
         w.run_until_parked();
     };
-    // On Browse's list, Recent, then Browse: back on the list, not in the
-    // folder underneath it.
+    // Both top-level pages keep the main menu in the same place.
+    let menu = w.debug_bounds("actions").unwrap();
     tap(w, "tab-recent");
     w.update(|_, c| assert!(browser.read(c).here().recent));
+    assert_eq!(w.debug_bounds("actions"), Some(menu));
+    assert!(w.debug_bounds("sort").is_none());
+    tap(w, "actions");
+    w.update(|_, c| assert!(browser.read(c).menu_shown().is_some()));
+    w.simulate_keystrokes("escape");
+    w.run_until_parked();
+    w.update(|_, c| assert!(browser.read(c).menu_shown().is_none()));
+    // Back on the list, not in the folder underneath it.
     tap(w, "tab-browse");
     w.update(|_, c| {
         let s = browser.read(c);
@@ -838,6 +846,8 @@ fn the_browse_tab_returns_to_the_list_and_back_is_an_icon(cx: &mut TestAppContex
         let s = browser.read(c);
         assert!(!s.browse_root && s.here().path.ends_with("child"));
     });
+    assert!(w.debug_bounds("actions").is_none());
+    assert!(w.debug_bounds("sort").is_some());
     // Back: an icon alone, as every page's header has it.
     let button = w.debug_bounds("page-back").unwrap();
     assert_eq!(button.size.width, button.size.height);

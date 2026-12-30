@@ -22,6 +22,8 @@ year, month, day.
 
 ### Fixed
 
+- At phone width the main menu stays in the header when you switch to Recent.
+
 - On a touchscreen the scrollbar widens as soon as you touch it. You can drag it
   straight away, with one pulse when you take hold.
 

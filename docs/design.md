@@ -41,7 +41,8 @@ named one, a dot between words, or an icon that doesn't ship.
 - From 600 points wide, the sidebar sits beside the files. (A point is one pixel
   at 100% scale.) The main menu is at the top of the sidebar.
 - Below 600 points, the window is a phone's: pages under two tabs, Recent and
-  Browse. Browse opens on the list of places.
+  Browse. Browse opens on the list of places. Both Recent and the list of places
+  show the main menu in the header. A folder has Sort there instead.
 - There's no split view below 600 points, as two panes don't fit.
 - In split view the sidebar acts on the pane in use.
 - Tabs are in a strip under the header, once there's more than one. Each pane has its
