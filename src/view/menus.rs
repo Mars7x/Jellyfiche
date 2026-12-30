@@ -285,8 +285,6 @@ impl Browser {
             .open(menu.open)
             .touch(self.touch)
             .min_width(252.)
-            // Over a picture or a video, as the controls it opens from.
-            .glass(self.quick.is_some())
             .keyboard(self.keyboard)
             .on_close(move |_, cx| {
                 let _ = browser.update(cx, |s, cx| {

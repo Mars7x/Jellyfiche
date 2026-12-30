@@ -7,6 +7,8 @@ year, month, day.
 
 ### Changed
 
+- Floating controls and menus pick up colour from the page. Switches stretch as they slide.
+
 - Floating tabs pick up a little colour from the page. The highlight stays translucent as the pointer moves over the tabs.
 - Quick View’s controls and menus blur the picture by the same amount as the tabs.
 
