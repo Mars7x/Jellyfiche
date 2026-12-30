@@ -7,7 +7,7 @@ year, month, day.
 
 ### Changed
 
-- Floating tabs pick up a little colour from the page. A pale highlight follows the tab you choose.
+- Floating tabs pick up a little colour from the page. The highlight stays translucent as the pointer moves over the tabs.
 - Quick View’s controls and menus blur the picture by the same amount as the tabs.
 
 - At phone width the tabs, and what can be done with chosen files, float over the page in a
