@@ -8,6 +8,8 @@ year, month, day.
 ### Changed
 
 - At phone width the top buttons sit directly on the page and light up when pressed. Menus pick up colour from the page. Switches stretch as they slide.
+- System details in About includes the Skaera version when you view or copy it.
+- On a phone, menu labels appear at full size as the menu opens and fade away as it closes.
 - Header shadows fade smoothly. Floating pills sit directly on the content without shading the page.
 - At phone width the menu grows from its button and folds back into it.
 
