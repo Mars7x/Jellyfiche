@@ -11,6 +11,7 @@ year, month, day.
 
 ### Fixed
 
+- Full-window dialogs no longer leave a gap around the edges when the desktop draws the window frame.
 - Toolbar highlights keep the same rounded corners when the window narrows or a button is pressed.
 - Settings cards slide between tabs without cutting off controls at their resting edges.
 - Dragging across a row or tile and back no longer opens it when you let go.
