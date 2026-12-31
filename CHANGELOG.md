@@ -7,6 +7,7 @@ year, month, day.
 
 ### Changed
 
+- Quick View keeps videos and photos still when controls appear or disappear.
 - Quick View leaves the whole picture visible without a thumbnail strip. Swipe or use the arrow keys to move in folder order.
 - Play and pause from the progress bar on desktop or the middle of the video on phones. Return to a video to find it paused where you left it.
 - Tap to show or hide controls sooner. Moving the mouse brings them back.

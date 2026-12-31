@@ -233,17 +233,11 @@ impl QuickView {
                 linear_color_stop(skaera::black().opacity(0.), 0.),
                 linear_color_stop(skaera::black().opacity(0.72), 0.75),
             ));
-        // Use the fitted picture's centre, including the space that the
-        // header and track give back as they fade.
+        // Playback stays at the centre of the video as the overlay fades.
         let middle = (self.phone && clear > 0.).then(|| {
-            let bottom = FOOT.min(self.room.height * 0.55);
-            let inset = if self.zoom.is_in() { 0. } else { visible };
             div()
                 .absolute()
-                .top(px(inset * HEADER))
-                .bottom(px(inset * bottom))
-                .left_0()
-                .right_0()
+                .inset_0()
                 .opacity(clear)
                 .flex()
                 .items_center()

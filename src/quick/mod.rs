@@ -1795,18 +1795,6 @@ impl QuickView {
     /// A page, `at` from the one that shows, with a gap between them.
     fn page_at(&self, at: i32, page: &Page, w: &Window, cx: &mut Context<Self>) -> AnyElement {
         let mut body = self.body(page, w, cx);
-        if page.is_looked_at() && !self.zoom.is_in() && self.edit.is_none() {
-            let seen = self.controls.sample().0
-                * (1. - self.bare.sample().0)
-                * self.flight.controls(self.room.height);
-            let bottom = if page.item.kind() == "video" { foot::FOOT } else { 0. };
-            body = div()
-                .size_full()
-                .pt(px(seen * HEADER))
-                .pb(px(seen * bottom.min(self.room.height * 0.55)))
-                .child(body)
-                .into_any_element();
-        }
         if at == 0 {
             body = self.carried(body, w);
         }
@@ -1908,6 +1896,7 @@ impl QuickView {
                     still.opacity(1. - sharp)
                 });
                 place
+                    .debug_selector(|| "quick-video-frame".into())
                     .relative()
                     .child(
                         canvas(

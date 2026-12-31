@@ -1953,13 +1953,29 @@ fn phone_playback_uses_the_space_above_the_seek_bar(cx: &mut TestAppContext) {
     assert!(w.debug_bounds("quick-back").is_none() && w.debug_bounds("quick-on").is_none());
     let play = w.debug_bounds("quick-play").unwrap();
     assert!((f32::from(play.center().x) - 180.).abs() < 1.);
-    assert!((f32::from(play.center().y) - (64. + 720. - 76.) / 2.).abs() < 1.);
+    assert!((f32::from(play.center().y) - 360.).abs() < 1.);
     assert!(play.bottom() < seek.top());
     click(w, "quick-play");
     let quick = quick_of(w, &browser);
     until(w, |w| {
         w.update(|_, cx| quick.read(cx).plays() == Some(false))
     });
+    let frame = w.debug_bounds("quick-video-frame").unwrap();
+    let mut clock = TestClock::freeze();
+    let at = point(px(60.), px(280.));
+    w.simulate_click(at, Modifiers::default());
+    w.executor().advance_clock(skaera::widgets::picture::MEDIA_TAP_DELAY);
+    for visible in [false, true] {
+        if visible {
+            w.simulate_mouse_move(point(px(140.), px(280.)), None, Modifiers::default());
+        }
+        for _ in 0..20 {
+            go_on(w, &mut clock, 1);
+            assert_eq!(w.debug_bounds("quick-video-frame"), Some(frame));
+        }
+        assert_eq!(w.debug_bounds("quick-seek").is_some(), visible);
+    }
+    drop(clock);
     click(w, "quick-play");
     until(w, |w| {
         w.update(|_, cx| quick.read(cx).plays() == Some(true))
