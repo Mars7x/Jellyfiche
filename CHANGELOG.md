@@ -8,6 +8,7 @@ year, month, day.
 ### Changed
 
 - The filmstrip keeps the current photo or video in the middle, including the first and last items.
+- Flick the filmstrip to coast through thumbnails. Press again to stop or drag back.
 - Play and pause from the progress bar on desktop or the middle of the video on phones.
 - Quick View shows photos and videos together in a filmstrip. Tap the picture for more room. Return to a video to find it paused where you left it.
 

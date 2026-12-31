@@ -2304,7 +2304,6 @@ impl QuickView {
             .top(px(area.top))
             .w(px(area.right - area.left))
             .h(px(area.bottom - area.top))
-            .cursor_pointer()
             .track_focus(&handle)
             .child(self.ring.marker(id, 4., Some(handle)))
             // They press it, rather than open the file or close it.
