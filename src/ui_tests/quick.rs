@@ -1879,7 +1879,7 @@ fn mixed_strip_keeps_file_order_and_restores_a_paused_clip(cx: &mut TestAppConte
     fs::write(root.path().join("Middle.txt"), "skip").unwrap();
     fs::write(
         root.path().join("Video.mp4"),
-        include_bytes!("../../tests/fixtures/red-avc-1100-fragments.mp4"),
+        include_bytes!("../../tests/fixtures/poster-black-start.mp4"),
     )
     .unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
@@ -1899,7 +1899,10 @@ fn mixed_strip_keeps_file_order_and_restores_a_paused_clip(cx: &mut TestAppConte
     select(w, 48.);
     assert_eq!(names(w, &browser).as_deref(), Some("Video.mp4"));
     until(w, |w| w.update(|_, cx| quick.read(cx).plays().is_some()));
-    click(w, "quick-on");
+    until(w, |w| w.debug_bounds("quick-seek").is_some());
+    let at = w.debug_bounds("quick-seek").unwrap().center();
+    w.simulate_click(at, Modifiers::default());
+    w.run_until_parked();
     let before = w.update(|_, cx| quick.read(cx).seeking().unwrap().0);
     assert!(before > 0.);
     select(w, -48.);
@@ -1919,7 +1922,7 @@ fn phone_filmstrip_leaves_room_for_playback(cx: &mut TestAppContext) {
     let root = with_picture();
     fs::write(
         root.path().join("Video.mp4"),
-        include_bytes!("../../tests/fixtures/red-avc-1100-fragments.mp4"),
+        include_bytes!("../../tests/fixtures/poster-black-start.mp4"),
     )
     .unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
@@ -1927,16 +1930,23 @@ fn phone_filmstrip_leaves_room_for_playback(cx: &mut TestAppContext) {
     look(w, &browser, "Video.mp4");
     opened(w, &browser);
     until(w, |w| {
-        w.debug_bounds("quick-on").is_some() && w.debug_bounds("media-filmstrip").is_some()
+        w.debug_bounds("quick-play").is_some() && w.debug_bounds("media-filmstrip").is_some()
     });
     let strip = w.debug_bounds("media-filmstrip").unwrap();
     let seek = w.debug_bounds("quick-seek").unwrap();
     assert!(seek.bottom() <= strip.top());
-    for id in ["quick-back", "quick-play", "quick-on"] {
-        let button = w.debug_bounds(id).unwrap();
-        assert!(
-            button.bottom() <= seek.top() && button.left() >= px(0.) && button.right() <= px(360.),
-            "{id} {button:?}"
-        );
-    }
+    assert!(w.debug_bounds("quick-back").is_none() && w.debug_bounds("quick-on").is_none());
+    let play = w.debug_bounds("quick-play").unwrap();
+    assert!((f32::from(play.center().x) - 180.).abs() < 1.);
+    assert!((f32::from(play.center().y) - (64. + f32::from(strip.top()) - 76.) / 2.).abs() < 1.);
+    assert!(play.bottom() < seek.top());
+    click(w, "quick-play");
+    let quick = quick_of(w, &browser);
+    until(w, |w| {
+        w.update(|_, cx| quick.read(cx).plays() == Some(false))
+    });
+    click(w, "quick-play");
+    until(w, |w| {
+        w.update(|_, cx| quick.read(cx).plays() == Some(true))
+    });
 }

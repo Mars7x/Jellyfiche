@@ -308,6 +308,8 @@ pub(crate) struct QuickView {
     /// The foot and Edit, coming in once the file has them, and how much of
     /// each shows now.
     came: [Fade; 2],
+    play_scale: motion::Glide,
+    play_icon: Fade,
     shown: [f32; 2],
     pub(crate) phone: bool,
     pub(crate) touch: bool,
@@ -375,6 +377,8 @@ impl QuickView {
             waiting: vec![],
             rail: Default::default(),
             begins: false,
+            play_scale: motion::Glide::new(1.),
+            play_icon: Fade::new(motion::QUICK, 0.),
             came: [0; 2].map(|_| Fade::new(motion::MOVE, 0.)),
             shown: [0.; 2],
             phone: false,
@@ -525,6 +529,7 @@ impl QuickView {
         cx: &mut Context<Self>,
     ) {
         self.begins = false;
+        self.play_scale = motion::Glide::new(1.);
         self.leaving = None;
         if let Content::Playing(playing) = &mut self.page.content {
             playing.park();
@@ -1788,7 +1793,7 @@ impl QuickView {
                 * self.flight.controls(self.room.height);
             let bottom = self.film_height()
                 + if page.item.kind() == "video" {
-                    foot::FOOT + 56.
+                    foot::FOOT
                 } else {
                     0.
                 };

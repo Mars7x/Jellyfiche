@@ -18,8 +18,6 @@ pub(super) const FOOT: f32 = BAR + 2. * SIDE;
 const BAR: f32 = 52.;
 /// How much a sound's bar and buttons take.
 pub(super) const SONG_FOOT: f32 = 56. + 20. + 12. + 80.;
-/// How much darker a video is while its controls are over it.
-
 /// How far the buttons beside play go, in seconds.
 const SKIP: f64 = 10.;
 const SIDE: f32 = 12.;
@@ -67,7 +65,7 @@ impl QuickView {
             (true, true) => edit::FOOT + seek::HEIGHT,
             (true, false) => edit::FOOT,
             (false, true) if self.page.is_sound() => self.under_song(&self.page) + SONG_FOOT,
-            (false, true) => FOOT + 56. + self.film_height(),
+            (false, true) => FOOT + self.film_height(),
             (false, false) => 20. + self.film_height(),
         }
     }
@@ -223,17 +221,25 @@ impl QuickView {
                 linear_color_stop(skaera::black().opacity(0.), 0.),
                 linear_color_stop(skaera::black().opacity(0.72), 0.75),
             ));
+        // Use the fitted picture's centre, including the space that the
+        // header, track and thumbnail strip give back as they fade.
         let middle = (clear > 0.).then(|| {
+            let visible = self.controls.sample().0
+                * (1. - self.bare.sample().0)
+                * self.flight.controls(self.room.height);
+            let bottom = (FOOT + self.film_height()).min(self.room.height * 0.55);
+            let inset = if self.zoom.is_in() { 0. } else { visible };
             div()
                 .absolute()
-                .bottom(px(FOOT + self.film_height()))
+                .top(px(inset * HEADER))
+                .bottom(px(inset * bottom))
                 .left_0()
                 .right_0()
                 .opacity(clear)
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(self.middle(true, cx))
+                .child(self.video_button(visible * shown * clear, w, cx))
         });
         // The time goes where the name is, clear of the hand.
         div()
@@ -256,7 +262,7 @@ impl QuickView {
         cx: &mut Context<Self>,
     ) -> Div {
         let settings = self.settings_button(cx);
-        let buttons = self.middle(false, cx);
+        let buttons = self.audio_buttons(cx);
         let under = self.under_song(&self.page);
         let bar = self.bar(w, cx);
         div()
@@ -297,88 +303,134 @@ impl QuickView {
                     .child(settings),
             )
     }
-    /// Play in the middle, and ten seconds back and on beside it; on `glass`
-    /// over a video.
-    fn middle(&self, glass: bool, cx: &mut Context<Self>) -> Div {
-        let plays = matches!(&self.page.content, Content::Playing(playing) if playing.plays());
-        let play = match plays {
-            true => ("quick-play", "pause", "Pause", "Space"),
-            false => ("quick-play", "play", "Play", "Space"),
+    /// Use the same hit target throughout the entrance and press. Only
+    /// the painted glass and symbols change size.
+    fn video_button(
+        &mut self,
+        visible: f32,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let plays = matches!(&self.page.content,Content::Playing(p) if p.plays());
+        let animate = motion::animate(cx);
+        let edge = if self.phone { 68. } else { 76. };
+        self.play_icon
+            .head_for(if plays { 1. } else { 0. }, animate);
+        let (pause, changing) = self.play_icon.sample();
+        let (press, moving) = self.play_scale.sample(motion::now());
+        if changing || moving {
+            w.request_animation_frame();
+        }
+        let symbol = |name, alpha: f32| {
+            let glyph = icon(name, edge * 0.44).text_color(white());
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(super::float::floating(glyph, move || skaera::Float {
+                    scale: 0.72 + 0.28 * alpha,
+                    opacity: alpha,
+                    ..skaera::Float::REST
+                }))
         };
-        let skip = |on: bool| {
-            move |view: &mut Self, w: &mut Window, cx: &mut Context<Self>| view.skip(on, w, cx)
-        };
-        let dock = glass && !self.phone;
-        let (large, small) = if dock {
-            (44., 44.)
-        } else if glass {
-            (52., 46.)
+        let button = Button::new("quick-play")
+            .circular()
+            .pill()
+            .size(ButtonSize::Large)
+            .label(if plays { "Pause" } else { "Play" })
+            .shortcut("Space")
+            .on_click(cx.listener(|view, _, w, cx| {
+                if motion::animate(cx) {
+                    view.play_scale.carry(0.91, 0.);
+                    view.play_scale.head_for(1., true);
+                    cx.notify();
+                }
+                view.toggle_play(w, cx);
+            }))
+            .build(&dark(cx))
+            .size(px(edge - 2.))
+            .debug_selector(|| "quick-play".into())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, _, _, cx| {
+                    if motion::animate(cx) {
+                        view.play_scale.head_for(0.91, true);
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|view, _, _, cx| {
+                    view.play_scale.head_for(1., motion::animate(cx));
+                    cx.notify();
+                }),
+            )
+            .children((pause < 1.).then(|| symbol("play", 1. - pause)))
+            .children((pause > 0.).then(|| symbol("pause", pause)));
+        let behind = self
+            .glass(edge / 2.)
+            .size(px(edge))
+            .flex()
+            .items_center()
+            .justify_center();
+        let play = self.holds_round(behind, button, "quick-play", edge / 2., cx);
+        let scale = if animate {
+            press * (0.82 + 0.18 * visible)
         } else {
-            (80., 56.)
+            1.
+        };
+        super::float::floating(play, move || skaera::Float {
+            scale,
+            ..skaera::Float::REST
+        })
+    }
+    /// The separate audio player retains its transport controls.
+    fn audio_buttons(&self, cx: &mut Context<Self>) -> Div {
+        let plays = matches!(&self.page.content,Content::Playing(p) if p.plays());
+        let play = if plays {
+            ("quick-play", "pause", "Pause", "Space")
+        } else {
+            ("quick-play", "play", "Play", "Space")
+        };
+        let skip = |on| {
+            move |view: &mut Self, w: &mut Window, cx: &mut Context<Self>| view.skip(on, w, cx)
         };
         let back = ("quick-back", "ten-back", "Back 10 seconds", "Shift+Left");
         let on = ("quick-on", "ten-on", "Forward 10 seconds", "Shift+Right");
-        let back = self.large(back, (small, 26.), glass, cx, skip(false));
-        let play = self.large(
-            play,
-            (large, if dock { 26. } else { 32. }),
-            glass,
-            cx,
-            Self::toggle_play,
-        );
-        let on = self.large(on, (small, 26.), glass, cx, skip(true));
-        if dock {
-            return div().child(
-                skaera::widgets::ButtonPill::new("quick-transport")
-                    .button(back)
-                    .button(play)
-                    .button(on)
-                    .build(&dark(cx)),
-            );
-        }
         div()
             .flex()
             .items_center()
             .justify_center()
             .gap(px(if self.phone { 24. } else { 28. }))
-            .child(back)
-            .child(play)
-            .child(on)
+            .child(self.large(back, (56., 26.), cx, skip(false)))
+            .child(self.large(play, (80., 32.), cx, Self::toggle_play))
+            .child(self.large(on, (56., 26.), cx, skip(true)))
     }
-    /// A large round button, its own size and its icon's. Without glass, the
-    /// one that plays is filled.
     fn large(
         &self,
         (id, symbol, label, keys): (&'static str, &'static str, &'static str, &'static str),
         (edge, symbol_edge): (f32, f32),
-        glass: bool,
         cx: &mut Context<Self>,
         on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Div {
         let button = Button::new(id).circular().pill().size(ButtonSize::Large);
-        let button = if glass && !self.phone {
-            button.in_pill()
-        } else {
+        let button = if id == "quick-play" {
             button
+        } else {
+            button.flat()
         };
-        let button = match glass || id != "quick-play" {
-            true => button.flat(),
-            false => button,
-        };
-        let inside = if glass && self.phone { edge - 2. } else { edge };
         let button = button
             .label(label)
             .shortcut(keys)
             .on_click(cx.listener(move |view, _, w, cx| on_click(view, w, cx)))
             .build(&dark(cx))
-            .size(px(inside))
+            .size(px(edge))
             .debug_selector(move || id.into())
             .child(icon(symbol, symbol_edge).relative().text_color(white()));
-        let behind = match glass && self.phone {
-            true => self.glass(edge / 2.),
-            false => div(),
-        };
-        let behind = behind
+        let behind = div()
             .size(px(edge))
             .flex_none()
             .flex()
