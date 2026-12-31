@@ -862,14 +862,10 @@ pub(crate) mod kernel {
         (said, plane, buffer)
     }
 
-    fn headless() -> bool {
-        #[cfg(feature = "window-tests")]
-        {
-            static HEADLESS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            *HEADLESS.get_or_init(|| !std::path::Path::new("/dev/udmabuf").exists())
-        }
-        #[cfg(not(feature = "window-tests"))]
-        false
+    // A device node can exist on a runner without being usable by the
+    // test user. Window tests never import frames into a GPU.
+    const fn headless() -> bool {
+        cfg!(feature = "window-tests")
     }
 
     /// Memory shared with the chip.

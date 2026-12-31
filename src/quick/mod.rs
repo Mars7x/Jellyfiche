@@ -880,6 +880,10 @@ impl QuickView {
                     })
                 })
                 .await;
+            #[cfg(test)]
+            if let Err(error) = &opened {
+                eprintln!("Quick View could not open playback: {error:?}");
+            }
             let found = opened.is_ok();
             let _ = this.update(cx, |view, cx| {
                 // Gone on from meanwhile, or closed, it isn't heard.
