@@ -76,8 +76,6 @@ const MONOSPACE: &str = "monospace";
 const GAP: f32 = 24.;
 /// More links than a PDF's page may have, to number them all by.
 const LINKS: usize = 1 << 20;
-/// Two taps come within this of each other.
-const TWICE: Duration = Duration::from_millis(280);
 /// This near the top or the foot, text being chosen brings more into view.
 const EDGE: f32 = 28.;
 /// A glass button within its rim: what lights fills it.
@@ -332,7 +330,7 @@ pub(crate) struct QuickView {
     /// A finger's on the screen, and came down here.
     finger_at: Option<Touch>,
     /// Where the page was pressed, to tell a click from a drag.
-    pressed: Option<Point<Pixels>>,
+    pressed: Option<(Point<Pixels>, Instant)>,
     /// Where a tap put the controls away.
     put_away: Option<Point<Pixels>>,
     edit: Option<Editing>,
@@ -1526,6 +1524,7 @@ impl QuickView {
     ) -> bool {
         match event.touch_phase {
             skaera::TouchPhase::Started => {
+                self.tapped = None;
                 self.flight.touched();
                 self.touch_down(event.position);
                 return false;
@@ -1742,20 +1741,27 @@ impl QuickView {
             .upgrade()
             .is_some_and(|browser| browser.read(cx).menu_shown().is_some())
     }
-    /// A tap while it's zoomed in: the controls come, or go again, once it's
-    /// plain it wasn't the first of two.
-    fn tap_zoomed(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    /// Defer only taps that could still zoom or seek. The next press
+    /// cancels this task, even if that finger stays down past the deadline.
+    fn tap_media(&mut self, at: Point<Pixels>, pressed: Instant, w: &mut Window, cx: &mut Context<Self>) {
+        let deadline = pressed + skaera::platform::touch::DOUBLE_CLICK_INTERVAL;
         self.tapped = Some(cx.spawn_in(w, async move |this, cx| {
-            cx.background_executor().timer(TWICE).await;
+            let executor = cx.background_executor();
+            executor.timer(deadline.saturating_duration_since(executor.now())).await;
             let _ = this.update_in(cx, |view, w, cx| {
-                // They may have gone by themselves.
-                let shown = view.bare.to() == 0. && view.controls.to() == 1.;
-                if !shown {
+                if view.zoom.is_in() {
+                    let shown = view.bare.to() == 0. && view.controls.to() == 1.;
+                    if !shown {
+                        view.wake(w, cx);
+                    }
+                    view.bare.head_for(if shown { 1. } else { 0. }, motion::animate(cx));
+                    cx.notify();
+                } else if view.controls.to() > 0. {
+                    view.put_away = Some(at);
+                    view.leave(w, cx);
+                } else {
                     view.wake(w, cx);
                 }
-                let bare = if shown { 1. } else { 0. };
-                view.bare.head_for(bare, motion::animate(cx));
-                cx.notify();
             });
         }));
     }
@@ -3773,7 +3779,7 @@ impl Render for QuickView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|view, event: &MouseDownEvent, w, cx| {
-                    view.pressed = Some(event.position);
+                    view.pressed = Some((event.position, cx.background_executor().now()));
                     let at = event.position;
                     let (mut reads, from) = (false, view.leaves_from.get());
                     if let Content::Leaves(leaves) = &mut view.page.content
@@ -3827,7 +3833,7 @@ impl Render for QuickView {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|view, event: &MouseUpEvent, w, cx| {
-                    let Some(at) = view.pressed.take() else {
+                    let Some((at, pressed)) = view.pressed.take() else {
                         return;
                     };
                     if std::mem::take(&mut view.picking) {
@@ -3852,26 +3858,15 @@ impl Render for QuickView {
                     }
                     if view.zoom.is_in() || event.click_count > 1 {
                         if still && event.click_count == 1 {
-                            view.tap_zoomed(w, cx);
+                            view.tap_media(event.position, pressed, w, cx);
                         }
                         return;
                     }
                     // A tap on the picture shows the controls, or puts them away.
                     let in_use = view.edit.is_some() || view.finds();
                     let hides = !in_use && (view.touch || view.page.is_picture());
-                    if still && hides && view.page.item.kind() == "video" {
-                        let at = event.position;
-                        view.tapped = Some(cx.spawn_in(w, async move |this, cx| {
-                            cx.background_executor().timer(TWICE).await;
-                            let _ = this.update_in(cx, |view, w, cx| {
-                                if view.controls.to() > 0. {
-                                    view.put_away = Some(at);
-                                    view.leave(w, cx);
-                                } else {
-                                    view.wake(w, cx);
-                                }
-                            });
-                        }));
+                    if still && hides && (view.page.is_picture() || view.page.item.kind() == "video") {
+                        view.tap_media(event.position, pressed, w, cx);
                     } else if still && hides && view.controls.to() > 0. {
                         view.put_away = Some(event.position);
                         view.leave(w, cx);

@@ -11,6 +11,7 @@ year, month, day.
 - Flick the filmstrip to coast through thumbnails. Press again to stop or drag back.
 - Play and pause from the progress bar on desktop or the middle of the video on phones.
 - Quick View shows photos and videos together in a filmstrip. Tap the picture for more room. Return to a video to find it paused where you left it.
+- Quick View waits for a possible second press before toggling controls, including when zoomed or watching video.
 
 ## 2026.12.30
 

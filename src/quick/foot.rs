@@ -820,7 +820,7 @@ impl QuickView {
         cx: &mut Context<Self>,
     ) -> bool {
         // Where the pointer goes as a finger lifts: far off the window.
-        if event.position.x < px(-5000.) {
+        if skaera::platform::touch::cancelled(event.position) {
             if matches!(self.hold, Some(Hold::Finger(_))) {
                 self.let_hold_go(cx);
             }

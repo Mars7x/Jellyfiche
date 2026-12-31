@@ -202,6 +202,14 @@ fn it_zooms_by_the_keys_the_wheel_and_two_clicks(cx: &mut TestAppContext) {
 
     let twice = |w: &mut VisualTestContext| {
         for click_count in 1..=2 {
+            if click_count == 2 {
+                w.executor().advance_clock(std::time::Duration::from_millis(330));
+                w.run_until_parked();
+                if !zoom_of(w, &browser).1 {
+                    let quick = quick_of(w, &browser);
+                    assert!(w.update(|_, c| quick.read(c).has_controls()));
+                }
+            }
             let (button, modifiers) = (MouseButton::Left, Modifiers::default());
             w.simulate_event(skaera::MouseDownEvent {
                 position: middle,
@@ -220,10 +228,12 @@ fn it_zooms_by_the_keys_the_wheel_and_two_clicks(cx: &mut TestAppContext) {
     };
     twice(w);
     assert_eq!(zoom_of(w, &browser), (2.5, true));
-    // A tap alone brings the controls.
+    // Stay zoomed without revealing controls while the second tap is possible.
     w.simulate_click(middle, Modifiers::default());
-    w.cx.executor()
-        .advance_clock(std::time::Duration::from_millis(300));
+    let pause = std::time::Duration::from_millis(330);
+    w.cx.executor().advance_clock(pause);
+    assert_eq!(zoom_of(w, &browser), (2.5, true));
+    w.cx.executor().advance_clock(skaera::platform::touch::DOUBLE_CLICK_INTERVAL - pause);
     assert_eq!(zoom_of(w, &browser), (2.5, false));
     // Paused media keeps its controls until explicitly dismissed.
     let later = std::time::Instant::now() + crate::quick::LEAVE;
@@ -231,8 +241,7 @@ fn it_zooms_by_the_keys_the_wheel_and_two_clicks(cx: &mut TestAppContext) {
     w.cx.executor().advance_clock(crate::quick::LEAVE);
     assert_eq!(zoom_of(w, &browser), (2.5, false));
     w.simulate_click(middle, Modifiers::default());
-    w.cx.executor()
-        .advance_clock(std::time::Duration::from_millis(300));
+    w.cx.executor().advance_clock(skaera::platform::touch::DOUBLE_CLICK_INTERVAL);
     assert_eq!(zoom_of(w, &browser), (2.5, true));
     crate::motion::freeze_clock(None);
     // The next file is whole.
@@ -1797,6 +1806,7 @@ fn a_click_puts_the_controls_away(cx: &mut TestAppContext) {
     };
     let click = |w: &mut VisualTestContext| {
         w.simulate_click(point(px(300.), px(420.)), Modifiers::default());
+        w.executor().advance_clock(skaera::platform::touch::DOUBLE_CLICK_INTERVAL);
         w.run_until_parked();
     };
     to(w, 300.);
@@ -1838,6 +1848,7 @@ fn a_tap_puts_the_controls_away(cx: &mut TestAppContext) {
             pressed_button: None,
             modifiers: none,
         });
+        w.executor().advance_clock(skaera::platform::touch::DOUBLE_CLICK_INTERVAL);
         w.run_until_parked();
         w.update(|_, c| quick.read(c).has_controls())
     };
