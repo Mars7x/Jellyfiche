@@ -203,7 +203,7 @@ fn it_zooms_by_the_keys_the_wheel_and_two_clicks(cx: &mut TestAppContext) {
     let twice = |w: &mut VisualTestContext| {
         for click_count in 1..=2 {
             if click_count == 2 {
-                w.executor().advance_clock(std::time::Duration::from_millis(330));
+                w.executor().advance_clock(std::time::Duration::from_millis(75));
                 w.run_until_parked();
                 if !zoom_of(w, &browser).1 {
                     let quick = quick_of(w, &browser);
@@ -228,12 +228,12 @@ fn it_zooms_by_the_keys_the_wheel_and_two_clicks(cx: &mut TestAppContext) {
     };
     twice(w);
     assert_eq!(zoom_of(w, &browser), (2.5, true));
-    // Stay zoomed without revealing controls while the second tap is possible.
+    // A quick second press takes priority. A tap alone reveals controls promptly.
     w.simulate_click(middle, Modifiers::default());
-    let pause = std::time::Duration::from_millis(330);
+    let pause = std::time::Duration::from_millis(75);
     w.cx.executor().advance_clock(pause);
     assert_eq!(zoom_of(w, &browser), (2.5, true));
-    w.cx.executor().advance_clock(skaera::platform::touch::DOUBLE_CLICK_INTERVAL - pause);
+    w.cx.executor().advance_clock(skaera::widgets::picture::MEDIA_TAP_DELAY - pause);
     assert_eq!(zoom_of(w, &browser), (2.5, false));
     // Paused media keeps its controls until explicitly dismissed.
     let later = std::time::Instant::now() + crate::quick::LEAVE;
@@ -241,7 +241,7 @@ fn it_zooms_by_the_keys_the_wheel_and_two_clicks(cx: &mut TestAppContext) {
     w.cx.executor().advance_clock(crate::quick::LEAVE);
     assert_eq!(zoom_of(w, &browser), (2.5, false));
     w.simulate_click(middle, Modifiers::default());
-    w.cx.executor().advance_clock(skaera::platform::touch::DOUBLE_CLICK_INTERVAL);
+    w.cx.executor().advance_clock(skaera::widgets::picture::MEDIA_TAP_DELAY);
     assert_eq!(zoom_of(w, &browser), (2.5, true));
     crate::motion::freeze_clock(None);
     // The next file is whole.
@@ -1806,7 +1806,7 @@ fn a_click_puts_the_controls_away(cx: &mut TestAppContext) {
     };
     let click = |w: &mut VisualTestContext| {
         w.simulate_click(point(px(300.), px(420.)), Modifiers::default());
-        w.executor().advance_clock(skaera::platform::touch::DOUBLE_CLICK_INTERVAL);
+        w.executor().advance_clock(skaera::widgets::picture::MEDIA_TAP_DELAY);
         w.run_until_parked();
     };
     to(w, 300.);
@@ -1848,7 +1848,7 @@ fn a_tap_puts_the_controls_away(cx: &mut TestAppContext) {
             pressed_button: None,
             modifiers: none,
         });
-        w.executor().advance_clock(skaera::platform::touch::DOUBLE_CLICK_INTERVAL);
+        w.executor().advance_clock(skaera::widgets::picture::MEDIA_TAP_DELAY);
         w.run_until_parked();
         w.update(|_, c| quick.read(c).has_controls())
     };
@@ -1885,7 +1885,7 @@ fn a_videos_small_picture_fades(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
-fn mixed_strip_keeps_file_order_and_restores_a_paused_clip(cx: &mut TestAppContext) {
+fn quick_view_keeps_folder_order_and_restores_a_paused_clip(cx: &mut TestAppContext) {
     let root = with_picture();
     fs::write(root.path().join("Middle.txt"), "skip").unwrap();
     fs::write(
@@ -1899,19 +1899,17 @@ fn mixed_strip_keeps_file_order_and_restores_a_paused_clip(cx: &mut TestAppConte
     opened(w, &browser);
     shows_picture(w, &browser);
     let quick = quick_of(w, &browser);
-    let select = |w: &mut VisualTestContext, delta: f32| {
-        until(w, |w| w.debug_bounds("media-filmstrip").is_some());
-        let rail = w.debug_bounds("media-filmstrip").unwrap();
-        w.simulate_click(
-            rail.center() + point(px(delta), px(0.)),
-            Modifiers::default(),
-        );
-        w.run_until_parked();
-    };
-    select(w, 68.);
+    assert!(w.debug_bounds("media-filmstrip").is_none());
+    w.simulate_keystrokes("right");
+    assert_eq!(names(w, &browser).as_deref(), Some("Middle.txt"));
+    w.simulate_keystrokes("right");
     assert_eq!(names(w, &browser).as_deref(), Some("Video.mp4"));
     until(w, |w| w.update(|_, cx| quick.read(cx).plays().is_some()));
-    until(w, |w| w.debug_bounds("quick-seek").is_some());
+    // Keyboard navigation slides the page. Its playback controls take over
+    // once the video is more than halfway into the window.
+    let mut clock = TestClock::freeze();
+    go_on(w, &mut clock, 45);
+    assert!(w.debug_bounds("media-filmstrip").is_none());
     let seek = w.debug_bounds("quick-seek").unwrap();
     let play = w.debug_bounds("quick-play").unwrap();
     assert!(play.right() < seek.left());
@@ -1922,8 +1920,8 @@ fn mixed_strip_keeps_file_order_and_restores_a_paused_clip(cx: &mut TestAppConte
     w.run_until_parked();
     let before = w.update(|_, cx| quick.read(cx).seeking().unwrap().0);
     assert!(before > 0.);
-    select(w, -68.);
-    assert_eq!(names(w, &browser).as_deref(), Some("Lake.jpg"));
+    w.simulate_keystrokes("left");
+    assert_eq!(names(w, &browser).as_deref(), Some("Middle.txt"));
     w.simulate_keystrokes("right");
     w.run_until_parked();
     assert_eq!(names(w, &browser).as_deref(), Some("Video.mp4"));
@@ -1935,7 +1933,7 @@ fn mixed_strip_keeps_file_order_and_restores_a_paused_clip(cx: &mut TestAppConte
 }
 
 #[skaera::test]
-fn phone_filmstrip_leaves_room_for_playback(cx: &mut TestAppContext) {
+fn phone_playback_uses_the_space_above_the_seek_bar(cx: &mut TestAppContext) {
     let root = with_picture();
     fs::write(
         root.path().join("Video.mp4"),
@@ -1947,15 +1945,15 @@ fn phone_filmstrip_leaves_room_for_playback(cx: &mut TestAppContext) {
     look(w, &browser, "Video.mp4");
     opened(w, &browser);
     until(w, |w| {
-        w.debug_bounds("quick-play").is_some() && w.debug_bounds("media-filmstrip").is_some()
+        w.debug_bounds("quick-play").is_some() && w.debug_bounds("quick-seek").is_some()
     });
-    let strip = w.debug_bounds("media-filmstrip").unwrap();
+    assert!(w.debug_bounds("media-filmstrip").is_none());
     let seek = w.debug_bounds("quick-seek").unwrap();
-    assert!(seek.bottom() <= strip.top());
+    assert!(seek.bottom() <= px(720.));
     assert!(w.debug_bounds("quick-back").is_none() && w.debug_bounds("quick-on").is_none());
     let play = w.debug_bounds("quick-play").unwrap();
     assert!((f32::from(play.center().x) - 180.).abs() < 1.);
-    assert!((f32::from(play.center().y) - (64. + f32::from(strip.top()) - 76.) / 2.).abs() < 1.);
+    assert!((f32::from(play.center().y) - (64. + 720. - 76.) / 2.).abs() < 1.);
     assert!(play.bottom() < seek.top());
     click(w, "quick-play");
     let quick = quick_of(w, &browser);

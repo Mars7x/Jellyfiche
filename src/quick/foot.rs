@@ -65,8 +65,8 @@ impl QuickView {
             (true, true) => edit::FOOT + seek::HEIGHT,
             (true, false) => edit::FOOT,
             (false, true) if self.page.is_sound() => self.under_song(&self.page) + SONG_FOOT,
-            (false, true) => FOOT + self.film_height(),
-            (false, false) => 20. + self.film_height(),
+            (false, true) => FOOT,
+            (false, false) => 20.,
         }
     }
 
@@ -120,7 +120,7 @@ impl QuickView {
     fn foot_shown(&mut self, width: f32, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let foot = div()
             .absolute()
-            .bottom(px(self.film_height()))
+            .bottom_0()
             .left_0()
             .right_0();
         let count = self.leaf_pill(cx);
@@ -234,9 +234,9 @@ impl QuickView {
                 linear_color_stop(skaera::black().opacity(0.72), 0.75),
             ));
         // Use the fitted picture's centre, including the space that the
-        // header, track and thumbnail strip give back as they fade.
+        // header and track give back as they fade.
         let middle = (self.phone && clear > 0.).then(|| {
-            let bottom = (FOOT + self.film_height()).min(self.room.height * 0.55);
+            let bottom = FOOT.min(self.room.height * 0.55);
             let inset = if self.zoom.is_in() { 0. } else { visible };
             div()
                 .absolute()

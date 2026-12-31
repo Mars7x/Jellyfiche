@@ -7,11 +7,9 @@ year, month, day.
 
 ### Changed
 
-- The filmstrip keeps the current photo or video in the middle, including the first and last items.
-- Flick the filmstrip to coast through thumbnails. Press again to stop or drag back.
-- Play and pause from the progress bar on desktop or the middle of the video on phones.
-- Quick View shows photos and videos together in a filmstrip. Tap the picture for more room. Return to a video to find it paused where you left it.
-- Quick View waits for a possible second press before toggling controls, including when zoomed or watching video.
+- Quick View leaves the whole picture visible without a thumbnail strip. Swipe or use the arrow keys to move in folder order.
+- Play and pause from the progress bar on desktop or the middle of the video on phones. Return to a video to find it paused where you left it.
+- Tap to show or hide controls sooner. Moving the mouse brings them back.
 
 ## 2026.12.30
 

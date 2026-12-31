@@ -6,52 +6,6 @@ mod navigation;
 use crate::*;
 
 impl Browser {
-    pub(crate) fn quick_select(
-        &mut self,
-        at: usize,
-        e: Entry,
-        step: i32,
-        slides: bool,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(Surface::QuickLook(current)) = &self.surface else {
-            return;
-        };
-        // The keyboard is on it once this closes. If the one it came
-        // from was chosen, alone, it is instead: what's done next is
-        // to the one last seen.
-        let (was, tick) = ((current.name.clone(), current.inode), self.select);
-        if let Some(saved) = self.quick_search.as_mut() {
-            saved.index = Some(at);
-            if !saved.select
-                && let [chosen] = &mut saved.selected[..]
-                && *chosen == (saved.path.join(&was.0), was.1)
-            {
-                *chosen = (saved.path.join(&e.name), e.inode);
-            }
-        } else if self.here().recent {
-            let was = ItemIdentity::new(Path::new(&was.0), was.1);
-            if !tick && self.recent_selected.len() == 1 && self.recent_selected.contains(was) {
-                self.pick_only(crate::view::item::Source::Recent(at), Some(&e));
-            }
-            self.recent_focus = Some(at);
-            // In sight, for it to go back into.
-            self.reveal_recent(at);
-        } else {
-            let selected = &self.here().selected;
-            let was = ItemIdentity::new(was.0.as_os_str(), was.1);
-            if !tick && selected.len() == 1 && selected.contains(was) {
-                self.pick_only(crate::view::item::Source::Folder, Some(&e));
-            }
-            self.here_mut().focus = Some(e.name.clone());
-            self.reveal_row(at / self.cols.max(1), false);
-        }
-        self.surface = Some(Surface::QuickLook(e.clone()));
-        self.show_quick(e, step, slides, w, cx);
-        cx.notify();
-    }
-
     pub(crate) fn dispatch(&mut self, cmd: Cmd, w: &mut Window, cx: &mut Context<Self>) {
         let selecting = self.select;
         self.run(cmd, w, cx);
@@ -486,7 +440,41 @@ impl Browser {
                 let Some((at, e)) = self.quick_next(current, step) else {
                     return;
                 };
-                self.quick_select(at, e, step, slides, w, cx);
+                // The keyboard is on it once this closes. If the one it came
+                // from was chosen, alone, it is instead: what's done next is
+                // to the one last seen.
+                let (was, tick) = ((current.name.clone(), current.inode), self.select);
+                if let Some(saved) = self.quick_search.as_mut() {
+                    saved.index = Some(at);
+                    if !saved.select
+                        && let [chosen] = &mut saved.selected[..]
+                        && *chosen == (saved.path.join(&was.0), was.1)
+                    {
+                        *chosen = (saved.path.join(&e.name), e.inode);
+                    }
+                } else if self.here().recent {
+                    let was = ItemIdentity::new(Path::new(&was.0), was.1);
+                    if !tick
+                        && self.recent_selected.len() == 1
+                        && self.recent_selected.contains(was)
+                    {
+                        self.pick_only(crate::view::item::Source::Recent(at), Some(&e));
+                    }
+                    self.recent_focus = Some(at);
+                    // In sight, for it to go back into.
+                    self.reveal_recent(at);
+                } else {
+                    let selected = &self.here().selected;
+                    let was = ItemIdentity::new(was.0.as_os_str(), was.1);
+                    if !tick && selected.len() == 1 && selected.contains(was) {
+                        self.pick_only(crate::view::item::Source::Folder, Some(&e));
+                    }
+                    self.here_mut().focus = Some(e.name.clone());
+                    self.reveal_row(at / self.cols.max(1), false);
+                }
+                self.surface = Some(Surface::QuickLook(e.clone()));
+                self.show_quick(e, step, slides, w, cx);
+                cx.notify();
             }
             Cmd::Pin(paths) => {
                 let paths: Vec<_> = paths.into_iter().filter(|p| self.may_pin(p)).collect();

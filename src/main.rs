@@ -3266,35 +3266,15 @@ impl Browser {
     /// The next file `by` on from `entry`, past any folders, for the quick
     /// view: in the results, over a search, in Recent, or in the folder. With
     /// its place there.
-    fn in_filmstrip(entry: &Entry) -> bool {
-        !entry.directory
-            && !entry.link
-            && matches!(
-                file_types::icon(&file_types::type_key(&entry.name)),
-                "image" | "video"
-            )
-    }
-
     fn quick_next(&self, entry: &Entry, by: i32) -> Option<(usize, Entry)> {
         let step = |mut at: usize, get: &dyn Fn(usize) -> Option<Entry>| {
-            // Between two thumbnails, swiping and the arrow keys follow the
-            // strip. Beyond its ends keep the ordinary file navigation.
-            let media = Self::in_filmstrip(entry);
-            let mut first = None;
-            while let Some(next) = at.checked_add_signed(by as isize) {
-                at = next;
-                let Some(e) = get(at) else { break };
-                if e.directory {
-                    continue;
-                }
-                if !media || Self::in_filmstrip(&e) {
-                    return Some((at, e));
-                }
-                if first.is_none() {
-                    first = Some((at, e));
+            loop {
+                at = at.checked_add_signed(by as isize)?;
+                match get(at)? {
+                    entry if entry.directory => {}
+                    entry => return Some((at, entry)),
                 }
             }
-            first
         };
         if let Some(saved) = &self.quick_search {
             step(saved.index.unwrap_or(0), &|at| saved.entry(at))
@@ -3307,30 +3287,6 @@ impl Browser {
                 self.entries.get(*self.order.get(at)?).cloned()
             })
         }
-    }
-    fn quick_media(&self) -> Vec<(usize, quick::Item)> {
-        let count = if let Some(saved) = &self.quick_search {
-            saved.hits.len()
-        } else if self.here().recent {
-            self.recent_items.len()
-        } else {
-            self.order.len()
-        };
-        (0..count)
-            .filter_map(|at| {
-                let entry = if let Some(saved) = &self.quick_search {
-                    saved.entry(at)?
-                } else if self.here().recent {
-                    Self::recent_entry(&self.recent_items[at])
-                } else {
-                    self.entries[self.order[at]].clone()
-                };
-                if !Self::in_filmstrip(&entry) {
-                    return None;
-                }
-                Some((at, self.quick_item(entry)))
-            })
-            .collect()
     }
     fn quick_beside(&self, entry: &Entry) -> [Option<quick::Item>; 2] {
         [-1, 1].map(|by| Some(self.quick_item(self.quick_next(entry, by)?.1)))
@@ -3352,11 +3308,7 @@ impl Browser {
         // One that's gone from the folder keeps those it had.
         if in_folder && self.visible_position(&entry.name).is_some() {
             let beside = self.quick_beside(entry);
-            let media = self.quick_media();
-            quick.update(cx, |quick, cx| {
-                quick.set_media(media);
-                quick.neighbours(beside, cx)
-            });
+            quick.update(cx, |quick, cx| quick.neighbours(beside, cx));
         }
         self.relisted = false;
     }
@@ -3420,10 +3372,8 @@ impl Browser {
                 self.note_opened(path, cx);
                 let (browser, ring) = (cx.entity().downgrade(), self.ring.clone());
                 let from = self.quick_origin(&item.entry.name, self.quick_search.is_some());
-                let media = self.quick_media();
                 let quick = cx.new(|cx| {
                     let mut view = quick::QuickView::new(browser, ring, item, beside, from, w, cx);
-                    view.set_media(media);
                     if let Some(gone) = &open {
                         view.turn_back(gone.read(cx));
                     }

@@ -17,7 +17,6 @@ mod glass;
 mod leaves;
 mod listed;
 mod playing;
-mod rail;
 use skaera::widgets::scrub;
 mod seek;
 mod text;
@@ -291,7 +290,7 @@ pub(crate) struct QuickView {
     zoom: Zoom,
     /// Zoomed in, only what it shows is there: no controls.
     bare: Fade,
-    /// Until it's plain a tap isn't the first of two.
+    /// Briefly pending so a quick second press can take priority.
     tapped: Option<Task<()>>,
     /// Where a drag that moves what's zoomed has got to.
     dragged: Option<Point<Pixels>>,
@@ -300,8 +299,9 @@ pub(crate) struct QuickView {
     /// What's to be done once it's about there: large pictures take the
     /// graphics card a while, and it would stall on its way.
     waiting: Vec<Later>,
+    /// Resume a clip paused where it was left during this Quick View session.
+    playback_positions: Vec<(Item, f64)>,
     /// What plays begins once it's as good as out of its file.
-    rail: rail::Rail,
     begins: bool,
     /// The foot and Edit, coming in once the file has them, and how much of
     /// each shows now.
@@ -373,7 +373,7 @@ impl QuickView {
             dragged: None,
             flight: Flight::new(from),
             waiting: vec![],
-            rail: Default::default(),
+            playback_positions: Vec::new(),
             begins: false,
             play_scale: motion::Glide::new(1.),
             play_icon: Fade::new(motion::QUICK, 0.),
@@ -406,7 +406,6 @@ impl QuickView {
                 view.wake(w, cx);
             } else {
                 view.cancel_seek(cx);
-                view.rail.film.cancel();
                 view.leaving = None;
                 view.tapped = None;
             }
@@ -532,7 +531,10 @@ impl QuickView {
         if let Content::Playing(playing) = &mut self.page.content {
             playing.park();
             if playing.picture().is_some() {
-                self.rail.remember(&self.page.item, playing.bar.now());
+                let mut item = self.page.item.clone();
+                item.small = None;
+                self.playback_positions.retain(|(file, _)| *file != item);
+                self.playback_positions.push((item, playing.bar.now()));
             }
         }
         self.end_edit(cx);
@@ -622,7 +624,6 @@ impl QuickView {
         self.end_edit(cx);
         self.end_find();
         self.cancel_seek(cx);
-        self.rail.cancel();
         self.tapped = None;
         self.leaving = None;
         self.begins = false;
@@ -662,8 +663,8 @@ impl QuickView {
         let Content::Playing(playing) = &mut self.page.content else {
             return;
         };
-        if let Some(at) = self.rail.time(&self.page.item) {
-            playing.go(at);
+        if let Some((_, at)) = self.playback_positions.iter().find(|(file, _)| *file == self.page.item) {
+            playing.go(*at);
             playing.spread();
             return;
         }
@@ -1071,7 +1072,7 @@ impl QuickView {
             .browser
             .upgrade()
             .is_some_and(|browser| browser.read(cx).menu_shown().is_some());
-        let held = self.hold.is_some() || self.rail.film.busy();
+        let held = self.hold.is_some();
         let in_use = self.edit.is_some() || self.finds() || self.settings || menu;
         match (looks, in_use || held) {
             (false, _) => Leave::Never,
@@ -1634,14 +1635,6 @@ impl QuickView {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.hold.is_none()
-            && self.controls.to() > 0.
-            && self.bare.to() == 0.
-            && self.film_height() > 0.
-            && self.rail.film.contains(event.position)
-        {
-            return false;
-        }
         // Nothing goes on behind a menu.
         if self.menu_open(cx) {
             return false;
@@ -1689,7 +1682,7 @@ impl QuickView {
         cx: &mut Context<Self>,
     ) -> bool {
         let room = (self.room.width, self.room.height);
-        if self.rail.film.busy() || self.hold.is_some() {
+        if self.hold.is_some() {
             return true;
         }
         if event.phase == skaera::TouchPhase::Ended {
@@ -1741,10 +1734,16 @@ impl QuickView {
             .upgrade()
             .is_some_and(|browser| browser.read(cx).menu_shown().is_some())
     }
-    /// Defer only taps that could still zoom or seek. The next press
-    /// cancels this task, even if that finger stays down past the deadline.
-    fn tap_media(&mut self, at: Point<Pixels>, pressed: Instant, w: &mut Window, cx: &mut Context<Self>) {
-        let deadline = pressed + skaera::platform::touch::DOUBLE_CLICK_INTERVAL;
+    /// Let a quick second press go straight to zoom or seek.
+    fn tap_media(
+        &mut self,
+        at: Point<Pixels>,
+        pressed: Instant,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.put_away = Some(at);
+        let deadline = pressed + skaera::widgets::picture::MEDIA_TAP_DELAY;
         self.tapped = Some(cx.spawn_in(w, async move |this, cx| {
             let executor = cx.background_executor();
             executor.timer(deadline.saturating_duration_since(executor.now())).await;
@@ -1757,7 +1756,6 @@ impl QuickView {
                     view.bare.head_for(if shown { 1. } else { 0. }, motion::animate(cx));
                     cx.notify();
                 } else if view.controls.to() > 0. {
-                    view.put_away = Some(at);
                     view.leave(w, cx);
                 } else {
                     view.wake(w, cx);
@@ -1801,12 +1799,7 @@ impl QuickView {
             let seen = self.controls.sample().0
                 * (1. - self.bare.sample().0)
                 * self.flight.controls(self.room.height);
-            let bottom = self.film_height()
-                + if page.item.kind() == "video" {
-                    foot::FOOT
-                } else {
-                    0.
-                };
+            let bottom = if page.item.kind() == "video" { foot::FOOT } else { 0. };
             body = div()
                 .size_full()
                 .pt(px(seen * HEADER))
@@ -3612,13 +3605,6 @@ impl Render for QuickView {
             };
             let view = (open < 1.).then(|| {
                 let (header, foot) = (self.header(w, cx), self.foot(width, w, cx));
-                let film = (seen > 0. && self.film_height() > 0.).then(|| self.film_view(w, cx));
-                let foot = div()
-                    .absolute()
-                    .inset_0()
-                    .child(foot)
-                    .children(film)
-                    .into_any_element();
                 layer(1. - open, header, foot)
             });
             let edit = (open > 0.).then(|| {
@@ -3713,12 +3699,10 @@ impl Render for QuickView {
                                 // It's the video's to go with.
                                 w.prevent_default();
                             }
-                            // Put away by a tap, a hand that shakes doesn't bring
-                            // them back.
-                            let near = |at| (event.position - at).magnitude() < 6.;
-                            // A finger's tap is told as a pointer that comes
-                            // and goes: it's the tap that counts.
-                            if !view.is_fingered(cx) && !view.put_away.is_some_and(near) {
+                            if !view.is_fingered(cx)
+                                && skaera::widgets::picture::reveals_controls(event, w, view.put_away)
+                            {
+                                view.tapped = None;
                                 view.put_away = None;
                                 view.wake(w, cx);
                             }
