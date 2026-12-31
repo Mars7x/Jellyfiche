@@ -3,12 +3,18 @@
 What changed in Jellyfiche, newest first. A release’s number is the day it was made:
 year, month, day.
 
+## 2026.12.31
+
+### Changed
+
+- The filmstrip keeps the current photo or video in the middle, including the first and last items.
+- Play and pause from the progress bar on desktop or the middle of the video on phones.
+- Quick View shows photos and videos together in a filmstrip. Tap the picture for more room. Return to a video to find it paused where you left it.
+
 ## 2026.12.30
 
 ### Changed
 
-- Play and pause from the progress bar on desktop or the middle of the video on phones.
-- Quick View shows photos and videos together in a filmstrip. Tap the picture for more room. Return to a video to find it paused where you left it.
 - Settings tabs sit in the title bar on desktop and stay at the bottom on phones. Display, sorting, behaviour and previews are together under General, alongside separate Sidebar and Privacy tabs.
 
 ### Fixed

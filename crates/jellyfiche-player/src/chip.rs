@@ -862,6 +862,16 @@ pub(crate) mod kernel {
         (said, plane, buffer)
     }
 
+    fn headless() -> bool {
+        #[cfg(feature = "window-tests")]
+        {
+            static HEADLESS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            *HEADLESS.get_or_init(|| !std::path::Path::new("/dev/udmabuf").exists())
+        }
+        #[cfg(not(feature = "window-tests"))]
+        false
+    }
+
     /// Memory shared with the chip.
     pub struct Mapped {
         at: *mut u8,
@@ -923,23 +933,29 @@ pub(crate) mod kernel {
         let memory = memfd_create("video frame", flags)?;
         ftruncate(&memory, length as u64)?;
         fcntl_add_seals(&memory, SealFlags::SHRINK)?;
-        let maker = rustix::fs::open(
-            "/dev/udmabuf",
-            OFlags::RDWR | OFlags::CLOEXEC,
-            Mode::empty(),
-        )?;
-        let create = Create {
-            memory: memory.as_raw_fd() as u32,
-            flags: 1,
-            offset: 0,
-            size: length as u64,
-        };
-        const CREATE: Opcode = opcode::write::<Create>(b'u', 0x42);
-        // SAFETY: the kernel reads the struct it expects, and gives back a
-        // file of ours alone.
-        let shared = unsafe {
-            let shared = ioctl(&maker, Asks::<CREATE, Create>(create))?;
-            OwnedFd::from_raw_fd(shared)
+        // A headless window test displays no GPU surfaces. It can exercise the
+        // CPU decoder and timeline on a runner without the DMA export device.
+        let shared = if headless() {
+            memory.try_clone()?
+        } else {
+            let maker = rustix::fs::open(
+                "/dev/udmabuf",
+                OFlags::RDWR | OFlags::CLOEXEC,
+                Mode::empty(),
+            )?;
+            let create = Create {
+                memory: memory.as_raw_fd() as u32,
+                flags: 1,
+                offset: 0,
+                size: length as u64,
+            };
+            const CREATE: Opcode = opcode::write::<Create>(b'u', 0x42);
+            // SAFETY: the kernel reads the struct it expects, and gives back a
+            // file of ours alone.
+            unsafe {
+                let shared = ioctl(&maker, Asks::<CREATE, Create>(create))?;
+                OwnedFd::from_raw_fd(shared)
+            }
         };
         // SAFETY: a new mapping of the memory just made.
         let at = unsafe {
@@ -980,6 +996,9 @@ pub(crate) mod kernel {
     /// Begins or ends writing to shared memory, so that what the processor
     /// still holds of it reaches the graphics chip.
     pub fn writing(shared: &OwnedFd, begins: bool) -> io::Result<()> {
+        if headless() {
+            return Ok(());
+        }
         const SYNC: Opcode = opcode::write::<u64>(b'b', 0);
         let flags = 2 | if begins { 0 } else { 4 };
         // SAFETY: the kernel reads the number it expects.

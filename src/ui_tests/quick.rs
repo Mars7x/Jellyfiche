@@ -1897,7 +1897,7 @@ fn mixed_strip_keeps_file_order_and_restores_a_paused_clip(cx: &mut TestAppConte
         );
         w.run_until_parked();
     };
-    select(w, 48.);
+    select(w, 68.);
     assert_eq!(names(w, &browser).as_deref(), Some("Video.mp4"));
     until(w, |w| w.update(|_, cx| quick.read(cx).plays().is_some()));
     until(w, |w| w.debug_bounds("quick-seek").is_some());
@@ -1911,7 +1911,7 @@ fn mixed_strip_keeps_file_order_and_restores_a_paused_clip(cx: &mut TestAppConte
     w.run_until_parked();
     let before = w.update(|_, cx| quick.read(cx).seeking().unwrap().0);
     assert!(before > 0.);
-    select(w, -48.);
+    select(w, -68.);
     assert_eq!(names(w, &browser).as_deref(), Some("Lake.jpg"));
     w.simulate_keystrokes("right");
     w.run_until_parked();

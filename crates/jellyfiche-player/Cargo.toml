@@ -1,6 +1,6 @@
 [package]
 name = "jellyfiche-player"
-version = "2026.12.30"
+version = "2026.12.31"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
@@ -8,6 +8,9 @@ publish = false
 # Plays the videos Quick look shows, in Rust from the file to the frame: it
 # reads the file itself and has the computer's own video chip decode it,
 # through the kernel. No GStreamer, FFmpeg or other C library.
+[features]
+window-tests = []
+
 [dependencies]
 filmcraft-ac3 = "=0.9.0"
 filmcraft-prores = { version = "=0.9.0", default-features = false }
