@@ -1883,6 +1883,7 @@ fn mixed_strip_keeps_file_order_and_restores_a_paused_clip(cx: &mut TestAppConte
     )
     .unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(1040.), px(720.)));
     look(w, &browser, "Lake.jpg");
     opened(w, &browser);
     shows_picture(w, &browser);
@@ -1900,7 +1901,12 @@ fn mixed_strip_keeps_file_order_and_restores_a_paused_clip(cx: &mut TestAppConte
     assert_eq!(names(w, &browser).as_deref(), Some("Video.mp4"));
     until(w, |w| w.update(|_, cx| quick.read(cx).plays().is_some()));
     until(w, |w| w.debug_bounds("quick-seek").is_some());
-    let at = w.debug_bounds("quick-seek").unwrap().center();
+    let seek = w.debug_bounds("quick-seek").unwrap();
+    let play = w.debug_bounds("quick-play").unwrap();
+    assert!(play.right() < seek.left());
+    assert!((f32::from(play.center().y - seek.center().y)).abs() < 1.);
+    assert!(w.debug_bounds("quick-back").is_none() && w.debug_bounds("quick-on").is_none());
+    let at = seek.center();
     w.simulate_click(at, Modifiers::default());
     w.run_until_parked();
     let before = w.update(|_, cx| quick.read(cx).seeking().unwrap().0);

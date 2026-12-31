@@ -190,16 +190,28 @@ impl QuickView {
         });
         let settings = self.settings_button(cx);
         let bar = self.bar(w, cx);
-        // An hour and more, there's no room for both times on a phone.
+        let visible = self.controls.sample().0
+            * (1. - self.bare.sample().0)
+            * self.flight.controls(self.room.height);
+        let reveal = visible * shown * clear;
+        let inline = (!self.phone).then(|| {
+            div()
+                .flex_none()
+                .size(px(BUTTON))
+                .opacity(clear)
+                .children((clear > 0.).then(|| self.video_button(reveal, w, cx)))
+        });
+        // An hour and more, there’s no room for both times on a phone.
         let both = !self.phone || length < 3600.;
         let row = div()
             .relative()
             .h(px(BAR))
-            .pl(px(20.))
+            .pl(px(if self.phone { 20. } else { 4. }))
             .pr(px(4.))
             .flex()
             .items_center()
             .gap(px(12.))
+            .children(inline)
             .child(gone.opacity(clear))
             .child(div().flex_1().min_w_0().h(px(BUTTON)).child(bar))
             .when(both, |row| row.child(left.opacity(clear)))
@@ -223,10 +235,7 @@ impl QuickView {
             ));
         // Use the fitted picture's centre, including the space that the
         // header, track and thumbnail strip give back as they fade.
-        let middle = (clear > 0.).then(|| {
-            let visible = self.controls.sample().0
-                * (1. - self.bare.sample().0)
-                * self.flight.controls(self.room.height);
+        let middle = (self.phone && clear > 0.).then(|| {
             let bottom = (FOOT + self.film_height()).min(self.room.height * 0.55);
             let inset = if self.zoom.is_in() { 0. } else { visible };
             div()
@@ -239,7 +248,7 @@ impl QuickView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(self.video_button(visible * shown * clear, w, cx))
+                .child(self.video_button(reveal, w, cx))
         });
         // The time goes where the name is, clear of the hand.
         div()
@@ -313,7 +322,7 @@ impl QuickView {
     ) -> impl IntoElement + use<> {
         let plays = matches!(&self.page.content,Content::Playing(p) if p.plays());
         let animate = motion::animate(cx);
-        let edge = if self.phone { 68. } else { 76. };
+        let edge = if self.phone { 68. } else { BUTTON };
         self.play_icon
             .head_for(if plays { 1. } else { 0. }, animate);
         let (pause, changing) = self.play_icon.sample();
@@ -350,7 +359,7 @@ impl QuickView {
                 view.toggle_play(w, cx);
             }))
             .build(&dark(cx))
-            .size(px(edge - 2.))
+            .size(px(if self.phone { edge - 2. } else { edge }))
             .debug_selector(|| "quick-play".into())
             .on_mouse_down(
                 MouseButton::Left,
@@ -370,12 +379,15 @@ impl QuickView {
             )
             .children((pause < 1.).then(|| symbol("play", 1. - pause)))
             .children((pause > 0.).then(|| symbol("pause", pause)));
-        let behind = self
-            .glass(edge / 2.)
-            .size(px(edge))
-            .flex()
-            .items_center()
-            .justify_center();
+        let behind = if self.phone {
+            self.glass(edge / 2.)
+        } else {
+            div()
+        }
+        .size(px(edge))
+        .flex()
+        .items_center()
+        .justify_center();
         let play = self.holds_round(behind, button, "quick-play", edge / 2., cx);
         let scale = if animate {
             press * (0.82 + 0.18 * visible)

@@ -7,7 +7,7 @@ year, month, day.
 
 ### Changed
 
-- Play and pause from a single button in the middle of the video.
+- Play and pause from the progress bar on desktop or the middle of the video on phones.
 - Quick View shows photos and videos together in a filmstrip. Tap the picture for more room. Return to a video to find it paused where you left it.
 - Settings tabs sit in the title bar on desktop and stay at the bottom on phones. Display, sorting, behaviour and previews are together under General, alongside separate Sidebar and Privacy tabs.
 
