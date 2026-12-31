@@ -40,8 +40,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("src/quick/mod.rs", "render", "The subtitles of a video on their backing, and the plain black behind it all"),
     ("src/quick/mod.rs", "leaf_pill", "Which page of a PDF shows, on a backing over its pages: words, not a control"),
     ("src/quick/foot.rs", "foot_shown", "The large time over a video on its backing, and the shade its bar is read on"),
-    ("src/quick/seek.rs", "paint", "The seek bar: a line and its handle, or the shape of a sound"),
-    ("src/quick/seek.rs", "paint_pull", "The marks and dots over the seek bar while pulled up"),
     ("src/quick/seek.rs", "framed", "The picture over an end of the trimming bar, in its rim"),
     ("src/quick/edit.rs", "paint_strip", "The trimming bar: small pictures, and the part kept"),
     ("src/quick/crop.rs", "cropper", "The corners of the frame a picture is cropped by"),

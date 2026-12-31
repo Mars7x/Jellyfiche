@@ -208,7 +208,7 @@ impl Playing {
     }
     /// How far along a bar `width` wide the playhead is, and whether it's
     /// going on: for what's drawn as it goes, with nothing else drawn again.
-    pub(super) fn head(&self, width: f32) -> impl Fn() -> (f32, bool) + 'static {
+    pub(super) fn head(&self, width: f32) -> impl Fn() -> (f32, bool) + Clone + use<> {
         let (bar, place) = (self.bar.clone(), self.scrub.place() as f32);
         let (glides, scrub) = (self.glides(), self.scrub.clone());
         move || {
@@ -341,6 +341,16 @@ impl Playing {
                 self.scrub.set_last(false);
                 self.player.play();
             }
+        }
+    }
+    pub(super) fn park(&mut self) {
+        self.awaits = false;
+        self.resumes = false;
+        self.last.playing = false;
+        self.player.pause();
+        if self.scrub.held() {
+            self.scrub.cancel();
+            self.go(self.scrub.at());
         }
     }
     fn pause(&mut self) {

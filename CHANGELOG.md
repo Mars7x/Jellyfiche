@@ -7,6 +7,7 @@ year, month, day.
 
 ### Changed
 
+- Quick View shows photos and videos together in a filmstrip. Tap the picture for more room. Return to a video to find it paused where you left it.
 - Settings tabs sit in the title bar on desktop and stay at the bottom on phones. Display, sorting, behaviour and previews are together under General, alongside separate Sidebar and Privacy tabs.
 
 ### Fixed

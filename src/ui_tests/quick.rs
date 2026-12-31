@@ -225,15 +225,15 @@ fn it_zooms_by_the_keys_the_wheel_and_two_clicks(cx: &mut TestAppContext) {
     w.cx.executor()
         .advance_clock(std::time::Duration::from_millis(300));
     assert_eq!(zoom_of(w, &browser), (2.5, false));
-    // They go by themselves, and one more tap has them back.
+    // Paused media keeps its controls until explicitly dismissed.
     let later = std::time::Instant::now() + crate::quick::LEAVE;
     crate::motion::freeze_clock(Some(later));
     w.cx.executor().advance_clock(crate::quick::LEAVE);
-    assert_eq!(zoom_of(w, &browser), (2.5, true));
+    assert_eq!(zoom_of(w, &browser), (2.5, false));
     w.simulate_click(middle, Modifiers::default());
     w.cx.executor()
         .advance_clock(std::time::Duration::from_millis(300));
-    assert_eq!(zoom_of(w, &browser), (2.5, false));
+    assert_eq!(zoom_of(w, &browser), (2.5, true));
     crate::motion::freeze_clock(None);
     // The next file is whole.
     w.simulate_keystrokes("right");
@@ -544,6 +544,11 @@ fn the_seek_bar_goes_with_whatever_moves_it(cx: &mut TestAppContext) {
     w.simulate_mouse_up(at(0.75), MouseButton::Left, none);
     shows(w, 45., false, "let go");
 
+    w.simulate_mouse_down(at(0.1), MouseButton::Left, none);
+    shows(w, 6., true, "preview");
+    w.simulate_keystrokes("escape");
+    w.simulate_mouse_up(at(0.1), MouseButton::Left, none);
+    shows(w, 45., false, "cancelled");
     // Two fingers on a touchpad take it from where it is, over the bar.
     w.simulate_mouse_move(at(0.5), None, none);
     w.simulate_event(scroll(-0.75, TouchPhase::Moved));
@@ -1866,4 +1871,72 @@ fn a_videos_small_picture_fades(cx: &mut TestAppContext) {
         assert_eq!(drawn.len(), 1);
         assert!((drawn[0].opacity - 0.25).abs() < 0.001);
     });
+}
+
+#[skaera::test]
+fn mixed_strip_keeps_file_order_and_restores_a_paused_clip(cx: &mut TestAppContext) {
+    let root = with_picture();
+    fs::write(root.path().join("Middle.txt"), "skip").unwrap();
+    fs::write(
+        root.path().join("Video.mp4"),
+        include_bytes!("../../tests/fixtures/red-avc-1100-fragments.mp4"),
+    )
+    .unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    look(w, &browser, "Lake.jpg");
+    opened(w, &browser);
+    shows_picture(w, &browser);
+    let quick = quick_of(w, &browser);
+    let select = |w: &mut VisualTestContext, delta: f32| {
+        until(w, |w| w.debug_bounds("media-filmstrip").is_some());
+        let rail = w.debug_bounds("media-filmstrip").unwrap();
+        w.simulate_click(
+            rail.center() + point(px(delta), px(0.)),
+            Modifiers::default(),
+        );
+        w.run_until_parked();
+    };
+    select(w, 48.);
+    assert_eq!(names(w, &browser).as_deref(), Some("Video.mp4"));
+    until(w, |w| w.update(|_, cx| quick.read(cx).plays().is_some()));
+    click(w, "quick-on");
+    let before = w.update(|_, cx| quick.read(cx).seeking().unwrap().0);
+    assert!(before > 0.);
+    select(w, -48.);
+    assert_eq!(names(w, &browser).as_deref(), Some("Lake.jpg"));
+    w.simulate_keystrokes("right");
+    w.run_until_parked();
+    assert_eq!(names(w, &browser).as_deref(), Some("Video.mp4"));
+    until(w, |w| {
+        w.update(|_, cx| quick.read(cx).plays() == Some(false))
+    });
+    let after = w.update(|_, cx| quick.read(cx).seeking().unwrap().0);
+    assert!((after - before).abs() < 1., "{before} to {after}");
+}
+
+#[skaera::test]
+fn phone_filmstrip_leaves_room_for_playback(cx: &mut TestAppContext) {
+    let root = with_picture();
+    fs::write(
+        root.path().join("Video.mp4"),
+        include_bytes!("../../tests/fixtures/red-avc-1100-fragments.mp4"),
+    )
+    .unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    w.simulate_resize(size(px(360.), px(720.)));
+    look(w, &browser, "Video.mp4");
+    opened(w, &browser);
+    until(w, |w| {
+        w.debug_bounds("quick-on").is_some() && w.debug_bounds("media-filmstrip").is_some()
+    });
+    let strip = w.debug_bounds("media-filmstrip").unwrap();
+    let seek = w.debug_bounds("quick-seek").unwrap();
+    assert!(seek.bottom() <= strip.top());
+    for id in ["quick-back", "quick-play", "quick-on"] {
+        let button = w.debug_bounds(id).unwrap();
+        assert!(
+            button.bottom() <= seek.top() && button.left() >= px(0.) && button.right() <= px(360.),
+            "{id} {button:?}"
+        );
+    }
 }

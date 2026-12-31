@@ -17,7 +17,8 @@ mod glass;
 mod leaves;
 mod listed;
 mod playing;
-mod scrub;
+mod rail;
+use skaera::widgets::scrub;
 mod seek;
 mod text;
 mod trim;
@@ -63,7 +64,7 @@ pub(crate) use text::{Lines, MOST as TEXT_MOST};
 use zoom::{Look, Zoom};
 
 /// The controls go this long after the last move.
-pub(crate) const LEAVE: Duration = Duration::from_millis(2600);
+pub(crate) const LEAVE: Duration = Duration::from_millis(2550);
 const HEADER: f32 = 64.;
 /// How long a PDF's pages are left be before scans among them are read.
 const SETTLED: Duration = Duration::from_millis(400);
@@ -302,6 +303,7 @@ pub(crate) struct QuickView {
     /// graphics card a while, and it would stall on its way.
     waiting: Vec<Later>,
     /// What plays begins once it's as good as out of its file.
+    rail: rail::Rail,
     begins: bool,
     /// The foot and Edit, coming in once the file has them, and how much of
     /// each shows now.
@@ -371,6 +373,7 @@ impl QuickView {
             dragged: None,
             flight: Flight::new(from),
             waiting: vec![],
+            rail: Default::default(),
             begins: false,
             came: [0; 2].map(|_| Fade::new(motion::MOVE, 0.)),
             shown: [0.; 2],
@@ -396,6 +399,17 @@ impl QuickView {
             finger: None,
             resting: None,
         };
+        cx.observe_window_activation(w, |view, w, cx| {
+            if w.is_window_active() {
+                view.wake(w, cx);
+            } else {
+                view.cancel_seek(cx);
+                view.rail.film.cancel();
+                view.leaving = None;
+                view.tapped = None;
+            }
+        })
+        .detach();
         view.load(w, cx);
         view.wake(w, cx);
         view
@@ -510,6 +524,14 @@ impl QuickView {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.begins = false;
+        self.leaving = None;
+        if let Content::Playing(playing) = &mut self.page.content {
+            playing.park();
+            if playing.picture().is_some() {
+                self.rail.remember(&self.page.item, playing.bar.now());
+            }
+        }
         self.end_edit(cx);
         self.end_find();
         self.page.drop_finer(cx);
@@ -596,6 +618,11 @@ impl QuickView {
     pub(crate) fn close(&mut self, into: Option<Origin>, cx: &mut Context<Self>) {
         self.end_edit(cx);
         self.end_find();
+        self.cancel_seek(cx);
+        self.rail.cancel();
+        self.tapped = None;
+        self.leaving = None;
+        self.begins = false;
         self.flight.close(into);
         cx.notify();
         if let Content::Playing(playing) = &self.page.content {
@@ -632,6 +659,11 @@ impl QuickView {
         let Content::Playing(playing) = &mut self.page.content else {
             return;
         };
+        if let Some(at) = self.rail.time(&self.page.item) {
+            playing.go(at);
+            playing.spread();
+            return;
+        }
         playing.await_landing();
         match self.flight.is_opening() {
             true => self.begins = true,
@@ -949,6 +981,9 @@ impl QuickView {
             heard.round |= self.gather_edit(cx);
         }
         // Stopped, its controls come back, and stay; playing, they go again.
+        if stopped {
+            self.leaving = None;
+        }
         if stopped || started && self.controls_shown() {
             self.wake(w, cx);
         }
@@ -985,7 +1020,10 @@ impl QuickView {
             self.controls.head_for(1., motion::animate(cx));
             cx.notify();
         }
-        if self.leaving.is_none() {
+        if self.leaving.is_none()
+            && (matches!(self.page.content, Content::Leaves(_))
+                || matches!(&self.page.content,Content::Playing(p) if p.picture().is_some() && p.plays()))
+        {
             self.leaving = Some(cx.spawn_in(w, async move |this, cx| {
                 loop {
                     let left = this.update_in(cx, |view, w, cx| {
@@ -1018,7 +1056,7 @@ impl QuickView {
             return Leave::Never;
         }
         let looks = match &self.page.content {
-            Content::Picture(_) | Content::Leaves(_) => true,
+            Content::Leaves(_) => true,
             Content::Playing(playing) => playing.plays() && !self.page.is_sound(),
             _ => false,
         };
@@ -1026,7 +1064,7 @@ impl QuickView {
             .browser
             .upgrade()
             .is_some_and(|browser| browser.read(cx).menu_shown().is_some());
-        let held = self.hold.is_some();
+        let held = self.hold.is_some() || self.rail.film.busy();
         let in_use = self.edit.is_some() || self.finds() || self.settings || menu;
         match (looks, in_use || held) {
             (false, _) => Leave::Never,
@@ -1059,6 +1097,10 @@ impl QuickView {
         cx: &mut Context<Self>,
     ) -> bool {
         self.wake(w, cx);
+        if k == "escape" && self.hold.is_some() {
+            self.cancel_seek(cx);
+            return true;
+        }
         if k == "escape" && self.settings {
             self.toggle_settings(w, cx);
             self.focus.focus(w);
@@ -1584,6 +1626,14 @@ impl QuickView {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.hold.is_none()
+            && self.controls.to() > 0.
+            && self.bare.to() == 0.
+            && self.film_height() > 0.
+            && self.rail.film.contains(event.position)
+        {
+            return false;
+        }
         // Nothing goes on behind a menu.
         if self.menu_open(cx) {
             return false;
@@ -1631,6 +1681,9 @@ impl QuickView {
         cx: &mut Context<Self>,
     ) -> bool {
         let room = (self.room.width, self.room.height);
+        if self.rail.film.busy() || self.hold.is_some() {
+            return true;
+        }
         if event.phase == skaera::TouchPhase::Ended {
             // Whatever shows by now.
             let size = self.extent().unwrap_or_default();
@@ -1729,6 +1782,23 @@ impl QuickView {
     /// A page, `at` from the one that shows, with a gap between them.
     fn page_at(&self, at: i32, page: &Page, w: &Window, cx: &mut Context<Self>) -> AnyElement {
         let mut body = self.body(page, w, cx);
+        if page.is_looked_at() && !self.zoom.is_in() && self.edit.is_none() {
+            let seen = self.controls.sample().0
+                * (1. - self.bare.sample().0)
+                * self.flight.controls(self.room.height);
+            let bottom = self.film_height()
+                + if page.item.kind() == "video" {
+                    foot::FOOT + 56.
+                } else {
+                    0.
+                };
+            body = div()
+                .size_full()
+                .pt(px(seen * HEADER))
+                .pb(px(seen * bottom.min(self.room.height * 0.55)))
+                .child(body)
+                .into_any_element();
+        }
         if at == 0 {
             body = self.carried(body, w);
         }
@@ -3528,6 +3598,13 @@ impl Render for QuickView {
             };
             let view = (open < 1.).then(|| {
                 let (header, foot) = (self.header(w, cx), self.foot(width, w, cx));
+                let film = (seen > 0. && self.film_height() > 0.).then(|| self.film_view(w, cx));
+                let foot = div()
+                    .absolute()
+                    .inset_0()
+                    .child(foot)
+                    .children(film)
+                    .into_any_element();
                 layer(1. - open, header, foot)
             });
             let edit = (open > 0.).then(|| {
@@ -3577,6 +3654,7 @@ impl Render for QuickView {
                 w.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
                     if phase.capture() {
                         let _ = pressed.update(cx, |view, _| {
+                            view.tapped = None;
                             view.keyboard = false;
                             // In use, they stay a while longer.
                             view.moved = motion::now();
@@ -3709,6 +3787,16 @@ impl Render for QuickView {
                     // The second of two taps that opened it isn't for it.
                     if event.click_count == 2
                         && !view.flight.is_opening()
+                        && view.edit.is_none()
+                        && view.page.item.kind() == "video"
+                        && !view.zoom.is_in()
+                    {
+                        view.tapped = None;
+                        view.skip(f32::from(event.position.x) > view.room.width / 2., w, cx);
+                        return;
+                    }
+                    if event.click_count == 2
+                        && !view.flight.is_opening()
                         && let Some(size) = view.extent()
                     {
                         let about = view.off_middle(Some(at));
@@ -3763,7 +3851,20 @@ impl Render for QuickView {
                     // A tap on the picture shows the controls, or puts them away.
                     let in_use = view.edit.is_some() || view.finds();
                     let hides = !in_use && (view.touch || view.page.is_picture());
-                    if still && hides && view.controls.to() > 0. {
+                    if still && hides && view.page.item.kind() == "video" {
+                        let at = event.position;
+                        view.tapped = Some(cx.spawn_in(w, async move |this, cx| {
+                            cx.background_executor().timer(TWICE).await;
+                            let _ = this.update_in(cx, |view, w, cx| {
+                                if view.controls.to() > 0. {
+                                    view.put_away = Some(at);
+                                    view.leave(w, cx);
+                                } else {
+                                    view.wake(w, cx);
+                                }
+                            });
+                        }));
+                    } else if still && hides && view.controls.to() > 0. {
                         view.put_away = Some(event.position);
                         view.leave(w, cx);
                     } else if still {

@@ -19,7 +19,7 @@ const BAR: f32 = 52.;
 /// How much a sound's bar and buttons take.
 pub(super) const SONG_FOOT: f32 = 56. + 20. + 12. + 80.;
 /// How much darker a video is while its controls are over it.
-const DIM: f32 = 0.25;
+
 /// How far the buttons beside play go, in seconds.
 const SKIP: f64 = 10.;
 const SIDE: f32 = 12.;
@@ -67,8 +67,8 @@ impl QuickView {
             (true, true) => edit::FOOT + seek::HEIGHT,
             (true, false) => edit::FOOT,
             (false, true) if self.page.is_sound() => self.under_song(&self.page) + SONG_FOOT,
-            (false, true) => FOOT,
-            (false, false) => 20.,
+            (false, true) => FOOT + 56. + self.film_height(),
+            (false, false) => 20. + self.film_height(),
         }
     }
 
@@ -120,7 +120,11 @@ impl QuickView {
         }
     }
     fn foot_shown(&mut self, width: f32, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let foot = div().absolute().bottom_0().left_0().right_0();
+        let foot = div()
+            .absolute()
+            .bottom(px(self.film_height()))
+            .left_0()
+            .right_0();
         let count = self.leaf_pill(cx);
         let Content::Playing(playing) = &self.page.content else {
             return foot
@@ -222,8 +226,9 @@ impl QuickView {
         let middle = (clear > 0.).then(|| {
             div()
                 .absolute()
-                .inset_0()
-                .bg(skaera::black().opacity(DIM))
+                .bottom(px(FOOT + self.film_height()))
+                .left_0()
+                .right_0()
                 .opacity(clear)
                 .flex()
                 .items_center()
@@ -303,17 +308,42 @@ impl QuickView {
         let skip = |on: bool| {
             move |view: &mut Self, w: &mut Window, cx: &mut Context<Self>| view.skip(on, w, cx)
         };
-        let (large, small) = if self.phone { (72., 52.) } else { (80., 56.) };
+        let dock = glass && !self.phone;
+        let (large, small) = if dock {
+            (44., 44.)
+        } else if glass {
+            (52., 46.)
+        } else {
+            (80., 56.)
+        };
         let back = ("quick-back", "ten-back", "Back 10 seconds", "Shift+Left");
         let on = ("quick-on", "ten-on", "Forward 10 seconds", "Shift+Right");
+        let back = self.large(back, (small, 26.), glass, cx, skip(false));
+        let play = self.large(
+            play,
+            (large, if dock { 26. } else { 32. }),
+            glass,
+            cx,
+            Self::toggle_play,
+        );
+        let on = self.large(on, (small, 26.), glass, cx, skip(true));
+        if dock {
+            return div().child(
+                skaera::widgets::ButtonPill::new("quick-transport")
+                    .button(back)
+                    .button(play)
+                    .button(on)
+                    .build(&dark(cx)),
+            );
+        }
         div()
             .flex()
             .items_center()
             .justify_center()
             .gap(px(if self.phone { 24. } else { 28. }))
-            .child(self.large(back, (small, 26.), glass, cx, skip(false)))
-            .child(self.large(play, (large, 32.), glass, cx, Self::toggle_play))
-            .child(self.large(on, (small, 26.), glass, cx, skip(true)))
+            .child(back)
+            .child(play)
+            .child(on)
     }
     /// A large round button, its own size and its icon's. Without glass, the
     /// one that plays is filled.
@@ -326,11 +356,16 @@ impl QuickView {
         on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Div {
         let button = Button::new(id).circular().pill().size(ButtonSize::Large);
+        let button = if glass && !self.phone {
+            button.in_pill()
+        } else {
+            button
+        };
         let button = match glass || id != "quick-play" {
             true => button.flat(),
             false => button,
         };
-        let inside = if glass { edge - 2. } else { edge };
+        let inside = if glass && self.phone { edge - 2. } else { edge };
         let button = button
             .label(label)
             .shortcut(keys)
@@ -339,7 +374,7 @@ impl QuickView {
             .size(px(inside))
             .debug_selector(move || id.into())
             .child(icon(symbol, symbol_edge).relative().text_color(white()));
-        let behind = match glass {
+        let behind = match glass && self.phone {
             true => self.glass(edge / 2.),
             false => div(),
         };
@@ -433,7 +468,16 @@ impl QuickView {
                             if let Some(playing) = view.playing() {
                                 // Where it is on it is known from its width.
                                 playing.measure(bounds.size.width.into());
-                                seek::paint(bounds, playing, thick, accent, w, cx);
+                                scrub::paint(
+                                    bounds,
+                                    &playing.scrub,
+                                    playing.head(f32::from(bounds.size.width)),
+                                    playing.wave(),
+                                    thick,
+                                    accent,
+                                    w,
+                                    cx,
+                                );
                             }
                         });
                         w.on_mouse_event(move |event: &MouseDownEvent, phase, w, cx| {
@@ -666,6 +710,17 @@ impl QuickView {
             self.thick.head_for(1., motion::animate(cx));
         }
         self.wake(w, cx);
+        cx.notify();
+    }
+    pub(super) fn cancel_seek(&mut self, cx: &mut Context<Self>) {
+        if self.hold.take().is_none() {
+            return;
+        }
+        if let Some(playing) = self.playing() {
+            playing.park();
+        }
+        self.telling.head_for(0., motion::animate(cx));
+        self.thick.head_for(0., motion::animate(cx));
         cx.notify();
     }
     /// It's let go, and goes on from there.
