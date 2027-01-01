@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           repository: Mars7x/Skaera
-          ref: 8a81f6524e3407b5484aa34f8b67d0fc1629cda2
+          ref: e7d81ceda0d4c749fceab7f8372f669f7db2422d
           path: skaera
           persist-credentials: false
       - name: Build and package
@@ -67,13 +67,13 @@ jobs:
           cp tests/fixtures/poster-black-start.mp4 "$home/Documents/Clip.mp4"
           cp tests/fixtures/white.heic "$home/Documents/Photo.heic"
           cp tests/fixtures/preview.pdf "$home/Documents/Preview.pdf"
-          cp crates/jellyfiche-core/tests/fixtures/locked.pdf "$home/Documents/Locked.pdf"
+          cp crates/jellyfiche-core/tests/fixtures/locked.pdf "$home/Documents/Secured.pdf"
           printf 'City,Country\nToronto,Canada\n' > "$home/Documents/Cities.csv"
           # Reuse the pinned Skaera XCTest harness with the Jellyfiche scenarios.
           cp -R ../skaera/examples/ios/Taps.xcodeproj out/
           cp packaging/ios/Taps.swift out/
-          TEST_RUNNER_PICTURES="$PWD/out/pictures" xcodebuild test -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -project out/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath out/xcode
-          for view in browse about settings privacy documents navigation flight preview=Preview.pdf preview=Jellyfiche.png preview=Notes.txt preview=Photo.heic preview=Clip.mp4 preview=Cities.csv preview=Locked.pdf recent; do
+          TEST_RUNNER_PICTURES="$PWD/out/pictures" xcodebuild test -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -project out/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath out/xcode || taps_failed=1
+          for view in browse about settings privacy documents navigation flight preview=Preview.pdf preview=Jellyfiche.png preview=Notes.txt preview=Photo.heic preview=Clip.mp4 preview=Cities.csv preview=Secured.pdf recent; do
             if [[ "$view" == documents ]]; then xcrun simctl ui "$phone" appearance dark; fi
             xcrun simctl launch --terminate-running-process --stderr="$PWD/out/$view.log" "$phone" "$app" "--$view"
             sleep 8
@@ -90,7 +90,7 @@ jobs:
           grep -q "Navigation round trip complete" out/navigation.log
           grep -q "Quick Look decoded a video frame" out/preview=Clip.mp4.log
           grep -q "Quick Look rendered table" out/preview=Cities.csv.log
-          grep -q "Quick Look rendered password" out/preview=Locked.pdf.log
+          grep -q "Quick Look rendered password" out/preview=Secured.pdf.log
           grep -q "Quick Look rendered text" out/preview=Notes.txt.log
           grep -q "Quick Look rendered picture" out/preview=Jellyfiche.png.log
           grep -q "Quick Look rendered picture" out/preview=Photo.heic.log
@@ -98,6 +98,7 @@ jobs:
           grep -q "Photo.heic" "$home/Library/Application Support/Browser.json"
           grep -q "Notes.txt" "$home/Library/Application Support/Browser.json"
           grep -q "Jellyfiche.png" "$home/Library/Application Support/Browser.json"
+          test "${taps_failed:-0}" = 0
       - if: always() && matrix.target == 'aarch64-apple-ios-sim'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

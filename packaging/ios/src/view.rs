@@ -745,12 +745,7 @@ fn tile(
     let p = place.clone();
     let mut cell = div()
         .id(("item", i))
-        .w(px(if list { lane } else { lane.min(width + 24.) }))
-        .mx(px(if list {
-            0.
-        } else {
-            (lane - width - 24.).max(0.) * 0.5
-        }))
+        .w(px(lane))
         .h_full()
         .flex()
         .items_center()

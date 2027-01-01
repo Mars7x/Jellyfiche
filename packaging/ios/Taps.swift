@@ -43,6 +43,18 @@ final class Taps: XCTestCase {
         tap(24, size.height - 140)
         let dismissed = try capture("dismissed")
         XCTAssertNotEqual(menu, dismissed, "Menu stayed open")
+        // With the two folders first, Clip.mp4 and Jellyfiche.png are
+        // the fourth and fifth cells in this portrait grid.
+        for (name, x, y) in [("photo", 0.26, 0.63), ("video", 0.74, 0.46)] {
+            tap(size.width * CGFloat(x), size.height * CGFloat(y))
+            let shown = try capture(name)
+            XCTAssertNotEqual(dismissed, shown, "Quick Look did not open for \(name)")
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.43))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.79))
+            start.press(forDuration: 0.05, thenDragTo: end)
+            let restored = try capture("\(name)-closed")
+            XCTAssertEqual(restored, dismissed, "Pulling down did not restore the grid for \(name)")
+        }
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
         app.activate()

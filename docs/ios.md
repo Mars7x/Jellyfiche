@@ -15,13 +15,15 @@ The preview is for iOS 15 and later. In [iOS builds](https://github.com/Mars7x/J
 
 ## Quick Look
 
+Visible photos, videos and unlocked PDFs show thumbnails in folders and Recent. Videos have a play marker. The browser keeps its visible thumbnails while Quick Look is open so the picture can expand from its tile and return there on dismissal.
+
 Tap a file from any location or Recent. Jellyfiche displays it in its own viewer. Swipe horizontally to change files, pinch to zoom a picture, or swipe down on the picture to close. Both builds compile [QuickView](../src/quick/mod.rs), including the pager, zoom, find, glass controls and playback gestures. The [iOS adapter](../packaging/ios/src/preview.rs) maps authorized locations and file commands to that view.
 
 For a consistent read, the viewer works on a temporary copy obtained through the file coordinator. Opening a large video can require a download and enough free space for a copy. The shared PDF renderer runs on a background thread with a 64 MiB input limit and a 20,000 page limit on iOS. ImageIO decodes pictures and AVFoundation supplies audio and video frames. CSV and TSV use the same table reader as Linux. The interface stays inside Jellyfiche. Unsupported formats get an unavailable preview. Desktop archive browsing, editing, OCR, network mounts and Linux-specific codecs are outside this preview.
 
 ## Building
 
-Check out [Skaera 0.3.0](https://github.com/Mars7x/Skaera/tree/8a81f6524e3407b5484aa34f8b67d0fc1629cda2) next to this checkout as `../skaera`. Use a Mac with Xcode and the Rust toolchain in this repository. From the Jellyfiche root run
+Check out [Skaera 0.3.2](https://github.com/Mars7x/Skaera/tree/e7d81ceda0d4c749fceab7f8372f669f7db2422d) next to this checkout as `../skaera`. Use a Mac with Xcode and the Rust toolchain in this repository. From the Jellyfiche root run
 
 ```sh
 export IPHONEOS_DEPLOYMENT_TARGET=15.0
