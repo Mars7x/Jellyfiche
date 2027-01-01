@@ -56,6 +56,7 @@ jobs:
           mkdir -p out/pictures
           app=io.github.Mars7x.Jellyfiche
           phone=$(xcrun simctl list devices available | grep -m1 'iPhone' | grep -oE '[0-9A-F-]{36}')
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl bootstatus "$phone" -b
           xcrun simctl status_bar "$phone" override --time 9:41
           xcrun simctl install "$phone" out/Jellyfiche.app
@@ -67,6 +68,10 @@ jobs:
           cp tests/fixtures/white.heic "$home/Documents/Photo.heic"
           cp crates/jellyfiche-core/tests/fixtures/locked.pdf "$home/Documents/Locked.pdf"
           printf 'City,Country\nToronto,Canada\n' > "$home/Documents/Cities.csv"
+          # Reuse the pinned Skaera XCTest harness with the Jellyfiche scenarios.
+          cp -R ../skaera/examples/ios/Taps.xcodeproj out/
+          cp packaging/ios/Taps.swift out/
+          TEST_RUNNER_PICTURES="$PWD/out/pictures" xcodebuild test -project out/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath out/xcode
           for view in browse about settings privacy documents navigation preview=Jellyfiche.png preview=Notes.txt preview=Photo.heic preview=Clip.mp4 preview=Cities.csv preview=Locked.pdf recent; do
             if [[ "$view" == documents ]]; then xcrun simctl ui "$phone" appearance dark; fi
             xcrun simctl launch --terminate-running-process --stderr="$PWD/out/$view.log" "$phone" "$app" "--$view"
