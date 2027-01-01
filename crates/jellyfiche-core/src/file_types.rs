@@ -71,7 +71,7 @@ pub fn is_archive_extension(ext: &OsStr) -> bool {
         .any(|s| ext.eq_ignore_ascii_case(s.as_bytes()))
 }
 pub fn stem(name: &OsStr) -> &OsStr {
-    let base = crate::archive_input::base_name(name);
+    let base = crate::archive_names::base_name(name);
     if &*base != name && extension(&base).is_some_and(is_archive_extension) {
         return name;
     }
@@ -102,7 +102,7 @@ fn library_suffix(bytes: &[u8]) -> Option<usize> {
 /// Display identity without reading files during layout. Ambiguous formats keep
 /// generic identities until a bounded content classifier can supply evidence.
 pub fn type_key(name: &OsStr) -> String {
-    let base = crate::archive_input::base_name(name);
+    let base = crate::archive_names::base_name(name);
     if &*base != name
         && let Some(ext) = extension(&base).filter(|ext| is_archive_extension(ext))
     {
@@ -156,7 +156,7 @@ pub fn has_thumbnail(key: &str) -> bool {
         "JPG" | "JPEG" | "PNG" | "WEBP" | "GIF" | "JXL" | "HEIC" | "HEIF" | "SVG" | "EXE" | "PDF"
     ) || camera_raw(key)
         || embedded_art(key)
-        || crate::media::is_video(std::path::Path::new(&format!("x.{key}")))
+        || is_video(std::path::Path::new(&format!("x.{key}")))
 }
 /// Files worth asking for a thumbnail of: those that have one, and a `.ts`,
 /// which is a recording now and then.
@@ -260,6 +260,20 @@ pub fn icon(key: &str) -> &'static str {
         _ if is_archive_extension(OsStr::new(key)) => "file-archive",
         _ => "file",
     }
+}
+
+/// Containers whose previews come from the poster worker.
+pub(crate) fn is_video(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| {
+        // Transport streams, under the names they're saved as (not .ts,
+        // which is TypeScript as often as not); an .mpeg or .mpg that's an
+        // older program stream simply makes no poster.
+        [
+            "webm", "mkv", "mov", "mp4", "m4v", "m2ts", "mts", "mpeg", "mpg",
+        ]
+        .iter()
+        .any(|s| ext.eq_ignore_ascii_case(s))
+    })
 }
 
 #[cfg(test)]

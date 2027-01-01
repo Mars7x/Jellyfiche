@@ -6,7 +6,7 @@ use super::*;
 use skaera::widgets::motion::crossfade;
 use skaera::widgets::navigation::{PageTransition, page_title};
 use skaera::widgets::style::radius;
-use skaera::widgets::{ActionBar, Button, ButtonSize, ViewSwitcherBar, ViewSwitcherItem};
+use skaera::widgets::ActionBar;
 
 /// The page a slide leaves: drawn from what it showed, as it was.
 pub(crate) enum OldPage {
@@ -370,15 +370,7 @@ impl Browser {
     /// window move, as on any header control.
     fn page_back_button(&self, cmd: Cmd, cx: &mut Context<Self>) -> Stateful<Div> {
         let style = cx.global::<skaera::widgets::Style>().clone();
-        let button = Button::new("page-back")
-            .mobile_header()
-            .size(ButtonSize::Icon)
-            .icon("chevron-left")
-            .label("Back")
-            .shortcut("alt-left")
-            .touch(self.touch)
-            .build(&style)
-            .debug_selector(|| "page-back".into());
+        let button = crate::phone::back(self.touch, &style);
         let ring = &self.ring;
         ring.control(button, "page-back".into(), radius::PILL, cx)
             .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
@@ -601,40 +593,12 @@ impl Browser {
         };
         // Recent (where it shows) and Browse, on the shared view switcher's
         // bar: the one shown filled where it is.
-        let tabs: Vec<(&'static str, &'static str, &'static str, Cmd)> = [
-            ("tab-recent", "clock", "Recent", Cmd::ShowRecent),
-            ("tab-browse", "folder", "Browse", Cmd::BrowseTab),
-        ]
-        .into_iter()
-        .filter(|(id, ..)| *id != "tab-recent" || self.recent_shown())
-        .collect();
-        let active = tabs
-            .iter()
-            .position(|(id, ..)| (*id == "tab-recent") == recent)
-            .unwrap_or(0);
         let switcher = (!self.select).then(|| {
-            let style = cx.global::<skaera::widgets::Style>().clone();
-            let ids: Vec<&'static str> = tabs.iter().map(|(id, ..)| *id).collect();
-            let commands: Vec<Cmd> = tabs.iter().map(|(.., cmd)| cmd.clone()).collect();
-            tabs.iter()
-                .fold(
-                    ViewSwitcherBar::new("tab-switcher")
-                        .label("Views")
-                        .touch(self.touch),
-                    |bar, (id, symbol, name, _)| {
-                        bar.item(ViewSwitcherItem::new(*id, *name).icon(*symbol))
-                    },
-                )
-                .active(active)
-                .on_activate(cx.listener(move |s, index: &usize, w, cx| {
-                    if let Some(cmd) = commands.get(*index) {
-                        s.dispatch(cmd.clone(), w, cx)
-                    }
-                }))
-                .build_with(&style, |index, tab| {
-                    let id = ids[index];
-                    tab.debug_selector(move || id.into())
-                })
+            let browser = cx.entity().downgrade();
+            crate::phone::tabs(self.recent_shown(), recent, self.touch, cx.global(), move |recent, w, cx| {
+                let cmd = if recent { Cmd::ShowRecent } else { Cmd::BrowseTab };
+                let _ = browser.update(cx, |s, cx| s.dispatch(cmd, w, cx));
+            })
         });
         let bar = match switcher {
             Some(switcher) => switcher.into_any_element(),

@@ -1,0 +1,187 @@
+//! Durable state for the mobile browser. iOS changes the container path, so paths
+//! are relative to a grant. A location number isn't recycled when removed.
+use anyhow::{Result, ensure};
+use jellyfiche_core::names;
+use serde::{Deserialize, Serialize};
+use std::{
+    ffi::OsStr,
+    fs,
+    path::{Component, Path, PathBuf},
+};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    pub root: u64,
+    pub relative: PathBuf,
+}
+impl Place {
+    pub fn child(&self, name: &OsStr) -> Result<Self> {
+        ensure!(
+            names::single_name(name) && !name.as_encoded_bytes().contains(&0),
+            "Enter one file name"
+        );
+        Ok(Self {
+            root: self.root,
+            relative: self.relative.join(name),
+        })
+    }
+    pub fn parent(&self) -> Option<Self> {
+        Some(Self {
+            root: self.root,
+            relative: self.relative.parent()?.to_owned(),
+        })
+    }
+    pub fn at(&self, base: &Path) -> Result<PathBuf> {
+        ensure!(
+            self.relative
+                .components()
+                .all(|p| matches!(p, Component::Normal(_))),
+            "Invalid saved location"
+        );
+        Ok(base.join(&self.relative))
+    }
+    pub fn name(&self) -> String {
+        self.relative
+            .file_name()
+            .map(names::label)
+            .unwrap_or_default()
+    }
+    pub fn within(&self, parent: &Self) -> bool {
+        self.root == parent.root && self.relative.starts_with(&parent.relative)
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Grant {
+    pub id: u64,
+    pub name: String,
+    pub bookmark: Vec<u8>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct Library {
+    next: u64,
+    pub grants: Vec<Grant>,
+    pub favorites: Vec<Place>,
+    pub recent: Vec<Place>,
+    pub list: bool,
+    pub hidden: bool,
+}
+impl Library {
+    pub fn load(path: &Path) -> Result<Self> {
+        match fs::read(path) {
+            Ok(data) => Ok(serde_json::from_slice(&data)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+    pub fn save(&self, path: &Path) -> Result<()> {
+        let temp = path.with_extension("writing");
+        fs::write(&temp, serde_json::to_vec(self)?)?;
+        fs::rename(temp, path)?;
+        Ok(())
+    }
+    pub fn add(&mut self, name: String, bookmark: Vec<u8>) -> Place {
+        if let Some(g) = self.grants.iter().find(|g| g.bookmark == bookmark) {
+            return Place {
+                root: g.id,
+                ..Default::default()
+            };
+        }
+        self.next += 1;
+        self.grants.push(Grant {
+            id: self.next,
+            name,
+            bookmark,
+        });
+        Place {
+            root: self.next,
+            ..Default::default()
+        }
+    }
+    pub fn title(&self, p: &Place) -> String {
+        if !p.relative.as_os_str().is_empty() {
+            return p.name();
+        }
+        self.grants
+            .iter()
+            .find(|g| g.id == p.root)
+            .map(|g| g.name.clone())
+            .unwrap_or_else(|| "Jellyfiche".into())
+    }
+    pub fn opened(&mut self, p: Place) {
+        self.recent.retain(|v| v != &p);
+        self.recent.insert(0, p);
+        self.recent.truncate(80);
+    }
+    pub fn relocate(&mut self, old: &Place, new: Option<&Place>) {
+        for paths in [&mut self.favorites, &mut self.recent] {
+            paths.retain_mut(|item| {
+                if !item.within(old) {
+                    return true;
+                }
+                let Some(to) = new else { return false };
+                let suffix = item.relative.strip_prefix(&old.relative).unwrap();
+                let mut next = to.clone();
+                if !suffix.as_os_str().is_empty() {
+                    next.relative.push(suffix)
+                }
+                *item = next;
+                true
+            })
+        }
+    }
+    pub fn forget(&mut self, id: u64) {
+        if id == 0 {
+            return;
+        }
+        self.grants.retain(|g| g.id != id);
+        self.relocate(
+            &Place {
+                root: id,
+                ..Default::default()
+            },
+            None,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn recent_moves_and_removals_stay_with_the_grant() {
+        let mut l = Library::default();
+        let a = l.add("Photos".into(), vec![1]);
+        let b = l.add("Photos".into(), vec![2]);
+        let old = a.child("Folder".as_ref()).unwrap();
+        let file = old.child("sample".as_ref()).unwrap();
+        l.opened(file.clone());
+        l.opened(file);
+        l.favorites.push(old.clone());
+        let new = b.child("New".as_ref()).unwrap();
+        l.relocate(&old, Some(&new));
+        l.forget(a.root);
+        assert_eq!(l.recent, [new.child("sample".as_ref()).unwrap()]);
+        assert_eq!(l.favorites, [new]);
+        l.forget(b.root);
+        assert!(l.recent.is_empty() && l.favorites.is_empty());
+        assert_ne!(l.add("Photos".into(), vec![2]).root, b.root);
+    }
+    #[test]
+    fn root_cannot_navigate_above_a_grant() {
+        let root = Place::default();
+        assert!(root.parent().is_none());
+        for name in ["", "..", "/private", "one/two", "./file"] {
+            assert!(root.child(name.as_ref()).is_err())
+        }
+        assert!(
+            Place {
+                relative: "../sibling".into(),
+                ..root
+            }
+            .at(Path::new("home"))
+            .is_err()
+        );
+    }
+}

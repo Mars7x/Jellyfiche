@@ -621,19 +621,7 @@ fn is_recording(pin: &File) -> io::Result<bool> {
         .read_to_end(&mut head)?;
     Ok(crate::poster_ts::sniff(&head))
 }
-/// Containers whose previews come from the poster worker.
-pub(crate) fn is_video(path: &Path) -> bool {
-    path.extension().is_some_and(|ext| {
-        // Transport streams, under the names they're saved as (not .ts,
-        // which is TypeScript as often as not); an .mpeg or .mpg that's an
-        // older program stream simply makes no poster.
-        [
-            "webm", "mkv", "mov", "mp4", "m4v", "m2ts", "mts", "mpeg", "mpg",
-        ]
-        .iter()
-        .any(|s| ext.eq_ignore_ascii_case(s))
-    })
-}
+pub(crate) use crate::file_types::is_video;
 /// Renditions provided by the sandboxed preview worker.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Rendition {

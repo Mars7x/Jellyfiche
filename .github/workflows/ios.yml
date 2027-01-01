@@ -1,0 +1,77 @@
+name: iOS
+on:
+  push:
+    branches: [main, ios-preview]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-ios, aarch64-apple-ios-sim]
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        working-directory: Jellyfiche
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          path: Jellyfiche
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: Mars7x/Skaera
+          ref: db46b26cf7c608b5a4521c69a9def736884b96eb
+          path: skaera
+          persist-credentials: false
+      - name: Build and package
+        run: |
+          rustup target add "$TARGET"
+          cargo build --manifest-path packaging/ios/Cargo.toml --target-dir target --locked --release --target "$TARGET"
+          rustc --edition 2024 ../skaera/tools/ios-app/src/main.rs -o "$RUNNER_TEMP/ios-app"
+          "$RUNNER_TEMP/ios-app" "target/$TARGET/release/jellyfiche-ios" packaging/ios/Info.plist out
+      - if: matrix.target == 'aarch64-apple-ios'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: jellyfiche-ios
+          path: Jellyfiche/out/*.ipa
+          if-no-files-found: error
+      - if: matrix.target == 'aarch64-apple-ios-sim'
+        name: Check file operations and capture the phone interface
+        run: |
+          mkdir -p out/pictures
+          app=io.github.Mars7x.Jellyfiche
+          phone=$(xcrun simctl list devices available | grep -m1 'iPhone' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl status_bar "$phone" override --time 9:41
+          xcrun simctl install "$phone" out/Jellyfiche.app
+          home=$(xcrun simctl get_app_container "$phone" "$app" data)
+          mkdir -p "$home/Documents/Projects" "$home/Documents/Travel"
+          echo 'Hello, Jellyfiche!' > "$home/Documents/Notes.txt"
+          cp packaging/ios/Icon.xcassets/AppIcon.appiconset/Jellyfiche.png "$home/Documents/Jellyfiche.png"
+          for view in browse documents; do
+            if [[ "$view" == documents ]]; then xcrun simctl ui "$phone" appearance dark; fi
+            xcrun simctl launch --terminate-running-process --stderr="$PWD/out/$view.log" "$phone" "$app" "--$view"
+            sleep 8
+            xcrun simctl io "$phone" screenshot "out/pictures/$view.png"
+            cat "out/$view.log"
+            xcrun simctl spawn "$phone" launchctl list | grep "$app"
+          done
+          test -f "$home/Library/Application Support/smoke.ok"
+      - if: always() && matrix.target == 'aarch64-apple-ios-sim'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: iphone-preview
+          path: |
+            Jellyfiche/out/pictures
+            Jellyfiche/out/*.log
