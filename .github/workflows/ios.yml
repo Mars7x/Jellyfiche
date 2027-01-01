@@ -67,7 +67,7 @@ jobs:
           cp tests/fixtures/white.heic "$home/Documents/Photo.heic"
           cp crates/jellyfiche-core/tests/fixtures/locked.pdf "$home/Documents/Locked.pdf"
           printf 'City,Country\nToronto,Canada\n' > "$home/Documents/Cities.csv"
-          for view in browse about settings documents navigation preview=Jellyfiche.png preview=Notes.txt preview=Photo.heic preview=Clip.mp4 preview=Cities.csv preview=Locked.pdf recent; do
+          for view in browse about settings privacy documents navigation preview=Jellyfiche.png preview=Notes.txt preview=Photo.heic preview=Clip.mp4 preview=Cities.csv preview=Locked.pdf recent; do
             if [[ "$view" == documents ]]; then xcrun simctl ui "$phone" appearance dark; fi
             xcrun simctl launch --terminate-running-process --stderr="$PWD/out/$view.log" "$phone" "$app" "--$view"
             sleep 8

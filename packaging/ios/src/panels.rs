@@ -1,6 +1,7 @@
 //! Use the same sheets and application information as compact Jellyfiche.
 //! Only offer preferences the iOS browser can honour.
 use super::*;
+use crate::settings_page::SettingsPage;
 use skaera::{
     AnyElement, Window,
     widgets::{
@@ -16,6 +17,7 @@ pub enum Panel {
 }
 pub struct Panels {
     pub current: Option<Panel>,
+    pub shown: usize,
     presence: motion::Presence<Panel>,
     about: Entity<AboutState>,
 }
@@ -23,6 +25,7 @@ impl Panels {
     pub fn new(cx: &mut App) -> Self {
         Self {
             current: None,
+            shown: 0,
             presence: Default::default(),
             about: cx.new(|_| AboutState::new()),
         }
@@ -89,6 +92,7 @@ impl Browser {
                             .on_toggle(cx.listener(|s, on: &bool, _, cx| {
                                 s.library.list = *on;
                                 s.scroll = Default::default();
+                                s.other_scroll = Default::default();
                                 s.save();
                                 cx.notify()
                             }))
@@ -106,7 +110,7 @@ impl Browser {
                             }))
                             .build(&style),
                     );
-                let privacy = PreferencesGroup::new().heading("Privacy").row(
+                let privacy = PreferencesGroup::new().heading("History").row(
                     SwitchRow::new("file-history", "File history", !self.library.private)
                         .subtitle("Remember files in Recent")
                         .on_toggle(cx.listener(|s, on: &bool, _, cx| {
@@ -116,11 +120,24 @@ impl Browser {
                         }))
                         .build(&style),
                 );
-                let page = PreferencesPage::new("general", f32::from(w.viewport_size().width))
-                    .group(layout)
-                    .group(privacy)
+                let shown = self.panels.shown;
+                let tab = SettingsPage::ALL[shown];
+                let page = PreferencesPage::new(tab.id(), f32::from(w.viewport_size().width))
+                    .group(match tab {
+                        SettingsPage::General => layout,
+                        SettingsPage::Privacy => privacy,
+                    })
                     .build(&style);
+                let browser = cx.weak_entity();
                 PreferencesDialog::new("settings", "Settings")
+                    .pages(SettingsPage::ALL.map(SettingsPage::tab))
+                    .shown(shown)
+                    .on_page(move |at, _, cx| {
+                        let _ = browser.update(cx, |s, cx| {
+                            s.panels.shown = *at;
+                            cx.notify()
+                        });
+                    })
                     .touch(true)
                     .sheet(true)
                     .phase(phase)

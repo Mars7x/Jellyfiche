@@ -13,6 +13,8 @@ mod panels;
 mod phone;
 mod playback;
 mod preview;
+#[path = "../../../src/settings_page.rs"]
+mod settings_page;
 use jellyfiche_core::{file_types, names::label};
 use preview::Cmd;
 use quick::quick_text;
@@ -526,9 +528,13 @@ fn main() {
                     for (flag, panel) in [
                         ("--about", panels::Panel::About),
                         ("--settings", panels::Panel::Settings),
+                        ("--privacy", panels::Panel::Settings),
                     ] {
                         if std::env::args().any(|s| s == flag) {
                             browser.show_panel(panel, cx);
+                            if flag == "--privacy" {
+                                browser.panels.shown = 1;
+                            }
                         }
                     }
                     #[cfg(target_abi = "sim")]

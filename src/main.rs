@@ -11,6 +11,7 @@ mod motion;
 mod network;
 mod picker;
 mod phone;
+mod settings_page;
 mod places;
 mod platform;
 mod progress;

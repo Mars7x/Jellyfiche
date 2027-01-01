@@ -9,7 +9,7 @@ use super::*;
 use crate::{places::STANDARD, preferences::SortOrder, sorting::Sort};
 use skaera::widgets::motion::{MOVE, Phase, Track, ease_in_out};
 use skaera::widgets::navigation::FloatingRoom;
-use skaera::widgets::preferences::{GROUP_GAP, PageTab};
+use skaera::widgets::preferences::GROUP_GAP;
 use skaera::widgets::{
     ActionRow, Button, ButtonRow, ButtonSize, ComboRow, Footnote, PreferencesDialog,
     PreferencesGroup, SwitchRow,
@@ -41,39 +41,7 @@ const ORDERS: [(&str, Sort, bool); 8] = [
     ("Type, Z to A", Sort::Type, true),
 ];
 
-/// A page of Settings, in tab order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum SettingsPage {
-    #[default]
-    General,
-    Sidebar,
-    Privacy,
-}
-impl SettingsPage {
-    const ALL: [Self; 3] = [Self::General, Self::Sidebar, Self::Privacy];
-    pub(crate) fn title(self) -> &'static str {
-        match self {
-            Self::General => "General",
-            Self::Sidebar => "Sidebar",
-            Self::Privacy => "Privacy",
-        }
-    }
-    fn icon(self) -> &'static str {
-        match self {
-            Self::General => "settings",
-            Self::Sidebar => "panel-left",
-            Self::Privacy => "lock",
-        }
-    }
-    /// The tab’s focus id.
-    pub(crate) fn id(self) -> &'static str {
-        match self {
-            Self::General => "settings-page-general",
-            Self::Sidebar => "settings-page-sidebar",
-            Self::Privacy => "settings-page-privacy",
-        }
-    }
-}
+pub(crate) use crate::settings_page::SettingsPage;
 
 impl Browser {
     /// The pages Settings has.
@@ -513,7 +481,7 @@ impl Browser {
             .pages(
                 pages
                     .iter()
-                    .map(|page| PageTab::new(page.id(), page.title(), page.icon())),
+                    .map(|page| page.tab()),
             )
             .shown(shown)
             .content(content)
