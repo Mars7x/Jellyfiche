@@ -46,6 +46,7 @@ pub struct Playback {
     image: Option<Arc<RenderImage>>,
     length: f64,
     bar: Scrub,
+    finger: (f64, f64),
     origin: f32,
     width: f32,
 }
@@ -69,6 +70,7 @@ impl Playback {
             image: None,
             length: 0.,
             bar: Scrub::new(0., FRAME),
+            finger: (0., 0.),
             origin: 0.,
             width: 1.,
         })
@@ -100,6 +102,10 @@ impl Playback {
             if let Some(image) =
                 image::RgbaImage::from_raw(width as u32, height as u32, bytes.to_vec())
             {
+                #[cfg(target_abi = "sim")]
+                if self.image.is_none() {
+                    eprintln!("Quick Look decoded a video frame");
+                }
                 self.image = Some(Arc::new(RenderImage::new([image::Frame::new(image)])));
             }
         }
@@ -138,8 +144,12 @@ impl Playback {
                     .object_fit(ObjectFit::Contain),
             )
         }
-        let button = |id, label, delta: i32| {
+        let button = |id, label, symbol: &'static str, delta: i32| {
+            let (edge, size) = if delta == 0 { (80., 32.) } else { (56., 26.) };
             Button::new(id)
+                .circular()
+                .pill()
+                .size(skaera::widgets::ButtonSize::Large)
                 .label(label)
                 .touch(true)
                 .on_click(cx.listener(move |s, _, _, cx| {
@@ -155,6 +165,12 @@ impl Playback {
                     }
                 }))
                 .build(style)
+                .size(px(edge))
+                .child(
+                    design::icon(symbol, size)
+                        .relative()
+                        .text_color(skaera::white()),
+                )
         };
         let owner = cx.entity().downgrade();
         let accent = style.accent;
@@ -201,16 +217,27 @@ impl Playback {
                     cx.notify()
                 }
             }))
-            .on_scroll_wheel(cx.listener(|s, e: &skaera::ScrollWheelEvent, _, cx| {
+            .on_scroll_wheel(cx.listener(|s, e: &skaera::ScrollWheelEvent, w, cx| {
                 if let Some(p) = s.player() {
                     let x = (f32::from(e.position.x) - p.origin) as f64;
                     match e.touch_phase {
-                        TouchPhase::Started => p.bar.press(x, 0., 18., Instant::now()),
+                        TouchPhase::Started => {
+                            w.take_finger();
+                            p.finger = (x, 0.);
+                            p.bar.press(x, 0., 18., Instant::now());
+                        }
                         TouchPhase::Moved => {
                             if !p.bar.held() {
                                 p.bar.press(x, 0., 0., Instant::now())
                             }
-                            p.bar.drag(x, 0.)
+                            // Skaera reports the first contact and incremental motion.
+                            let delta = e.delta.pixel_delta(px(1.));
+                            p.finger.0 += f32::from(delta.x) as f64;
+                            p.finger.1 -= f32::from(delta.y) as f64;
+                            p.bar.drag(p.finger.0, p.finger.1)
+                        }
+                        TouchPhase::Ended if skaera::platform::touch::pan_cancelled() => {
+                            p.bar.cancel()
                         }
                         TouchPhase::Ended => p.bar.release(Instant::now()),
                     }
@@ -225,13 +252,14 @@ impl Playback {
                     .flex()
                     .items_center()
                     .gap(px(20.))
-                    .child(button("back-ten", "−10", -10))
+                    .child(button("quick-back", "Back 10 seconds", "ten-back", -10))
                     .child(button(
-                        "play",
+                        "quick-play",
                         if self.playing { "Pause" } else { "Play" },
+                        if self.playing { "pause" } else { "play" },
                         0,
                     ))
-                    .child(button("next-ten", "+10", 10)),
+                    .child(button("quick-on", "Forward 10 seconds", "ten-on", 10)),
             )
             .child(
                 super::quick::glass(26.)

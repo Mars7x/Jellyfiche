@@ -187,25 +187,42 @@ impl Browser {
         if !query.is_empty() {
             return page.when(n == 0, |d| d.child("No matching locations"));
         }
-        let button = |id, label, do_it: fn(&mut Browser, &mut Context<Self>)| {
-            Button::new(id)
-                .label(label)
-                .touch(true)
-                .flat()
-                .on_click(cx.listener(move |s, _, _, cx| do_it(s, cx)))
-                .build(style)
-        };
-        page.child(
+        let row = |id: &'static str,
+                   label: &'static str,
+                   symbol: &'static str,
+                   do_it: fn(&mut Browser, &mut Context<Self>)| {
             div()
-                .mt(px(14.))
+                .id(id)
                 .flex()
-                .flex_col()
-                .gap(px(4.))
-                .child(button("add-location", "Add Location", Browser::add))
-                .child(button("import-photos", "Import from Photos", |s, cx| {
-                    s.import(true, cx)
-                }))
-                .child(button("import-files", "Import Files", |s, cx| {
+                .items_center()
+                .gap(px(12.))
+                .h(px(52.))
+                .px(px(14.))
+                .active(|a| a.bg(style.sidebar))
+                .role(skaera::Role::Button)
+                .aria_label(label)
+                .child(widgets::icon(symbol, 21.).text_color(style.accent))
+                .child(label)
+                .on_click(cx.listener(move |s, _, _, cx| do_it(s, cx)))
+        };
+        page.child(sidebar_heading("Actions")).child(
+            div()
+                .bg(style.inset)
+                .rounded(px(16.))
+                .overflow_hidden()
+                .child(row(
+                    "add-location",
+                    "Add Location",
+                    "list-add",
+                    Browser::add,
+                ))
+                .child(row(
+                    "import-photos",
+                    "Import from Photos",
+                    "image",
+                    |s, cx| s.import(true, cx),
+                ))
+                .child(row("import-files", "Import Files", "file", |s, cx| {
                     s.import(false, cx)
                 })),
         )
@@ -498,6 +515,9 @@ fn tile(
     let target = place.clone();
     cell = cell.on_mouse_down(MouseButton::Right, move |_, _, cx| {
         let _ = me.update(cx, |s, cx| {
+            if s.busy {
+                return;
+            }
             s.selected = Some((target.clone(), inode));
             cx.notify()
         });
@@ -634,9 +654,12 @@ impl Render for Browser {
             );
         }
 
-        page = page
-            .child(self.content(w, &style, cx))
-            .child(div().absolute().bottom(px(12.)).w_full().child(tabs));
+        let content = page.child(self.content(w, &style, cx));
+        let mut page = div().size_full().relative().flex().flex_col().child(
+            toolbar_view("phone-view")
+                .content(content)
+                .floating_bar(div().w_full().child(tabs)),
+        );
         if let Some((p, inode)) = &self.selected {
             page = page.child(self.actions(p, *inode, cx))
         }

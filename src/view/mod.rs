@@ -60,14 +60,6 @@ use skaera::widgets::{
     StatusPage, ToolbarView,
 };
 
-/// Skaera's toolbar view in Jellyfiche's look: its shadows Jellyfiche's header edge
-/// (`edge_shadow_colour`), stopping `EDGE_CLEAR` short of the sides so they
-/// never darken an outline.
-fn toolbar_view(id: &'static str) -> ToolbarView {
-    ToolbarView::new(id)
-        .shadow_colour(edge_shadow_colour())
-        .shadow_inset(EDGE_CLEAR)
-}
 impl Browser {
     /// The page under the header as every page is: Skaera's toolbar view,
     /// what's over the page (`over`, which keeps the page's margins) on

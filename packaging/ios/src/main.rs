@@ -283,6 +283,7 @@ impl Browser {
     }
 
     fn confirm(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        ensure!(!self.busy, "Wait for the current operation to finish");
         let Some(edit) = self.edit.take() else {
             return Ok(());
         };
@@ -364,6 +365,10 @@ fn main() {
             cx.open_window(WindowOptions::default(), |_, cx| {
                 cx.new(|cx| {
                     let mut browser = Browser::new(cx);
+                    #[cfg(target_abi = "sim")]
+                    if std::env::args().any(|s| s == "--recent") {
+                        browser.recent = true;
+                    }
                     if cfg!(target_abi = "sim")
                         && std::env::args()
                             .any(|s| s == "--documents" || s.starts_with("--preview="))

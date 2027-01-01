@@ -98,6 +98,10 @@ pub fn list(source: Source, hidden: bool) -> Result<Listing> {
 /// Keep the provider's original untouched and avoid exposing a partially downloaded file.
 pub fn preview(source: Source) -> Result<(TempDir, PathBuf)> {
     let grant = source.resolve()?;
+    ensure!(
+        grant.path.symlink_metadata()?.is_file(),
+        "Choose a regular file to preview"
+    );
     let temp = tempfile::tempdir()?;
     let file = temp
         .path()
@@ -214,6 +218,13 @@ pub fn smoke() -> Result<()> {
     ensure!(delete(source(&c)?, 0).is_err());
     delete(source(&c)?, inode)?;
     ensure!(!dir.path().join("c").exists() && dir.path().join("a").exists());
+    let original = dir.path().join("a");
+    ensure!(import(&original, dir.path())? == dir.path().join("a 2"));
+    ensure!(fs::read_to_string(&original)? == "one");
+    let link = root.child("Shortcut".as_ref())?;
+    std::os::unix::fs::symlink(&original, dir.path().join("Shortcut"))?;
+    ensure!(source(&link)?.resolve().is_err());
+    ensure!(preview(source(&root)?).is_err());
     dir.close()?;
     fs::write(files::application_support()?.join("smoke.ok"), "ok")?;
     Ok(())

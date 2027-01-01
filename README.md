@@ -4,7 +4,7 @@
 
 <h1 align="center">Jellyfiche</h1>
 
-<p align="center">A file manager for Linux.</p>
+<p align="center">A file manager for Linux, with an iOS preview.</p>
 
 ![Jellyfiche showing a folder of files](docs/images/jellyfiche.png)
 
@@ -12,9 +12,9 @@ Jellyfiche lets you browse, find, copy, move and preview your files. It fits a
 desktop, a laptop or a phone-sized screen.
 
 Jellyfiche is written in Rust with the [Skaera](https://github.com/Mars7x/Skaera)
-toolkit, and runs on Linux with Wayland.
+toolkit. It runs on Linux with Wayland. The [iOS preview](docs/ios.md) uses the same compact controls and file browser artwork.
 
-## Features
+## Linux features
 
 - Previews of pictures, videos, album art and camera raw files, and small
   pictures of what's inside a folder
@@ -32,7 +32,7 @@ toolkit, and runs on Linux with Wayland.
 - A file picker for other apps to open and save with, if you
   [turn it on](docs/usage.md#choosing-files-in-other-apps)
 
-## Install
+## Install on Linux
 
 You need:
 

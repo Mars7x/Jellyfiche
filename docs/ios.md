@@ -1,0 +1,34 @@
+# Jellyfiche on iOS
+
+The preview is for iOS 15 and later. In [iOS builds](https://github.com/Mars7x/Jellyfiche/actions/workflows/ios.yml), the **jellyfiche-ios** artifact contains an unsigned IPA. Sign it with an Apple development identity and a provisioning profile for your device before installing. **iphone-preview** contains screenshots from the simulator.
+
+## Browsing
+
+- Open **Browse → Jellyfiche** to see this app’s Documents folder. Files can also show this folder under On My iPhone. Private app settings stay outside it.
+- **Add Location** opens the system folder picker. Choose a folder exposed by iCloud Drive, an external drive or another provider. A bookmark remembers that permission across launches. Removing the location from Browse leaves the folder alone. If a provider revokes access, reconnect it and add the folder again.
+- **Import Files** and **Import from Photos** copy selected items into the current folder, or into Jellyfiche from Browse. The Photos picker lets you choose individual photos and videos. Jellyfiche does not index the photo library.
+- **Recent** remembers the last 80 distinct files opened or imported in Jellyfiche. Clearing Recent leaves the files alone. Search filters the current folder, recent files or locations by name.
+- Use the menu for grid or list view, hidden items, refresh, favourites and new folders. Hold an item to copy, move, rename or delete it. After copying or choosing Move, open a destination and tap Paste or Move Here. Transfers never replace an existing item. Delete requires confirmation and only removes files or empty folders. There is no undo.
+
+## Quick Look
+
+Tap a file from any location or Recent. Jellyfiche displays it in its own viewer. Use the filmstrip to change files, pinch to zoom a picture, or swipe down on the picture to close. The text reader, glass controls and colour scheme come from desktop Quick Look. The filmstrip, picture gestures and scrubber come from Skaera.
+
+For a consistent read, the viewer works on a temporary copy obtained through the file coordinator. Opening a large video can require a download and enough free space for a copy. PDFKit renders PDF pages, ImageIO handles additional image formats, and AVFoundation supplies audio and video frames. The interface stays inside Jellyfiche. Unsupported formats get an unavailable preview. Desktop archive browsing, editing, OCR, network mounts and Linux-specific codecs are outside this preview.
+
+## Building
+
+Check out [Skaera 0.2.41](https://github.com/Mars7x/Skaera/tree/db46b26cf7c608b5a4521c69a9def736884b96eb) next to this checkout as `../skaera`. Use a Mac with Xcode and the Rust toolchain in this repository. From the Jellyfiche root run
+
+```sh
+export IPHONEOS_DEPLOYMENT_TARGET=15.0
+target=aarch64-apple-ios
+rustup target add "$target"
+cargo build --manifest-path packaging/ios/Cargo.toml --target-dir target --locked --release --target "$target"
+rustc --edition 2024 ../skaera/tools/ios-app/src/main.rs -o target/ios-app
+target/ios-app "target/$target/release/jellyfiche-ios" packaging/ios/Info.plist out
+```
+
+For the Apple silicon simulator set `target=aarch64-apple-ios-sim` instead. The packager produces `out/Jellyfiche.app` for the simulator or `out/Jellyfiche.ipa` for a device.
+
+The [workflow](../.github/workflows/ios.yml) seeds a disposable simulator container, checks creation, copying, collisions, moving, preview snapshots and deletion, and captures the UI. On Linux, run `cargo test --locked --manifest-path packaging/ios/Cargo.toml --lib` to check the location model and `cargo test --locked -p jellyfiche --features ui-tests` for the desktop UI. Verify permission prompts, provider revocation, Photos imports, large media and touch behaviour on a signed device before distribution.

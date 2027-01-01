@@ -169,6 +169,34 @@ mod tests {
         assert_ne!(l.add("Photos".into(), vec![2]).root, b.root);
     }
     #[test]
+    fn reopening_keeps_order_and_relative_locations_without_recycling_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Browser.json");
+        let mut library = Library::load(&file).unwrap();
+        let root = library.add("Project".into(), vec![1, 2, 3]);
+        assert_eq!(root, library.add("Project".into(), vec![1, 2, 3]));
+        let folder = root.child("Drafts".as_ref()).unwrap();
+        library.favorites.push(folder.clone());
+        for n in 0..100 {
+            library.opened(folder.child(format!("Page {n}").as_ref()).unwrap());
+        }
+        let top = folder.child("Page 50".as_ref()).unwrap();
+        library.opened(top.clone());
+        library.save(&file).unwrap();
+        let mut again = Library::load(&file).unwrap();
+        assert_eq!(again.grants[0].bookmark, vec![1, 2, 3]);
+        assert_eq!(again.favorites, [folder]);
+        assert_eq!(again.recent.len(), 80);
+        assert_eq!(again.recent[0], top);
+        assert_eq!(again.recent.iter().filter(|p| **p == top).count(), 1);
+        again.forget(root.root);
+        again.save(&file).unwrap();
+        let mut last = Library::load(&file).unwrap();
+        assert!(last.grants.is_empty() && last.favorites.is_empty() && last.recent.is_empty());
+        assert_ne!(last.add("Project".into(), vec![1, 2, 3]).root, root.root);
+    }
+
+    #[test]
     fn root_cannot_navigate_above_a_grant() {
         let root = Place::default();
         assert!(root.parent().is_none());

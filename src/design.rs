@@ -1563,3 +1563,12 @@ mod window_edge_tests {
         assert!(style.edge.a < 1.);
     }
 }
+
+/// Skaera's toolbar view in Jellyfiche's look: its shadows Jellyfiche's header edge
+/// (`edge_shadow_colour`), stopping `EDGE_CLEAR` short of the sides so they
+/// never darken an outline.
+pub(crate) fn toolbar_view(id: &'static str) -> skaera::widgets::ToolbarView {
+    skaera::widgets::ToolbarView::new(id)
+        .shadow_colour(edge_shadow_colour())
+        .shadow_inset(EDGE_CLEAR)
+}
