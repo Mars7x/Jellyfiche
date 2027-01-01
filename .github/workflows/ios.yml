@@ -75,6 +75,7 @@ jobs:
           done
           test -f "$home/Library/Application Support/smoke.ok"
           grep -q "Quick Look decoded a video frame" out/preview=Clip.mp4.log
+          xcrun swift packaging/ios/check-track.swift out/pictures/preview=Clip.mp4.png
           grep -q "Photo.heic" "$home/Library/Application Support/Browser.json"
           grep -q "Notes.txt" "$home/Library/Application Support/Browser.json"
           grep -q "Jellyfiche.png" "$home/Library/Application Support/Browser.json"

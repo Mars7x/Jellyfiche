@@ -56,6 +56,7 @@ NSInteger jf_render(const char *path, const char *destination, NSInteger page) {
 @property(nonatomic,strong) AVPlayer *player;
 @property(nonatomic,strong) AVPlayerItemVideoOutput *output;
 @property(nonatomic,strong) CIContext *context;
+@property(nonatomic) CGAffineTransform transform;
 @end
 @implementation JFPlayback
 @end
@@ -92,15 +93,18 @@ int jf_frame(void *ptr, uint8_t *pixels, int edge, int *width, int *height, doub
         if (!buffer) return 0;
         CIImage *image = [CIImage imageWithCVPixelBuffer:buffer];
         CVPixelBufferRelease(buffer);
-        AVAssetTrack *track = [player.currentItem.asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
-        if (track) image = [image imageByApplyingTransform:track.preferredTransform];
+        if (!s.context) {
+            s.context=[CIContext contextWithOptions:nil];
+            AVAssetTrack *track = [player.currentItem.asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+            s.transform = track ? track.preferredTransform : CGAffineTransformIdentity;
+        }
+        image = [image imageByApplyingTransform:s.transform];
         CGRect box=image.extent;
         CGFloat scale=MIN(1.,edge/MAX(box.size.width,box.size.height));
         image=[image imageByApplyingTransform:CGAffineTransformMakeTranslation(-box.origin.x,-box.origin.y)];
         image=[image imageByApplyingTransform:CGAffineTransformMakeScale(scale,scale)];
         *width=MIN(edge,MAX(1,(int)image.extent.size.width));
         *height=MIN(edge,MAX(1,(int)image.extent.size.height));
-        if (!s.context) s.context=[CIContext contextWithOptions:nil];
         CGColorSpaceRef rgb=CGColorSpaceCreateDeviceRGB();
         [s.context render:image toBitmap:pixels rowBytes:4*(*width) bounds:CGRectMake(0,0,*width,*height) format:kCIFormatBGRA8 colorSpace:rgb];
         CGColorSpaceRelease(rgb);

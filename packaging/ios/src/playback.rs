@@ -2,6 +2,7 @@
 use super::*;
 use skaera::widgets::{
     Button,
+    motion::{self, Fade},
     scrub::{self, Scrub},
 };
 use skaera::{Div, ObjectFit, RenderImage, TouchPhase, Window, canvas, div, img, px};
@@ -46,6 +47,8 @@ pub struct Playback {
     image: Option<Arc<RenderImage>>,
     length: f64,
     bar: Scrub,
+    thickness: Fade,
+    refresh_until: Option<Instant>,
     finger: (f64, f64),
     origin: f32,
     width: f32,
@@ -70,12 +73,20 @@ impl Playback {
             image: None,
             length: 0.,
             bar: Scrub::new(0., FRAME),
+            thickness: Fade::new(motion::SNAP, 0.),
+            refresh_until: None,
             finger: (0., 0.),
             origin: 0.,
             width: 1.,
         })
     }
-    fn seek(&self, at: f64) {
+    fn seek(&mut self, at: f64) {
+        // A paused seek completes asynchronously. Don't keep the window animating
+        // indefinitely for audio files or a seek back to the same frame.
+        if at >= 0. {
+            self.refresh_until = Some(Instant::now() + std::time::Duration::from_secs(1));
+        }
+
         // SAFETY: session is retained until Drop. A negative time changes rate only.
         unsafe { jf_seek(self.session.as_ptr(), at, self.playing && !self.bar.held()) }
     }
@@ -98,6 +109,7 @@ impl Playback {
             return;
         }
         if state == 1 {
+            self.refresh_until = None;
             let bytes = &self.pixels[..width as usize * height as usize * 4];
             if let Some(image) =
                 image::RgbaImage::from_raw(width as u32, height as u32, bytes.to_vec())
@@ -120,7 +132,8 @@ impl Playback {
                 self.playing = false;
             }
         }
-        if self.playing || self.bar.held() {
+        if self.playing || self.bar.held() || self.refresh_until.is_some_and(|t| Instant::now() < t)
+        {
             w.request_animation_frame()
         }
     }
@@ -166,6 +179,8 @@ impl Playback {
                 }))
                 .build(style)
                 .size(px(edge))
+                .rounded(px(edge / 2.))
+                .bg(skaera::rgba(0x101010a8))
                 .child(
                     design::icon(symbol, size)
                         .relative()
@@ -174,6 +189,12 @@ impl Playback {
         };
         let owner = cx.entity().downgrade();
         let accent = style.accent;
+        self.thickness
+            .head_for(if self.bar.held() { 1. } else { 0. }, motion::animate(cx));
+        let (thick, moving) = self.thickness.sample();
+        if moving {
+            w.request_animation_frame()
+        }
         let bar = div()
             .id("quick-seek")
             .flex_1()
@@ -197,8 +218,10 @@ impl Playback {
                                     bounds,
                                     &p.bar,
                                     move || (x, false),
-                                    (None, 1.),
-                                    if p.bar.held() { 1. } else { 0. },
+                                    // The second value is waveform opacity. With no waveform
+                                    // the regular progress line must remain visible.
+                                    (None, 0.),
+                                    thick,
                                     accent,
                                     w,
                                     cx,
