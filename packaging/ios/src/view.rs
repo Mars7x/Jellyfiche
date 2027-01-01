@@ -315,9 +315,9 @@ impl Browser {
                         .px(px(14.))
                         .active(|a| a.bg(style.sidebar))
                         .role(skaera::Role::Button)
-                        .aria_label("Browse in Files")
+                        .aria_label("Add Locations")
                         .child(widgets::icon("folder", 21.).text_color(style.accent))
-                        .child(div().flex_1().child("Browse in Files"))
+                        .child(div().flex_1().child("Add Locations"))
                         .child(design::icon("go-next", 16.))
                         .on_click(cx.listener(|s, _, _, cx| s.add(cx))),
                 );
@@ -734,8 +734,9 @@ impl Browser {
         } else {
             "open-menu"
         })
-        .mobile_header()
         .touch(true)
+        .mobile_header()
+        .min_width(252.)
         .label("Options")
         .menu(if page.passive {
             Menu::new()

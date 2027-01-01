@@ -824,6 +824,8 @@ fn the_browse_tab_returns_to_the_list_and_back_is_an_icon(cx: &mut TestAppContex
     assert!(w.debug_bounds("sort").is_none());
     tap(w, "actions");
     w.update(|_, c| assert!(browser.read(c).menu_shown().is_some()));
+    assert!(w.debug_bounds("menu").unwrap().top() >= menu.bottom());
+    assert!(w.debug_bounds("menu-surface").is_none());
     w.simulate_keystrokes("escape");
     w.run_until_parked();
     w.update(|_, c| assert!(browser.read(c).menu_shown().is_none()));
@@ -847,7 +849,12 @@ fn the_browse_tab_returns_to_the_list_and_back_is_an_icon(cx: &mut TestAppContex
         assert!(!s.browse_root && s.here().path.ends_with("child"));
     });
     assert!(w.debug_bounds("actions").is_none());
-    assert!(w.debug_bounds("sort").is_some());
+    let sort = w.debug_bounds("sort").unwrap();
+    tap(w, "sort");
+    assert!(w.debug_bounds("menu").unwrap().top() >= sort.bottom());
+    assert!(w.debug_bounds("menu-surface").is_none());
+    w.simulate_keystrokes("escape");
+    w.run_until_parked();
     // Back: an icon alone, as every page's header has it.
     let button = w.debug_bounds("page-back").unwrap();
     assert_eq!(button.size.width, button.size.height);

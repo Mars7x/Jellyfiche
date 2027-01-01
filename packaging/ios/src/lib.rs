@@ -88,6 +88,19 @@ impl Library {
         fs::rename(temp, path)?;
         Ok(())
     }
+    /// Open a single selection directly. Keep Browse visible for a batch.
+    pub fn add_locations(&mut self, folders: Vec<(String, Vec<u8>)>) -> Option<Place> {
+        let single = folders.len() == 1;
+        let mut open = None;
+        for (name, bookmark) in folders {
+            let location = self.add(name, bookmark);
+            if single {
+                open = Some(location);
+            }
+        }
+        open
+    }
+
     pub fn add(&mut self, name: String, bookmark: Vec<u8>) -> Place {
         if let Some(g) = self.grants.iter().find(|g| g.bookmark == bookmark) {
             return Place {
@@ -178,6 +191,25 @@ mod tests {
         assert!(l.recent.is_empty() && l.favorites.is_empty());
         assert_ne!(l.add("Photos".into(), vec![2]).root, b.root);
     }
+    #[test]
+    fn multiple_locations_survive_relaunch_and_stay_in_browse() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Browser.json");
+        let mut library = Library::default();
+        let downloads = ("Downloads".to_string(), vec![1]);
+        assert_eq!(
+            library.add_locations(vec![downloads.clone(), ("Minecraft".into(), vec![2])]),
+            None
+        );
+        library.save(&file).unwrap();
+        let mut again = Library::load(&file).unwrap();
+        assert_eq!(again.add_locations(vec![]), None);
+        let open = again.add_locations(vec![downloads]).unwrap();
+        assert_eq!(again.title(&open), "Downloads");
+        assert_eq!(again.grants.len(), 2);
+        assert_eq!(again.grants[1].name, "Minecraft");
+    }
+
     #[test]
     fn reopening_keeps_order_and_relative_locations_without_recycling_ids() {
         let dir = tempfile::tempdir().unwrap();

@@ -5,7 +5,7 @@ The preview is for iOS 15 and later. In [iOS builds](https://github.com/Mars7x/J
 ## Browsing
 
 - Open **Browse → Jellyfiche** to see this app’s Documents folder. Files can also show this folder under On My iPhone. Private app settings stay outside it.
-- **Browse in Files** opens the system folder picker. Choose a folder exposed by iCloud Drive, an external drive or another provider. A bookmark remembers that permission across launches. Use **Remove from Browse** in the menu to forget a folder without deleting it. If a provider revokes access, reconnect it and add the folder again.
+- **Add Locations** opens the system folder picker. Select one or more available folders, such as Downloads or a shared app folder. One selection opens immediately. Multiple selections stay in Browse. Jellyfiche saves a bookmark for each folder across launches. Providers control which folders can be selected together. Sideloading does not grant access to the entire Files hierarchy or system Recently Deleted list. Use **Remove from Browse** in the menu to forget a folder without deleting it. If a provider revokes access, reconnect it and add the folder again.
 - **Import Files** and **Import from Photos** copy selected items into the current folder, or into Jellyfiche from Browse. The Photos picker lets you choose individual photos and videos. Jellyfiche does not index the photo library.
 - **Recent** remembers the last 80 distinct files opened or imported in Jellyfiche. Clearing Recent leaves the files alone. Search filters the current folder, recent files or locations by name.
 - Swipe right to go back or left to go forward. The Recent and Browse tabs retain separate scroll positions. Tap Browse again from a folder to return to Locations.
@@ -21,7 +21,7 @@ For a consistent read, the viewer works on a temporary copy obtained through the
 
 ## Building
 
-Check out [Skaera 0.2.47](https://github.com/Mars7x/Skaera/tree/18fac82cf64cad4b0542a543fd32862505aa8998) next to this checkout as `../skaera`. Use a Mac with Xcode and the Rust toolchain in this repository. From the Jellyfiche root run
+Check out [Skaera 0.3.0](https://github.com/Mars7x/Skaera/tree/8a81f6524e3407b5484aa34f8b67d0fc1629cda2) next to this checkout as `../skaera`. Use a Mac with Xcode and the Rust toolchain in this repository. From the Jellyfiche root run
 
 ```sh
 export IPHONEOS_DEPLOYMENT_TARGET=15.0

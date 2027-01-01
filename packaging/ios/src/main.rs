@@ -397,23 +397,29 @@ impl Browser {
         self.run(
             cx,
             async move {
-                let Some(grant) = files::choose_folder().await? else {
-                    return Ok(None);
-                };
+                let folders = files::choose_folders().await?;
                 executor
                     .spawn(async move {
-                        let path = grant.path()?;
-                        let name = names::label(path.file_name().context("Choose a named folder")?);
-                        let bookmark = grant.bookmark()?;
-                        Ok(Some((name, bookmark)))
+                        folders
+                            .into_iter()
+                            .map(|grant| {
+                                let path = grant.path()?;
+                                let name = names::label(
+                                    path.file_name().context("Choose a named folder")?,
+                                );
+                                Ok((name, grant.bookmark()?))
+                            })
+                            .collect::<Result<Vec<_>>>()
                     })
                     .await
             },
-            |s, picked, cx| {
-                if let Some((name, bookmark)) = picked {
-                    let p = s.library.add(name, bookmark);
+            |s, folders, cx| {
+                if !folders.is_empty() {
+                    let open = s.library.add_locations(folders);
                     s.save();
-                    s.navigate(p, Navigation::Open, cx);
+                    if let Some(p) = open {
+                        s.navigate(p, Navigation::Open, cx);
+                    }
                 }
                 Ok(())
             },

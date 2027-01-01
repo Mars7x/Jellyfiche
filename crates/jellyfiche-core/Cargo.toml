@@ -1,6 +1,6 @@
 [package]
 name = "jellyfiche-core"
-version = "2026.12.31"
+version = "2027.1.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.100"
@@ -34,7 +34,7 @@ seccompiler = "=0.5.0"
 # Skaera's picture decoders (no UI): PNG, JPEG, WebP, GIF and JPEG XL for
 # previews, with colour profiles and scaling in linear light. Run inside
 # Jellyfiche's own worker sandbox; Skaera's worker pool isn't used here.
-skaera-decode = { git = "https://github.com/Mars7x/Skaera", tag = "v0.2.47" }
+skaera-decode = { git = "https://github.com/Mars7x/Skaera", tag = "v0.3.0" }
 sevenz-rust2 = { version = "=0.25.0", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
 tar = { version = "=0.4.47", default-features = false }
 tempfile = "=3.23.0"
