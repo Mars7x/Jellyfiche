@@ -65,7 +65,7 @@ struct Browser {
     search: Entity<TextInput>,
     field: Entity<TextInput>,
     edit: Option<Edit>,
-    selected: Option<(Place, u64)>,
+    selected: Option<view::FileMenu>,
     clipboard: Option<(Place, bool)>,
     scroll: UniformListScrollHandle,
     bar: ScrollBar,

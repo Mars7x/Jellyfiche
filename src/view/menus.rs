@@ -1,9 +1,8 @@
 //! Context menus, the header's two, and their rows, drawn in the window by
 //! Skaera's `PopoverMenu`.
 use super::*;
-use crate::{MenuAt, MenuOf, OpenMenu};
-use skaera::widgets::menu::Align;
-use skaera::widgets::{ItemKind, Lift, Menu, MenuItem, PopoverMenu};
+use crate::{MenuOf, OpenMenu};
+use skaera::widgets::{ItemKind, Menu};
 
 impl Browser {
     pub(super) fn context(
@@ -34,7 +33,7 @@ impl Browser {
         };
         self.open_menu(
             MenuOf::Context(item, targets.into()),
-            Self::asked_at(point, cx),
+            MenuAt::asked_at(point, cx),
             cx,
         );
     }
@@ -136,7 +135,8 @@ impl Browser {
 
     /// Opens a menu; the search under it goes on.
     pub(crate) fn open_menu(&mut self, of: MenuOf, at: MenuAt, cx: &mut Context<Self>) {
-        self.paste_available = matches!(&of, MenuOf::Context(None, _)) && !self.viewing_trash()
+        self.paste_available = matches!(&of, MenuOf::Context(None, _))
+            && !self.viewing_trash()
             && file_clipboard::ready(&mut cx.read_from_clipboard_async())
                 .is_none_or(|item| item.is_some_and(|v| file_clipboard::available(&v)));
         self.band = None;
@@ -154,16 +154,9 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         let rows = self.label_rows(choices, true);
-        self.show_menu(MenuOf::Choices, Self::asked_at(point, cx), rows, cx);
+        self.show_menu(MenuOf::Choices, MenuAt::asked_at(point, cx), rows, cx);
     }
 
-    /// Where the menu asked for at `point` opens from: by the item, if a
-    /// finger is held on one.
-    fn asked_at(point: Point<Pixels>, cx: &App) -> MenuAt {
-        Lift::anchor(cx).map_or(MenuAt::Point(point), MenuAt::Item)
-    }
-
-    /// Every tab, listed under the button `id` that counts them.
     pub(super) fn tabs_menu(&mut self, id: &'static str, cx: &mut Context<Self>) {
         let rows = self.label_rows(self.tab_choices(), false);
         self.show_menu(MenuOf::Choices, MenuAt::Button(id), rows, cx);
@@ -234,12 +227,7 @@ impl Browser {
     /// has closed. Row `i` is item `choice-{i}`.
     pub(crate) fn menu_of(&self, rows: Vec<(ChoiceLabel, Cmd)>, cx: &Context<Self>) -> Menu {
         let browser = cx.entity().downgrade();
-        let mut menu = Menu::new();
-        let mut group: Vec<MenuItem> = Vec::new();
-        for (index, (label, cmd)) in rows.into_iter().enumerate() {
-            if label.separator && !group.is_empty() {
-                menu = menu.section(None::<&str>, Menu::new().items(std::mem::take(&mut group)));
-            }
+        common::choice_menu(rows, |row, label, cmd| {
             let kind = match &cmd {
                 Cmd::Sort(_) | Cmd::SetDefaultSort(_) => ItemKind::Radio(label.checked),
                 Cmd::ReverseSort => ItemKind::Check(label.checked),
@@ -255,55 +243,28 @@ impl Browser {
                 Cmd::TrashItems(_) | Cmd::TrashPaths(_) | Cmd::EmptyTrash
             );
             let browser = browser.clone();
-            group.push(
-                MenuItem::new(format!("choice-{index}"), label.name)
-                    .icon(label.symbol)
-                    .shortcut(label.shortcut)
-                    .kind(kind)
-                    .default(default)
-                    .destructive(destructive)
-                    .on_activate(move |w, cx| {
-                        let _ = browser.update(cx, |s, cx| {
-                            s.dispatch(cmd.clone(), w, cx);
-                            cx.notify();
-                        });
-                    }),
-            );
-        }
-        if !group.is_empty() {
-            menu = menu.section(None::<&str>, Menu::new().items(group));
-        }
-        menu
+            row.kind(kind)
+                .default(default)
+                .destructive(destructive)
+                .on_activate(move |w, cx| {
+                    let _ = browser.update(cx, |s, cx| {
+                        s.dispatch(cmd.clone(), w, cx);
+                        cx.notify();
+                    });
+                })
+        })
     }
 
     /// The menu, open or fading out: below its button, or at the pointer.
     /// Escape, a press or the wheel outside it closes it.
     pub(super) fn menu_popover(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
-        let browser = cx.entity().downgrade();
-        let popover = PopoverMenu::new("menu", self.menu_of(menu.rows.clone(), cx))
-            .open(menu.open)
-            .touch(self.touch)
-            .min_width(252.)
-            .keyboard(self.keyboard)
-            .on_close(move |_, cx| {
-                let _ = browser.update(cx, |s, cx| {
-                    s.close_menu();
-                    cx.notify();
-                });
-            });
+        let popover =
+            self.action_popover(self.menu_of(menu.rows.clone(), cx), menu.at, menu.open, cx);
         let popover = match menu.of {
             MenuOf::Sort => popover.label("Sort"),
             MenuOf::Main => popover.label("Main menu"),
             _ => popover,
-        };
-        let popover = match menu.at {
-            MenuAt::Point(at) => popover.at(at),
-            MenuAt::Item(bounds) => popover.anchor(bounds).align(Align::Start),
-            MenuAt::Button(id) => match self.menu_buttons.borrow().get(id) {
-                Some(bounds) => popover.anchor(*bounds),
-                None => popover,
-            },
         };
         Some(popover.into_any_element())
     }

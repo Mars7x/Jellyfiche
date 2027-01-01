@@ -55,6 +55,15 @@ final class Taps: XCTestCase {
             let restored = try capture("\(name)-closed")
             XCTAssertEqual(restored, dismissed, "Pulling down did not restore the grid for \(name)")
         }
+        for (name, y) in [("folder", 0.29), ("file", 0.63)] {
+            let item = app.coordinate(withNormalizedOffset: CGVector(dx: 0.26, dy: CGFloat(y)))
+            item.press(forDuration: 0.9)
+            let held = try capture("held-\(name)")
+            XCTAssertNotEqual(held, dismissed, "Hold did not show file actions")
+            tap(size.width - 18, size.height - 130)
+            let returned = try capture("released-\(name)")
+            XCTAssertEqual(returned, dismissed, "Outside tap did not restore files")
+        }
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
         app.activate()

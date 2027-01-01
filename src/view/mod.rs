@@ -36,7 +36,7 @@ pub(crate) use drag::SPRING_DELAY;
 pub(crate) use drag::SpringTarget;
 pub(crate) use recent::RecentMotion;
 mod common;
-pub(crate) use common::{Scroll, caption, caption_suffix, kind, properties_title, type_label};
+pub(crate) use common::{MenuAt, Scroll, caption, caption_suffix, kind, properties_title, type_label};
 pub(crate) use settings::{FolderKind, FolderList, SettingsPage};
 #[cfg(all(test, feature = "ui-tests"))]
 pub(crate) use skaera::widgets::dialog::SHEET_GAP;

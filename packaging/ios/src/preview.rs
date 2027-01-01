@@ -1,10 +1,7 @@
 //! Map the browser's authorized locations and commands to Jellyfiche Quick Look.
 use super::*;
 
-use skaera::{
-    ClipboardItem, Div, Pixels, Point, Window, div,
-    widgets::{Menu, MenuItem, PopoverMenu},
-};
+use skaera::{ClipboardItem, Div, Window, div};
 pub struct Frame {
     pub origin: quick::Origin,
     pub image: Option<std::sync::Arc<skaera::RenderImage>>,
@@ -18,14 +15,13 @@ pub enum Cmd {
     QuickTurn(i32),
     CopyChosen,
     CopyText(String),
-    File(&'static str),
+    File(&'static str, Place, u64),
 }
 #[derive(Default)]
 pub struct Session {
     items: Option<Rc<view::Files>>,
     at: usize,
     opening: bool,
-    menu: Option<(Option<Point<Pixels>>, Vec<(String, Cmd)>)>,
 }
 impl Browser {
     pub fn open(&mut self, items: Rc<view::Files>, at: usize, cx: &mut Context<Self>) {
@@ -36,7 +32,6 @@ impl Browser {
             items: Some(items),
             at,
             opening: true,
-            menu: None,
         };
         cx.notify();
     }
@@ -104,65 +99,43 @@ impl Browser {
         }
     }
     pub fn dispatch(&mut self, cmd: Cmd, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(view) = self.quick.clone() else {
-            return;
-        };
-        self.previews.menu = None;
-        let into = self.preview_origin();
+        self.close_menu();
+        if matches!(cmd, Cmd::Close | Cmd::File(..))
+            && let Some(view) = self.quick.clone()
+        {
+            let into = self.preview_origin();
+            view.update(cx, |v, cx| v.close(into, cx));
+        }
         match cmd {
-            Cmd::Close => view.update(cx, |v, cx| v.close(into, cx)),
+            Cmd::Close => {}
+            Cmd::File(id, place, inode) => self.file_action(id, place, inode, cx),
             Cmd::QuickStep(by) | Cmd::QuickTurn(by) => {
                 if let Some(at) = self.next_file(self.previews.at, by) {
                     self.show_preview(at, by, matches!(cmd, Cmd::QuickStep(_)), w, cx)
                 }
             }
-            Cmd::CopyChosen => view.update(cx, |v, cx| v.copy_chosen(cx)),
-            Cmd::CopyText(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-            Cmd::File(id) => {
-                let Some((place, entry)) = self
-                    .previews
-                    .items
-                    .as_ref()
-                    .and_then(|files| files.item(self.previews.at))
-                else {
-                    return;
-                };
-                view.update(cx, |v, cx| v.close(into, cx));
-                self.file_action(id, place, entry.inode, cx)
+            Cmd::CopyChosen => {
+                if let Some(view) = self.quick.clone() {
+                    view.update(cx, |v, cx| v.copy_chosen(cx));
+                }
             }
+            Cmd::CopyText(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
         }
-        cx.notify()
-    }
-    pub fn menu_shown(&self) -> Option<&[(String, Cmd)]> {
-        self.previews
-            .menu
-            .as_ref()
-            .map(|(_, items)| items.as_slice())
-    }
-    pub fn choice_menu(
-        &mut self,
-        rows: Vec<(String, Cmd)>,
-        at: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        self.previews.menu = Some((Some(at), rows));
         cx.notify()
     }
     pub fn quick_menu(&mut self, cx: &mut Context<Self>) {
-        let mut rows = vec![("Copy".into(), Cmd::File("copy"))];
-        if !self.recent {
-            rows.extend([
-                ("Move".into(), Cmd::File("move")),
-                ("Rename".into(), Cmd::File("rename")),
-                ("Delete".into(), Cmd::File("delete")),
-            ]);
+        if let Some((p, entry)) = self
+            .previews
+            .items
+            .as_ref()
+            .and_then(|f| f.item(self.previews.at))
+        {
+            self.show_actions(p, entry.inode, view::MenuAt::Button("quick-name"), cx);
         }
-        self.previews.menu = Some((None, rows));
-        cx.notify();
     }
     pub fn preview_layer(&self, cx: &mut Context<Self>) -> Div {
         let view = self.quick.clone().unwrap();
-        let layer = div()
+        div()
             .size_full()
             .children(self.quick_view(cx))
             .on_key_down(cx.listener(move |s, e: &skaera::KeyDownEvent, w, cx| {
@@ -184,41 +157,6 @@ impl Browser {
                     }
                     _ => {}
                 }
-            }));
-        let Some((point, rows)) = &self.previews.menu else {
-            return layer;
-        };
-        let mut menu = Menu::new();
-        for (i, (label, cmd)) in rows.iter().enumerate() {
-            let owner = cx.entity().downgrade();
-            let cmd = cmd.clone();
-            menu = menu.item(
-                MenuItem::new(format!("quick-{i}"), label.clone()).on_activate(move |w, cx| {
-                    let _ = owner.update(cx, |s, cx| s.dispatch(cmd.clone(), w, cx));
-                }),
-            );
-        }
-        let owner = cx.entity().downgrade();
-        let menu = PopoverMenu::new("quick-menu", menu)
-            .glass(true)
-            .touch(true)
-            .open(true)
-            .on_close(move |_, cx| {
-                let _ = owner.update(cx, |s, cx| {
-                    s.previews.menu = None;
-                    cx.notify()
-                });
-            });
-        layer.child(if let Some(point) = point {
-            menu.at(*point)
-        } else {
-            menu.anchor(
-                self.menu_buttons
-                    .borrow()
-                    .get("quick-name")
-                    .copied()
-                    .unwrap_or_default(),
-            )
-        })
+            }))
     }
 }

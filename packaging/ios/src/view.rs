@@ -10,6 +10,13 @@ use skaera::widgets::{
 };
 use skaera::{Div, MouseButton, Stateful, WeakEntity, Window, div, px, uniform_list};
 
+pub(super) use common::MenuAt;
+pub(super) struct FileMenu {
+    rows: Vec<(ChoiceLabel, Cmd)>,
+    at: MenuAt,
+    open: bool,
+}
+
 type Owner = WeakEntity<Browser>;
 use jellyfiche_core::catalog::Entry as FileEntry;
 
@@ -521,39 +528,92 @@ impl Browser {
             _ => {}
         }
     }
-    fn actions(&self, p: &Place, inode: u64, cx: &mut Context<Self>) -> AlertDialog {
-        let me = cx.entity().downgrade();
-        let close = me.clone();
-        let mut dialog = AlertDialog::new("file-actions", p.name())
-            .touch(true)
-            .sheet(true)
-            .on_close(move |_, cx| {
-                let _ = close.update(cx, |s, cx| {
-                    s.selected = None;
-                    cx.notify()
-                });
-            })
-            .on_response(move |id, _, cx| {
-                let _ = me.update(cx, |s, cx| {
-                    let Some((p, _)) = s.selected.take() else {
-                        return;
-                    };
-                    s.file_action(id.as_str(), p, inode, cx);
-                    cx.notify()
-                });
-            });
-        dialog = dialog.response("copy", "Copy", ResponseAppearance::Default);
-        if self.recent {
-            dialog = dialog.response("forget", "Remove from Recent", ResponseAppearance::Default);
-        } else {
-            dialog = dialog
-                .response("move", "Move", ResponseAppearance::Default)
-                .response("rename", "Rename", ResponseAppearance::Default)
-                .response("delete", "Delete", ResponseAppearance::Destructive);
+    pub(crate) fn close_menu(&mut self) {
+        if let Some(menu) = &mut self.selected {
+            menu.open = false;
         }
-        dialog
-            .response("cancel", "Cancel", ResponseAppearance::Default)
-            .close_response("cancel")
+    }
+    pub(super) fn menu_shown(&self) -> Option<&FileMenu> {
+        self.selected.as_ref().filter(|m| m.open)
+    }
+    pub(super) fn choice_menu(
+        &mut self,
+        choices: Vec<(String, Cmd)>,
+        point: skaera::Point<skaera::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let rows = choices
+            .into_iter()
+            .map(|(name, cmd)| {
+                (
+                    ChoiceLabel {
+                        name,
+                        symbol: "copy",
+                        shortcut: "",
+                        separator: false,
+                        selected: false,
+                        checked: false,
+                    },
+                    cmd,
+                )
+            })
+            .collect();
+        self.selected = Some(FileMenu {
+            rows,
+            at: MenuAt::asked_at(point, cx),
+            open: true,
+        });
+        cx.notify();
+    }
+    pub(super) fn show_actions(
+        &mut self,
+        place: Place,
+        inode: u64,
+        at: MenuAt,
+        cx: &mut Context<Self>,
+    ) {
+        let mut actions = vec![("copy", "Copy", "copy", false)];
+        if !self.recent {
+            actions.extend([
+                ("move", "Move", "swap", false),
+                ("rename", "Rename", "pencil", false),
+                ("delete", "Delete", "trash-2", true),
+            ]);
+        } else if !matches!(at, MenuAt::Button(_)) {
+            actions.push(("forget", "Remove from Recent", "clock", true));
+        }
+        let rows = actions
+            .into_iter()
+            .map(|(id, name, symbol, separator)| {
+                (
+                    ChoiceLabel {
+                        name: name.into(),
+                        symbol,
+                        separator,
+                        shortcut: "",
+                        selected: false,
+                        checked: false,
+                    },
+                    Cmd::File(id, place.clone(), inode),
+                )
+            })
+            .collect();
+        self.selected = Some(FileMenu {
+            rows,
+            at,
+            open: true,
+        });
+        cx.notify();
+    }
+    fn actions(&self, target: &FileMenu, cx: &Context<Self>) -> widgets::PopoverMenu {
+        let menu = common::choice_menu(target.rows.clone(), |row, _, cmd| {
+            let me = cx.weak_entity();
+            row.destructive(matches!(cmd, Cmd::File("delete", ..)))
+                .on_activate(move |w, cx| {
+                    let _ = me.update(cx, |s, cx| s.dispatch(cmd.clone(), w, cx));
+                })
+        });
+        self.action_popover(menu, target.at, target.open, cx)
     }
 
     fn dialog(&self, edit: Edit, style: &Style, cx: &mut Context<Self>) -> AlertDialog {
@@ -669,7 +729,7 @@ fn tile(
     list: bool,
     zoom: f32,
     lane: f32,
-) -> Stateful<Div> {
+) -> widgets::Lift {
     let (i, dir, inode, link) = (files.order[at], entry.directory, entry.inode, entry.link);
     let name = caption(&entry, true);
     let key = type_label(&entry);
@@ -771,17 +831,25 @@ fn tile(
         });
     let me = owner.clone();
     let target = place.clone();
-    cell = cell.on_mouse_down(MouseButton::Right, move |_, _, cx| {
+    cell = cell.on_mouse_down(MouseButton::Right, move |event, _, cx| {
         let _ = me.update(cx, |s, cx| {
             if s.busy {
                 return;
             }
-            s.selected = Some((target.clone(), inode));
-            cx.notify()
+            s.show_actions(
+                target.clone(),
+                inode,
+                MenuAt::asked_at(event.position, cx),
+                cx,
+            );
         });
         cx.stop_propagation();
     });
-    cell
+    let open = owner
+        .upgrade()
+        .is_some_and(|b| b.read(cx).menu_shown().is_some());
+    let path = PathBuf::from(place.root.to_string()).join(&place.relative);
+    common::lift_item(skaera::ElementId::Path(path.into()), cell, list, open)
 }
 
 struct Page<'a> {
@@ -978,7 +1046,7 @@ impl Render for Browser {
             && self.panels.current.is_none()
             && self.quick.is_none()
             && self.edit.is_none()
-            && self.selected.is_none();
+            && self.menu_shown().is_none();
         let back = enabled && self.parents.previous().is_some();
         let forward = enabled && self.parents.next().is_some();
         let under = self
@@ -1050,8 +1118,8 @@ impl Render for Browser {
         if self.quick.is_some() {
             page = page.child(self.preview_layer(cx).absolute().inset_0());
         }
-        if let Some((p, inode)) = &self.selected {
-            page = page.child(self.actions(p, *inode, cx))
+        if let Some(target) = &self.selected {
+            page = page.child(self.actions(target, cx))
         }
         if let Some(edit) = self.edit.clone() {
             page = page.child(self.dialog(edit, &style, cx))

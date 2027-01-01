@@ -350,15 +350,7 @@ enum MenuOf {
     /// A place, a search result or one of Recent's items.
     Choices,
 }
-/// Where a menu opens.
-#[derive(Clone, Copy)]
-enum MenuAt {
-    Point(Point<Pixels>),
-    /// By the item a finger is held on, which is lifted while it's open.
-    Item(Bounds<Pixels>),
-    /// From the button of this id.
-    Button(&'static str),
-}
+use view::MenuAt;
 /// The menu in the window, over whatever else is open: a search goes on
 /// under it. Kept once closed, for it to fade out as it was.
 struct OpenMenu {

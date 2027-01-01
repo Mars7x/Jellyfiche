@@ -127,3 +127,85 @@ pub(crate) fn caption_suffix(entry: &Entry, show_extensions: bool) -> Option<Str
     }
     crate::file_types::extension(&entry.name).map(|ext| format!(".{}", label(ext)))
 }
+
+use crate::{Browser, design::ChoiceLabel};
+use skaera::{
+    Bounds, Context, ElementId, Pixels, Point,
+    widgets::{Lift, Menu, MenuItem, PopoverMenu, menu::Align},
+};
+
+/// Where a menu opens.
+#[derive(Clone, Copy)]
+pub(crate) enum MenuAt {
+    Point(Point<Pixels>),
+    /// By the item a finger is held on, which is lifted while it's open.
+    Item(Bounds<Pixels>),
+    /// From the button of this id.
+    Button(&'static str),
+}
+
+impl MenuAt {
+    pub(crate) fn asked_at(point: Point<Pixels>, cx: &App) -> Self {
+        Lift::anchor(cx).map_or(Self::Point(point), Self::Item)
+    }
+}
+
+pub(crate) fn lift_item(id: ElementId, item: impl IntoElement, list: bool, open: bool) -> Lift {
+    Lift::new(id, item)
+        .radius(crate::design::file_radius(list))
+        .open(open)
+}
+
+/// Both platforms supply their available commands. Rows, sections and
+/// positioning come from one presentation.
+pub(crate) fn choice_menu<C>(
+    rows: Vec<(ChoiceLabel, C)>,
+    bind: impl Fn(MenuItem, &ChoiceLabel, C) -> MenuItem,
+) -> Menu {
+    let mut menu = Menu::new();
+    let mut group = Vec::new();
+    for (index, (label, cmd)) in rows.into_iter().enumerate() {
+        if label.separator && !group.is_empty() {
+            menu = menu.section(None::<&str>, Menu::new().items(std::mem::take(&mut group)));
+        }
+        let row = MenuItem::new(format!("choice-{index}"), label.name.clone())
+            .icon(label.symbol)
+            .shortcut(label.shortcut);
+        group.push(bind(row, &label, cmd));
+    }
+    if !group.is_empty() {
+        menu = menu.section(None::<&str>, Menu::new().items(group));
+    }
+    menu
+}
+
+impl Browser {
+    pub(crate) fn action_popover(
+        &self,
+        menu: Menu,
+        at: MenuAt,
+        open: bool,
+        cx: &Context<Self>,
+    ) -> PopoverMenu {
+        let browser = cx.entity().downgrade();
+        let popover = PopoverMenu::new("menu", menu)
+            .open(open)
+            .touch(self.touch)
+            .min_width(252.)
+            .keyboard(self.keyboard)
+            .on_close(move |_, cx| {
+                let _ = browser.update(cx, |s, cx| {
+                    s.close_menu();
+                    cx.notify();
+                });
+            });
+        match at {
+            MenuAt::Point(at) => popover.at(at),
+            MenuAt::Item(bounds) => popover.anchor(bounds).align(Align::Start),
+            MenuAt::Button(id) => match self.menu_buttons.borrow().get(id) {
+                Some(bounds) => popover.anchor(*bounds),
+                None => popover,
+            },
+        }
+    }
+}

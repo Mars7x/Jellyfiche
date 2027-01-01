@@ -258,9 +258,7 @@ impl Browser {
     /// then lifted over the dimmed window with its menu beside it.
     pub(crate) fn lifting(&self, name: OsString, list: bool, item: impl IntoElement) -> Lift {
         let id = ElementId::Path(PathBuf::from(name).into());
-        Lift::new(id, item)
-            .radius(file_radius(list))
-            .open(self.menu_shown().is_some())
+        super::common::lift_item(id, item, list, self.menu_shown().is_some())
     }
 
     /// Item `entry`, drawn in `item.source`'s view: its surface, with the
