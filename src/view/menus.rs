@@ -301,14 +301,7 @@ impl Browser {
             MenuAt::Point(at) => popover.at(at),
             MenuAt::Item(bounds) => popover.anchor(bounds).align(Align::Start),
             MenuAt::Button(id) => match self.menu_buttons.borrow().get(id) {
-                Some(bounds) => {
-                    let popup = popover.anchor(*bounds);
-                    match (self.phone, id) {
-                        (true, "actions") => popup.header_icon("open-menu"),
-                        (true, "sort") => popup.header_icon("arrow-down-up"),
-                        _ => popup,
-                    }
-                }
+                Some(bounds) => popover.anchor(*bounds),
                 None => popover,
             },
         };
