@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ios-${{ github.ref }}
+  group: jellyfiche-ios-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
@@ -36,6 +36,10 @@ jobs:
           persist-credentials: false
       - name: Build and package
         run: |
+          sdk=iphoneos
+          if [[ "$TARGET" == *-sim ]]; then sdk=iphonesimulator; fi
+          if [[ "$sdk" == iphoneos ]]; then triple=arm64-apple-ios15.0; else triple=arm64-apple-ios15.0-simulator; fi
+          xcrun --sdk "$sdk" clang -fobjc-arc -fblocks -fsyntax-only -target "$triple" packaging/ios/src/decoder.m
           rustup target add "$TARGET"
           cargo build --manifest-path packaging/ios/Cargo.toml --target-dir target --locked --release --target "$TARGET"
           rustc --edition 2024 ../skaera/tools/ios-app/src/main.rs -o "$RUNNER_TEMP/ios-app"
@@ -59,7 +63,7 @@ jobs:
           mkdir -p "$home/Documents/Projects" "$home/Documents/Travel"
           echo 'Hello, Jellyfiche!' > "$home/Documents/Notes.txt"
           cp packaging/ios/Icon.xcassets/AppIcon.appiconset/Jellyfiche.png "$home/Documents/Jellyfiche.png"
-          for view in browse documents; do
+          for view in browse documents preview=Jellyfiche.png preview=Notes.txt; do
             if [[ "$view" == documents ]]; then xcrun simctl ui "$phone" appearance dark; fi
             xcrun simctl launch --terminate-running-process --stderr="$PWD/out/$view.log" "$phone" "$app" "--$view"
             sleep 8
@@ -68,6 +72,8 @@ jobs:
             xcrun simctl spawn "$phone" launchctl list | grep "$app"
           done
           test -f "$home/Library/Application Support/smoke.ok"
+          grep -q "Notes.txt" "$home/Library/Application Support/Browser.json"
+          grep -q "Jellyfiche.png" "$home/Library/Application Support/Browser.json"
       - if: always() && matrix.target == 'aarch64-apple-ios-sim'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

@@ -7,6 +7,8 @@ mod design;
 mod fields;
 #[path = "../../../src/phone.rs"]
 mod phone;
+mod playback;
+mod quick;
 mod storage;
 mod view;
 
@@ -46,7 +48,7 @@ struct Browser {
     busy: bool,
     message: Option<String>,
     _watch: Subscription,
-    preview: Option<tempfile::TempDir>,
+    quick: Option<quick::Viewer>,
 }
 
 impl Browser {
@@ -86,7 +88,7 @@ impl Browser {
             bar: Default::default(),
             busy: false,
             message,
-            preview: None,
+            quick: None,
         }
     }
 
@@ -151,6 +153,12 @@ impl Browser {
             s.recent = false;
             s.folder = Some(to);
             s.listing = Some(Rc::new(listing));
+            #[cfg(target_abi = "sim")]
+            if let Some(name) =
+                std::env::args().find_map(|a| a.strip_prefix("--preview=").map(str::to_owned))
+            {
+                s.open(Place::default().child(name.as_ref())?, cx);
+            }
             Ok(())
         })
     }
@@ -261,21 +269,6 @@ impl Browser {
         )
     }
 
-    fn open(&mut self, p: Place, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
-        let source = Source::new(&p, &self.library);
-        let job = cx.background_spawn(async move { storage::preview(source?) });
-        self.run(cx, job, move |s, (temp, path), _| {
-            media::preview(&path)?;
-            s.preview = Some(temp);
-            s.library.opened(p);
-            s.save();
-            Ok(())
-        })
-    }
-
     fn begin(&mut self, edit: Edit, cx: &mut Context<Self>) {
         let name = match &edit {
             Edit::Rename(p) => p.name(),
@@ -371,9 +364,14 @@ fn main() {
             cx.open_window(WindowOptions::default(), |_, cx| {
                 cx.new(|cx| {
                     let mut browser = Browser::new(cx);
-                    if cfg!(target_abi = "sim") && std::env::args().any(|s| s == "--documents") {
+                    if cfg!(target_abi = "sim")
+                        && std::env::args()
+                            .any(|s| s == "--documents" || s.starts_with("--preview="))
+                    {
                         #[cfg(target_abi = "sim")]
-                        storage::smoke().expect("File operations");
+                        if std::env::args().any(|s| s == "--documents") {
+                            storage::smoke().expect("File operations");
+                        }
                         browser.navigate(Place::default(), false, cx)
                     }
                     browser

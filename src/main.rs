@@ -3938,42 +3938,7 @@ fn lower_first(text: &str) -> String {
         None => String::new(),
     }
 }
-/// A text file for Quick look, and whether there's more of it than that.
-/// Refused if it looks binary.
-fn quick_text(path: &Path) -> std::io::Result<(String, bool)> {
-    use std::io::Read;
-    use std::os::unix::fs::OpenOptionsExt;
-    // Not waited for, should it be a pipe that nothing's put in.
-    let mut file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
-        .open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(std::io::ErrorKind::InvalidInput.into());
-    }
-    let mut bytes = Vec::new();
-    // The start says what it is, without reading all of a large file.
-    for part in [64 << 10, quick::TEXT_MOST - (64 << 10)] {
-        let from = bytes.len();
-        file.by_ref().take(part as u64).read_to_end(&mut bytes)?;
-        if bytes[from..].contains(&0) {
-            return Err(std::io::Error::other("This file isn’t text"));
-        }
-    }
-    let cut = file.read(&mut [0])? > 0;
-    if cut {
-        // Not half a letter at the end.
-        let tail = bytes.len() - 3;
-        let begins = bytes[tail..].iter().rposition(|byte| byte & 0xc0 != 0x80);
-        if let Some(from) = begins.map(|at| tail + at) {
-            let half = std::str::from_utf8(&bytes[from..]).err();
-            if half.is_some_and(|e| e.error_len().is_none()) {
-                bytes.truncate(from);
-            }
-        }
-    }
-    Ok((String::from_utf8_lossy(&bytes).into_owned(), cut))
-}
+use quick::quick_text;
 use ashpd::desktop::settings::ColorScheme;
 /// The desktop's colour scheme and accent colour, waiting at most half a
 /// second for the portal.

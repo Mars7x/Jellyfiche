@@ -59,7 +59,7 @@ use std::{
     time::Instant,
 };
 use text::Shape;
-pub(crate) use text::{Lines, MOST as TEXT_MOST};
+pub(crate) use text::{Lines, quick_text};
 use zoom::{Look, Zoom};
 
 /// The controls go this long after the last move.
@@ -3421,17 +3421,7 @@ fn whole(image: Arc<RenderImage>, frame: usize, placed: Placed) -> skaera::Div {
     div().size_full().child(picture.size_full())
 }
 
-/// The palette over black, whatever the window's own.
-fn dark(cx: &App) -> Style {
-    let style = cx.global::<Style>();
-    let accent: Hsla = style.accent;
-    let mut dark = Style::for_scheme(style.font.clone(), false, 0x4687d7)
-        .with_high_contrast(style.high_contrast)
-        .over_art();
-    dark.accent = accent;
-    dark.text = white();
-    dark
-}
+use glass::dark;
 
 impl Render for QuickView {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

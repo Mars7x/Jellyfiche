@@ -270,7 +270,7 @@ impl Browser {
         let owner = cx.entity().downgrade();
         let rows = order.len().div_ceil(cols);
         let handle = self.scroll.clone();
-        let body = uniform_list("files", rows + 1, move |range, _, cx| {
+        let body = uniform_list("files", rows + 1, move |range, _, _| {
             range
                 .map(|r| {
                     if r == rows {
@@ -291,7 +291,21 @@ impl Browser {
                             };
                             (p, entry.directory, entry.inode, entry.link)
                         };
-                        row = row.child(tile(&owner, p, i, dir, inode, link, list, zoom, lane, cx));
+                        row = row.child(tile(
+                            &owner,
+                            p,
+                            i,
+                            dir,
+                            inode,
+                            link,
+                            list,
+                            zoom,
+                            lane,
+                            listing
+                                .as_ref()
+                                .filter(|_| recent.is_none() && folder.root == 0)
+                                .map(|l| &l.grant.path),
+                        ));
                     }
                     row
                 })
@@ -411,7 +425,7 @@ fn tile(
     list: bool,
     zoom: f32,
     lane: f32,
-    _cx: &mut App,
+    local: Option<&PathBuf>,
 ) -> Stateful<Div> {
     let name = place.name();
     let key = file_types::type_key(name.as_ref());
@@ -430,6 +444,17 @@ fn tile(
         art = art.bg(fill).flex().items_center().justify_center().child(
             widgets::icon(file_types::icon(&key), if list { 17. } else { 32. }).text_color(ink),
         );
+        if !link
+            && quick::supported(&key)
+            && let Some(dir) = local
+        {
+            art = art.child(
+                skaera::img(dir.join(&name))
+                    .absolute()
+                    .size_full()
+                    .object_fit(skaera::ObjectFit::Cover),
+            )
+        }
         if !list {
             art = art.child(
                 div()
@@ -484,6 +509,9 @@ fn tile(
 impl Render for Browser {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = cx.global::<Style>().clone();
+        if let Some(pic) = &mut self.quick {
+            return pic.render(w, cx);
+        }
         let owner = cx.entity().downgrade();
         let folder = self.folder.as_ref().filter(|_| !self.recent);
         let title = if self.recent {
