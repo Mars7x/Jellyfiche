@@ -1808,7 +1808,7 @@ dependencies = [
  "ruzstd",
  "seccompiler",
  "sevenz-rust2",
- "skaera-decode 0.3.0",
+ "skaera-decode 0.3.4 (git+https://github.com/Mars7x/Skaera?tag=v0.3.4)",
  "tar",
  "tempfile",
  "time",
@@ -3226,7 +3226,7 @@ checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
 
 [[package]]
 name = "skaera"
-version = "0.3.2"
+version = "0.3.4"
 dependencies = [
  "skaera-core",
  "skaera-ios",
@@ -3237,7 +3237,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-core"
-version = "0.3.2"
+version = "0.3.4"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -3261,7 +3261,7 @@ dependencies = [
  "rustc-hash 2.1.5",
  "serde",
  "serde_json",
- "skaera-decode 0.3.2",
+ "skaera-decode 0.3.4",
  "skaera-macros",
  "slotmap",
  "smallvec",
@@ -3275,29 +3275,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-decode"
-version = "0.3.0"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.3.0#8a81f6524e3407b5484aa34f8b67d0fc1629cda2"
-dependencies = [
- "bytemuck",
- "half",
- "image",
- "libc",
- "log",
- "moxcms 0.7.11",
- "parking_lot",
- "png 0.18.1",
- "resvg 0.49.0",
- "rustc-hash 2.1.5",
- "rustix",
- "seccompiler",
- "smallvec",
- "thiserror",
- "usvg 0.49.0",
-]
-
-[[package]]
-name = "skaera-decode"
-version = "0.3.2"
+version = "0.3.4"
 dependencies = [
  "bytemuck",
  "half",
@@ -3318,8 +3296,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "skaera-decode"
+version = "0.3.4"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.3.4#67c083e9f4c371a4f9131925044eebaa854d3ec2"
+dependencies = [
+ "bytemuck",
+ "half",
+ "image",
+ "libc",
+ "log",
+ "moxcms 0.7.11",
+ "parking_lot",
+ "png 0.18.1",
+ "resvg 0.49.0",
+ "rustc-hash 2.1.5",
+ "rustix",
+ "seccompiler",
+ "smallvec",
+ "thiserror",
+ "usvg 0.49.0",
+]
+
+[[package]]
 name = "skaera-ios"
-version = "0.3.2"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "async-task",
@@ -3337,7 +3337,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-macros"
-version = "0.3.2"
+version = "0.3.4"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3346,7 +3346,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-portal"
-version = "0.3.2"
+version = "0.3.4"
 dependencies = [
  "futures-lite",
  "zbus",
@@ -3354,7 +3354,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-render"
-version = "0.3.2"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "blade-graphics",
@@ -3371,7 +3371,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-wayland"
-version = "0.3.2"
+version = "0.3.4"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -3401,7 +3401,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-widgets"
-version = "0.3.2"
+version = "0.3.4"
 dependencies = [
  "futures-lite",
  "jiff",

@@ -247,7 +247,11 @@ impl Browser {
         };
         let keep_open = matches!(cmd, Cmd::ToggleSearch | Cmd::Apply);
         let mobile_header = self.phone && role.is_none();
-        let radius = RADIUS_BUTTON;
+        let radius = if role.is_some() {
+            RADIUS_BUTTON
+        } else {
+            skaera::widgets::style::radius::HIGHLIGHT
+        };
         let style = cx.global::<skaera::widgets::Style>();
         let label = text.clone();
         match role {
