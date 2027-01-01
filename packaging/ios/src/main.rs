@@ -220,14 +220,20 @@ impl Browser {
         cx.spawn(async move |this, cx| {
             for step in 0..=6 {
                 cx.background_executor()
-                    .timer(std::time::Duration::from_millis(600))
+                    .timer(std::time::Duration::from_millis(if step == 0 {
+                        1800
+                    } else {
+                        600
+                    }))
                     .await;
                 if step < 3 {
                     cx.update_window(window, |_, w, cx| {
                         let size = w.viewport_size();
+                        // The floating pill is 56pt high and 28pt above the physical edge.
+                        let center = size.height + w.kept_below() - px(56.);
                         let position = match step {
-                            0 => point(size.width * 0.28, size.height - px(48.)),
-                            1 => point(size.width * 0.72, size.height - px(48.)),
+                            0 => point(size.width * 0.28, center),
+                            1 => point(size.width * 0.72, center),
                             _ => point(size.width * 0.5, px(178.)),
                         };
                         let mut finger = touch::Touch::default();
@@ -243,6 +249,10 @@ impl Browser {
                             cx,
                         );
                         assert!(!started.default_prevented, "tap {step} caught at rest");
+                        eprintln!(
+                            "Tap {step} at {position:?} in {size:?}, slide target {}",
+                            w.handles_slide(position)
+                        );
                         let dispatch = RefCell::new(|input| w.dispatch_event(input, cx));
                         let send = |gesture| {
                             touch::give(gesture, Default::default(), |input| {
