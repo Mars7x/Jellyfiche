@@ -1,4 +1,6 @@
 //! The iOS entry point shares Jellyfiche's drawing code and browser model.
+#[path = "../../../src/app_info.rs"]
+mod app_info;
 #[allow(dead_code, unused_imports)]
 #[path = "../../../src/design.rs"]
 mod design;
@@ -6,6 +8,7 @@ mod design;
 #[path = "../../../src/fields.rs"]
 mod fields;
 mod media;
+mod panels;
 #[path = "../../../src/phone.rs"]
 mod phone;
 mod playback;
@@ -46,7 +49,15 @@ struct Browser {
     library: Library,
     state: PathBuf,
     folder: Option<Place>,
-    parents: History<(), Place>,
+    parents: History<UniformListScrollHandle, Option<Place>>,
+    // Only retain a few adjacent pages for interactive swipe previews.
+    adjacent: std::collections::VecDeque<(Place, Rc<Listing>)>,
+    swipe: skaera::widgets::navigation::SwipeState,
+    tab_turns: u32,
+    rest_search: Entity<TextInput>,
+    panels: panels::Panels,
+    browse_scroll: skaera::ScrollHandle,
+    other_scroll: UniformListScrollHandle,
     listing: Option<Rc<Listing>>,
     recent: bool,
     search: Entity<TextInput>,
@@ -98,6 +109,13 @@ impl Browser {
             field: cx.new(|cx| TextInput::new("", "Name", cx)),
             folder: None,
             parents: Default::default(),
+            adjacent: Default::default(),
+            swipe: Default::default(),
+            tab_turns: 0,
+            rest_search: cx.new(|cx| TextInput::new("", "Search", cx)),
+            panels: panels::Panels::new(cx),
+            browse_scroll: Default::default(),
+            other_scroll: Default::default(),
             listing: None,
             recent: false,
             edit: None,
@@ -146,6 +164,9 @@ impl Browser {
             let _ = this.update(cx, |s, cx| {
                 s.busy = false;
                 if let Err(err) = result.and_then(|value| done(s, value, cx)) {
+                    // A rejected provider request must release a completed
+                    // swipe, leaving the still-current page interactive.
+                    s.swipe = Default::default();
                     s.message = Some(format!("{err:#}"));
                 }
                 cx.notify()
@@ -154,37 +175,23 @@ impl Browser {
         .detach();
     }
 
-    fn navigate(&mut self, to: Place, back: bool, cx: &mut Context<Self>) {
+    fn navigate(&mut self, to: Place, direction: Navigation, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
         let source = Source::new(&to, &self.library);
         let hidden = self.library.hidden;
-        let job = cx.background_spawn(async move { storage::list(source?, hidden) });
+        let (sort, reversed) = (self.library.sort, self.library.reversed);
+        let job =
+            cx.background_spawn(async move { storage::list(source?, hidden, sort, reversed) });
         self.run(cx, job, move |s, mut listing, cx| {
-            if let Some(bytes) = listing.grant.renewal.take()
+            if let Some(bytes) = listing.renewal.take()
                 && let Some(g) = s.library.grants.iter_mut().find(|g| g.id == to.root)
             {
                 g.bookmark = bytes;
                 s.save();
             }
-            if back {
-                s.parents.take_back();
-            } else if let Some(current) = s.folder.as_ref().filter(|p| **p != to) {
-                s.parents.record(
-                    Visit {
-                        location: current.clone(),
-                        restore: (),
-                    },
-                    Navigation::Open,
-                );
-            }
-            if s.folder.as_ref() != Some(&to) || s.recent {
-                s.clear_search(cx)
-            }
-            s.recent = false;
-            s.folder = Some(to);
-            s.listing = Some(Rc::new(listing));
+            s.arrive(Some(to), Some(Rc::new(listing)), direction, cx);
             #[cfg(target_abi = "sim")]
             if let Some(name) =
                 std::env::args().find_map(|a| a.strip_prefix("--preview=").map(str::to_owned))
@@ -197,23 +204,135 @@ impl Browser {
         })
     }
 
-    fn back(&mut self, cx: &mut Context<Self>) {
+    #[cfg(target_abi = "sim")]
+    fn check_navigation(&mut self, cx: &mut Context<Self>) {
+        // Drive the same actions as the two tabs and the swipe callbacks.
+        // Run as a separate simulator launch so preview fixtures stay independent.
+        cx.spawn(async move |this, cx| {
+            for step in 0..=6 {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(600))
+                    .await;
+                this.update(cx, |s, cx| {
+                    assert!(
+                        !s.busy && s.message.is_none(),
+                        "navigation step {step}: {:?}",
+                        s.message
+                    );
+                    match step {
+                        0 => s.tab(true, cx),
+                        1 => {
+                            assert!(s.recent);
+                            s.tab(false, cx)
+                        }
+                        2 => {
+                            assert_eq!(s.tab_turns, 2);
+                            s.navigate(Place::default(), Navigation::Open, cx)
+                        }
+                        3 => {
+                            assert!(s.listing.is_some());
+                            s.travel(false, cx)
+                        }
+                        4 => {
+                            assert!(s.folder.is_none());
+                            s.travel(true, cx)
+                        }
+                        5 => {
+                            assert_eq!(s.folder, Some(Place::default()));
+                            s.refresh(cx)
+                        }
+                        _ => {
+                            assert_eq!(s.tab_turns, 2);
+                            assert_eq!((s.parents.back_len(), s.parents.forward_len()), (1, 0));
+                            eprintln!("Navigation round trip complete");
+                        }
+                    }
+                })
+                .expect("Navigation window");
+            }
+        })
+        .detach();
+    }
+
+    fn tab(&mut self, recent: bool, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
-        if let Some(parent) = self.parents.previous().map(|v| v.location.clone()) {
-            self.navigate(parent, true, cx);
-        } else {
+        if recent != self.recent {
+            self.recent = recent;
+            self.tab_turns = self.tab_turns.wrapping_add(1);
+            self.search.update(cx, |field, cx| field.set_text("", cx));
+            std::mem::swap(&mut self.scroll, &mut self.other_scroll);
+        } else if !recent && self.folder.is_some() {
+            self.parents = Default::default();
+            self.adjacent.clear();
             self.folder = None;
             self.listing = None;
             self.clear_search(cx);
-            cx.notify();
+        }
+        cx.notify();
+    }
+
+    // Commit only after the provider accepted the destination. Failed
+    // navigation and refreshes must not consume or branch the history.
+    fn arrive(
+        &mut self,
+        to: Option<Place>,
+        listing: Option<Rc<Listing>>,
+        direction: Navigation,
+        cx: &mut Context<Self>,
+    ) {
+        if self.recent && self.folder != to {
+            self.tab(false, cx);
+        }
+        if self.folder != to {
+            let restore = match direction {
+                Navigation::Back => self.parents.take_back(),
+                Navigation::Forward => self.parents.take_forward(),
+                Navigation::Open => None,
+            };
+            if let (Some(p), Some(old)) = (&self.folder, self.listing.take()) {
+                self.adjacent.retain(|(place, _)| place != p);
+                self.adjacent.push_front((p.clone(), old));
+                self.adjacent.truncate(4);
+            }
+            self.parents.record(
+                Visit {
+                    location: self.folder.take(),
+                    restore: self.scroll.clone(),
+                },
+                direction,
+            );
+            self.clear_search(cx);
+            if let Some(restore) = restore {
+                self.scroll = restore.restore;
+            }
+            self.folder = to;
+        }
+        self.listing = listing;
+        cx.notify();
+    }
+
+    fn travel(&mut self, forward: bool, cx: &mut Context<Self>) {
+        if self.busy || self.recent {
+            return;
+        }
+        let (visit, dir) = if forward {
+            (self.parents.next(), Navigation::Forward)
+        } else {
+            (self.parents.previous(), Navigation::Back)
+        };
+        if let Some(visit) = visit {
+            match visit.location.clone() {
+                Some(target) => self.navigate(target, dir, cx),
+                None => self.arrive(None, None, dir, cx),
+            }
         }
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         if let Some(p) = self.folder.clone() {
-            self.navigate(p, false, cx)
+            self.navigate(p, Navigation::Open, cx)
         }
         cx.notify()
     }
@@ -239,7 +358,7 @@ impl Browser {
                 if let Some((name, bookmark)) = picked {
                     let p = s.library.add(name, bookmark);
                     s.save();
-                    s.navigate(p, false, cx);
+                    s.navigate(p, Navigation::Open, cx);
                 }
                 Ok(())
             },
@@ -296,7 +415,7 @@ impl Browser {
                         }
                     }
                     s.save();
-                    s.navigate(to, false, cx);
+                    s.navigate(to, Navigation::Open, cx);
                 }
                 Ok(())
             },
@@ -403,6 +522,19 @@ fn main() {
                     if std::env::args().any(|s| s == "--recent") {
                         browser.recent = true;
                     }
+                    #[cfg(target_abi = "sim")]
+                    for (flag, panel) in [
+                        ("--about", panels::Panel::About),
+                        ("--settings", panels::Panel::Settings),
+                    ] {
+                        if std::env::args().any(|s| s == flag) {
+                            browser.show_panel(panel, cx);
+                        }
+                    }
+                    #[cfg(target_abi = "sim")]
+                    if std::env::args().any(|s| s == "--navigation") {
+                        browser.check_navigation(cx);
+                    }
                     if cfg!(target_abi = "sim")
                         && std::env::args()
                             .any(|s| s == "--documents" || s.starts_with("--preview="))
@@ -411,7 +543,7 @@ fn main() {
                         if std::env::args().any(|s| s == "--documents") {
                             storage::smoke().expect("File operations");
                         }
-                        browser.navigate(Place::default(), false, cx)
+                        browser.navigate(Place::default(), Navigation::Open, cx)
                     }
                     browser
                 })

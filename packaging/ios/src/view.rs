@@ -47,7 +47,7 @@ impl Files {
     }
     fn local(&self) -> Option<&PathBuf> {
         match &self.source {
-            FilesFrom::Folder(parent, listing) if parent.root == 0 => Some(&listing.grant.path),
+            FilesFrom::Folder(parent, listing) if parent.root == 0 => Some(&listing.path),
             _ => None,
         }
     }
@@ -78,31 +78,86 @@ fn action(
 
 impl Browser {
     fn menu(&self, owner: &Owner) -> Menu {
-        let mut m = Menu::new();
-        if self.recent || self.folder.is_some() {
-            m = m.item(action(
-                owner,
-                "layout",
-                if self.library.list {
-                    "Grid View"
-                } else {
-                    "List View"
-                },
-                |s, _| {
-                    s.library.list = !s.library.list;
-                    s.scroll = Default::default();
-                    s.save();
-                },
-            ));
-        }
+        let app = Menu::new()
+            .item(
+                action(owner, "about", "About Jellyfiche", |s, cx| {
+                    s.show_panel(panels::Panel::About, cx)
+                })
+                .icon("info"),
+            )
+            .item(
+                action(owner, "settings", "Settings", |s, cx| {
+                    s.show_panel(panels::Panel::Settings, cx)
+                })
+                .icon("settings"),
+            );
+        self.file_menu(owner).section(None::<&str>, app)
+    }
+    fn file_menu(&self, owner: &Owner) -> Menu {
+        let layout = action(
+            owner,
+            "layout",
+            if self.library.list {
+                "Grid view"
+            } else {
+                "List view"
+            },
+            |s, _| {
+                s.library.list = !s.library.list;
+                s.scroll = Default::default();
+                s.other_scroll = Default::default();
+                s.save();
+            },
+        )
+        .icon(if self.library.list {
+            "grid-2x2"
+        } else {
+            "list"
+        });
+        let mut m = Menu::new().item(layout);
         if self.recent {
+            if self.library.recent.is_empty() {
+                return m;
+            }
             return m.item(action(owner, "clear", "Clear Recent", |s, _| {
                 s.library.recent.clear();
                 s.save()
             }));
         }
         if let Some(folder) = &self.folder {
+            use jellyfiche_core::sorting::Sort;
+            let mut order = Menu::new();
+            for sort in [Sort::Name, Sort::Date, Sort::Size, Sort::Type] {
+                let weak = owner.clone();
+                order = order.item(
+                    MenuItem::radio(sort.label(), sort.label(), self.library.sort == sort)
+                        .on_activate(move |_, cx| {
+                            let _ = weak.update(cx, |s, cx| {
+                                if !s.busy {
+                                    s.library.sort = sort;
+                                    s.save();
+                                    s.refresh(cx);
+                                }
+                            });
+                        }),
+                );
+            }
+            let weak = owner.clone();
+            order = order.item(
+                MenuItem::check("reverse", "Reverse order", self.library.reversed).on_activate(
+                    move |_, cx| {
+                        let _ = weak.update(cx, |s, cx| {
+                            if !s.busy {
+                                s.library.reversed = !s.library.reversed;
+                                s.save();
+                                s.refresh(cx);
+                            }
+                        });
+                    },
+                ),
+            );
             m = m
+                .submenu(MenuItem::new("sort", "Sort by"), order)
                 .item(action(owner, "new", "New Folder", |s, cx| {
                     s.begin(Edit::Create, cx)
                 }))
@@ -117,6 +172,7 @@ impl Browser {
                     },
                     |s, cx| {
                         s.library.hidden = !s.library.hidden;
+                        s.adjacent.clear();
                         s.save();
                         s.refresh(cx)
                     },
@@ -149,27 +205,39 @@ impl Browser {
                 },
             ));
         } else {
-            m = m.item(action(owner, "add", "Add Location", Browser::add));
+            let mut remove = Menu::new();
             for g in &self.library.grants {
                 let id = g.id;
                 let weak = owner.clone();
-                m = m.item(
-                    MenuItem::new(
-                        format!("forget-{id}"),
-                        format!("Remove {} from Browse", g.name),
-                    )
-                    .on_activate(move |_, cx| {
-                        let _ = weak.update(cx, |s, cx| {
-                            s.library.forget(id);
-                            if s.clipboard.as_ref().is_some_and(|(p, _)| p.root == id) {
-                                s.clipboard = None
-                            }
-                            s.save();
-                            cx.notify()
-                        });
-                    }),
+                remove = remove.item(
+                    MenuItem::new(format!("forget-{id}"), g.name.clone()).on_activate(
+                        move |_, cx| {
+                            let _ = weak.update(cx, |s, cx| {
+                                if s.busy {
+                                    return;
+                                }
+                                s.library.forget(id);
+                                s.parents
+                                    .retain(|p| p.as_ref().is_none_or(|p| p.root != id));
+                                s.adjacent.retain(|(p, _)| p.root != id);
+                                if s.clipboard.as_ref().is_some_and(|(p, _)| p.root == id) {
+                                    s.clipboard = None
+                                }
+                                s.save();
+                                cx.notify()
+                            });
+                        },
+                    ),
                 )
             }
+            // Import and folder access already have rows on Browse.
+            if !remove.is_empty() {
+                m = m.submenu(
+                    MenuItem::new("locations", "Remove from Browse").icon("folder"),
+                    remove,
+                );
+            }
+            return m;
         }
         m.item(action(owner, "import", "Import Files", |s, cx| {
             s.import(false, cx)
@@ -179,10 +247,10 @@ impl Browser {
         }))
     }
 
-    fn places(&self, style: &Style, cx: &mut Context<Self>) -> Stateful<Div> {
-        let query = names::wanted(&self.search.read(cx).text());
+    fn places(&self, query: &str, style: &Style, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut page = div()
             .id("browse-page")
+            .track_scroll(&self.browse_scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -203,7 +271,7 @@ impl Browser {
             let mut matches = 0;
             for place in places {
                 let name = self.library.title(place);
-                if !name.to_lowercase().contains(&query) {
+                if !name.to_lowercase().contains(query) {
                     continue;
                 }
                 let icon = if place == &Place::default() {
@@ -226,9 +294,30 @@ impl Browser {
                         .child(widgets::icon(icon, 21.).text_color(style.accent))
                         .child(filename_caption(name, true, None, 0.))
                         .child(design::icon("go-next", 16.))
-                        .on_click(cx.listener(move |s, _, _, cx| s.navigate(p.clone(), false, cx))),
+                        .on_click(cx.listener(move |s, _, _, cx| {
+                            s.navigate(p.clone(), Navigation::Open, cx)
+                        })),
                 );
                 n += 1;
+                matches += 1;
+            }
+            if title == "Locations" && query.is_empty() {
+                group = group.child(
+                    div()
+                        .id("browse-files")
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .h(px(52.))
+                        .px(px(14.))
+                        .active(|a| a.bg(style.sidebar))
+                        .role(skaera::Role::Button)
+                        .aria_label("Browse in Files")
+                        .child(widgets::icon("folder", 21.).text_color(style.accent))
+                        .child(div().flex_1().child("Browse in Files"))
+                        .child(design::icon("go-next", 16.))
+                        .on_click(cx.listener(|s, _, _, cx| s.add(cx))),
+                );
                 matches += 1;
             }
             if matches > 0 {
@@ -262,12 +351,6 @@ impl Browser {
                 .rounded(px(16.))
                 .overflow_hidden()
                 .child(row(
-                    "add-location",
-                    "Add Location",
-                    "list-add",
-                    Browser::add,
-                ))
-                .child(row(
                     "import-photos",
                     "Import from Photos",
                     "image",
@@ -279,23 +362,36 @@ impl Browser {
         )
     }
 
+    #[cfg(target_abi = "sim")]
     pub(super) fn visible(&self, cx: &App) -> Option<Rc<Files>> {
         let query = names::wanted(&self.search.read(cx).text());
+        Self::ordered(
+            self.recent.then_some(&self.library.recent),
+            self.folder.as_ref(),
+            self.listing.as_ref(),
+            &query,
+        )
+    }
+    fn ordered(
+        recent: Option<&Vec<Place>>,
+        folder: Option<&Place>,
+        listing: Option<&Rc<Listing>>,
+        query: &str,
+    ) -> Option<Rc<Files>> {
         let mut order = vec![];
         let mut cache = names::MatchCache::default();
-        let source = if self.recent {
-            let items = &self.library.recent;
+        let source = if let Some(items) = recent {
             names::update_matches(
                 &mut cache,
                 &mut order,
                 items.len(),
                 |i| items[i].relative.file_name().unwrap_or_default(),
                 None,
-                &query,
+                query,
             );
             FilesFrom::Recent(items.clone())
         } else {
-            let listing = self.listing.as_ref()?;
+            let listing = listing?;
             let entries = &listing.entries;
             names::update_matches(
                 &mut cache,
@@ -303,22 +399,40 @@ impl Browser {
                 entries.len(),
                 |i| &entries[i].name,
                 None,
-                &query,
+                query,
             );
-            FilesFrom::Folder(self.folder.clone()?, listing.clone())
+            FilesFrom::Folder(folder?.clone(), listing.clone())
         };
         Some(Rc::new(Files { source, order }))
     }
-    fn content(&self, w: &mut Window, style: &Style, cx: &mut Context<Self>) -> skaera::AnyElement {
-        let query = names::wanted(&self.search.read(cx).text());
-        let Some(files) = self.visible(cx) else {
-            return self.places(style, cx).into_any_element();
+    fn content(
+        &self,
+        page: &Page<'_>,
+        w: &mut Window,
+        style: &Style,
+        cx: &mut Context<Self>,
+    ) -> skaera::AnyElement {
+        let query = if page.passive {
+            String::new()
+        } else {
+            names::wanted(&self.search.read(cx).text())
+        };
+        let Some(files) = Self::ordered(
+            page.recent.then_some(&self.library.recent),
+            page.folder,
+            page.listing,
+            &query,
+        ) else {
+            if page.folder.is_some() {
+                return div().flex_1().into_any_element();
+            }
+            return self.places(&query, style, cx).into_any_element();
         };
         let order = &files.order;
         if order.is_empty() {
             let label = if !query.is_empty() {
                 "No matching files"
-            } else if self.recent {
+            } else if page.recent {
                 "No recent files"
             } else {
                 "This folder is empty"
@@ -351,7 +465,7 @@ impl Browser {
         let lane = lane_width(width - 2. * MARGIN, cols);
         let owner = cx.entity().downgrade();
         let rows = order.len().div_ceil(cols);
-        let handle = self.scroll.clone();
+        let handle = page.scroll.clone();
         let body = uniform_list("files", rows + 1, move |range, _, _| {
             range
                 .map(|r| {
@@ -388,7 +502,9 @@ impl Browser {
             .min_h_0()
             .flex_1()
             .child(body)
-            .children(self.bar.overlay(handle, "file-scrollbar", style))
+            .when(!page.passive, |d| {
+                d.children(self.bar.overlay(handle, "file-scrollbar", style))
+            })
             .into_any_element()
     }
 
@@ -561,7 +677,7 @@ fn tile(
                     s.message = Some("Open the original item instead of its link".into());
                     cx.notify()
                 } else if dir {
-                    s.navigate(p.clone(), false, cx)
+                    s.navigate(p.clone(), Navigation::Open, cx)
                 } else {
                     s.open(files.clone(), at, cx)
                 }
@@ -582,37 +698,48 @@ fn tile(
     cell
 }
 
-impl Render for Browser {
-    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+struct Page<'a> {
+    folder: Option<&'a Place>,
+    listing: Option<&'a Rc<Listing>>,
+    recent: bool,
+    scroll: &'a UniformListScrollHandle,
+    passive: bool,
+}
+
+impl Browser {
+    fn browser_page(&self, page: Page<'_>, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let style = cx.global::<Style>().clone();
-        self.update_preview(w, cx);
-        if let Some(pic) = &self.quick
-            && !pic.read(cx).is_closing()
-        {
-            return self.preview_layer(cx);
-        }
         let owner = cx.entity().downgrade();
-        let folder = self.folder.as_ref().filter(|_| !self.recent);
-        let title = if self.recent {
+        let folder = page.folder;
+        let title = if page.recent {
             "Recent".into()
         } else {
             folder
                 .map(|p| self.library.title(p))
                 .unwrap_or_else(|| "Browse".into())
         };
-        let back = folder
-            .map(|_| phone::back(true, &style).on_click(cx.listener(|s, _, _, cx| s.back(cx))));
-        let menu = MenuButton::new("main-menu")
-            .icon(if folder.is_some() {
-                "arrow-down-up"
-            } else {
-                "open-menu"
-            })
-            .mobile_header()
-            .touch(true)
-            .label("Options")
-            .menu(self.menu(&owner))
-            .build(&style, w, cx);
+        let back = folder.map(|_| {
+            phone::back(true, &style).on_click(cx.listener(|s, _, _, cx| s.travel(false, cx)))
+        });
+        let menu = MenuButton::new(if page.passive {
+            "adjacent-menu"
+        } else {
+            "main-menu"
+        })
+        .icon(if folder.is_some() {
+            "arrow-down-up"
+        } else {
+            "open-menu"
+        })
+        .mobile_header()
+        .touch(true)
+        .label("Options")
+        .menu(if page.passive {
+            Menu::new()
+        } else {
+            self.menu(&owner)
+        })
+        .build(&style, w, cx);
         let header = phone::header(
             div()
                 .id("phone-header")
@@ -626,22 +753,7 @@ impl Render for Browser {
             vec![menu.into_any_element()],
             &style,
         );
-        let tabs = phone::tabs(true, self.recent, true, &style, move |recent, _, cx| {
-            let _ = owner.update(cx, |s, cx| {
-                if s.busy {
-                    return;
-                }
-                if s.recent == recent && !recent {
-                    s.folder = None;
-                    s.parents = Default::default();
-                    s.listing = None
-                }
-                s.recent = recent;
-                s.clear_search(cx);
-                cx.notify()
-            });
-        });
-        let mut page = div()
+        let mut body = div()
             .size_full()
             .relative()
             .flex()
@@ -656,25 +768,18 @@ impl Render for Browser {
                     .flex_none()
                     .px(px(MARGIN))
                     .py(px(5.))
-                    .child(phone::search(self.search.clone(), true, &style, cx)),
+                    .child(if page.passive {
+                        widgets::SearchEntry::new("page-search-rest", self.rest_search.clone())
+                            .passive(true)
+                            .touch(true)
+                            .build(&style, cx)
+                            .into_any_element()
+                    } else {
+                        phone::search(self.search.clone(), true, &style, cx)
+                    }),
             );
-        if self.busy || self.message.is_some() {
-            let note = self.message.clone().unwrap_or_else(|| "Working…".into());
-            page = page.child(
-                div()
-                    .id("notice")
-                    .px(px(16.))
-                    .py(px(10.))
-                    .text_size(px(13.))
-                    .child(note)
-                    .on_click(cx.listener(|s, _, _, cx| {
-                        s.message = None;
-                        cx.notify()
-                    })),
-            )
-        }
         if let Some((p, moving)) = &self.clipboard {
-            page = page.child(
+            body = body.child(
                 div()
                     .flex()
                     .items_center()
@@ -710,12 +815,154 @@ impl Render for Browser {
             );
         }
 
-        let content = page.child(self.content(w, &style, cx));
+        let layer = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(self.content(&page, w, &style, cx));
+        let pane = div().relative().flex_1().min_h_0().overflow_hidden();
+        body.child(if page.passive {
+            pane.child(layer)
+        } else {
+            pane.child(phone::tab_content(
+                self.tab_turns,
+                page.recent,
+                style.main,
+                layer,
+            ))
+        })
+    }
+
+    fn neighbor(
+        &self,
+        visit: &Visit<UniformListScrollHandle, Option<Place>>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let folder = visit.location.as_ref();
+        let listing = folder.and_then(|p| {
+            self.adjacent
+                .iter()
+                .find(|(loc, _)| loc == p)
+                .map(|(_, l)| l)
+        });
+        div().size_full().child(
+            div().id("adjacent-page").size_full().child(
+                motion::layer(self.browser_page(
+                    Page {
+                        folder,
+                        listing,
+                        scroll: &visit.restore,
+                        passive: true,
+                        recent: false,
+                    },
+                    w,
+                    cx,
+                ))
+                .inert(true),
+            ),
+        )
+    }
+}
+
+impl Render for Browser {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = cx.global::<Style>().clone();
+        self.update_preview(w, cx);
+        if let Some(pic) = &self.quick
+            && !pic.read(cx).is_closing()
+        {
+            return self.preview_layer(cx);
+        }
+        let owner = cx.weak_entity();
+        let tabs = phone::tabs(true, self.recent, true, &style, move |recent, _, cx| {
+            let _ = owner.update(cx, |s, cx| s.tab(recent, cx));
+        });
+        let current = self.browser_page(
+            Page {
+                folder: self.folder.as_ref().filter(|_| !self.recent),
+                listing: self.listing.as_ref(),
+                scroll: &self.scroll,
+                passive: false,
+                recent: self.recent,
+            },
+            w,
+            cx,
+        );
+        let enabled = !self.recent
+            && !self.busy
+            && self.panels.current.is_none()
+            && self.quick.is_none()
+            && self.edit.is_none()
+            && self.selected.is_none();
+        let back = enabled && self.parents.previous().is_some();
+        let forward = enabled && self.parents.next().is_some();
+        let under = self
+            .parents
+            .previous()
+            .filter(|_| !self.recent && self.swipe.uncovered() > 0.)
+            .map(|v| self.neighbor(v, w, cx));
+        let over = self
+            .parents
+            .next()
+            .filter(|_| !self.recent && self.swipe.covered() > 0.)
+            .map(|v| self.neighbor(v, w, cx));
+        let go = |forward| {
+            let owner = cx.weak_entity();
+            move |_: &mut Window, cx: &mut App| {
+                let _ = owner.update(cx, |s, cx| s.travel(forward, cx));
+            }
+        };
+        let depth = self.parents.back_len();
+        let content = phone::navigation(
+            format!("folder-{depth}"),
+            current,
+            &self.swipe,
+            depth,
+            back,
+            forward,
+            under,
+            over,
+            go(false),
+            go(true),
+        )
+        .touch(true)
+        .window_buttons(false, false)
+        .leaving(div().size_full().bg(style.main));
         let mut page = div().size_full().relative().flex().flex_col().child(
             toolbar_view("phone-view")
                 .content(content)
                 .floating_bar(div().w_full().child(tabs)),
         );
+        if let Some(note) = self.message.clone() {
+            page = page.child(
+                div()
+                    .absolute()
+                    .bottom(px(96.))
+                    .left(px(16.))
+                    .right(px(16.))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .id("notice")
+                            .occlude()
+                            .bg(style.surface)
+                            .text_color(style.text)
+                            .rounded(px(14.))
+                            .px(px(16.))
+                            .py(px(10.))
+                            .child(note)
+                            .on_click(cx.listener(|s, _, _, cx| {
+                                s.message = None;
+                                cx.notify()
+                            })),
+                    ),
+            );
+        }
+        if let Some(panel) = self.panel(w, cx) {
+            page = page.child(panel);
+        }
         if self.quick.is_some() {
             page = page.child(self.preview_layer(cx).absolute().inset_0());
         }

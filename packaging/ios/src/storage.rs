@@ -77,22 +77,30 @@ pub struct Opened {
 }
 
 pub struct Listing {
-    pub grant: Opened,
+    pub path: PathBuf,
+    pub renewal: Option<Vec<u8>>,
     pub entries: Vec<catalog::Entry>,
 }
-pub fn list(source: Source, hidden: bool) -> Result<Listing> {
+pub fn list(
+    source: Source,
+    hidden: bool,
+    sort: jellyfiche_core::sorting::Sort,
+    reversed: bool,
+) -> Result<Listing> {
     let grant = source.resolve()?;
     let entries = files::coordinate(&grant.path, Access::Read, |url| {
-        Ok(catalog::list_cached(
-            url,
-            hidden,
-            || false,
-            |_| true,
-            &Default::default(),
-            false,
-        )?)
+        let mut entries =
+            catalog::list_cached(url, hidden, || false, |_| true, &Default::default(), false)?;
+        jellyfiche_core::sorting::apply(&mut entries, url, sort, reversed, || false)?;
+        Ok(entries)
     })?;
-    Ok(Listing { grant, entries })
+    // A swipe preview needs the names, never an open security scope.
+    // Provider operations re-resolve the bookmark for each access.
+    Ok(Listing {
+        path: grant.path,
+        renewal: grant.renewal,
+        entries,
+    })
 }
 
 /// Keep the provider's original untouched and avoid exposing a partially downloaded file.
@@ -208,7 +216,7 @@ pub fn smoke() -> Result<()> {
     paste(source(&b)?, source(&c)?, true)?;
     let (_guard, copy) = preview(source(&c)?)?;
     ensure!(fs::read_to_string(copy)? == "one");
-    let listing = list(source(&root)?, false)?;
+    let listing = list(source(&root)?, false, Default::default(), false)?;
     let inode = listing
         .entries
         .iter()

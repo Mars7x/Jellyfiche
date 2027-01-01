@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           repository: Mars7x/Skaera
-          ref: 74025da829e50e1d7bce08414cd7028677dc8012
+          ref: 15b01449208bec4a2904090bcd53aee3c0b7a2d7
           path: skaera
           persist-credentials: false
       - name: Build and package
@@ -67,7 +67,7 @@ jobs:
           cp tests/fixtures/white.heic "$home/Documents/Photo.heic"
           cp crates/jellyfiche-core/tests/fixtures/locked.pdf "$home/Documents/Locked.pdf"
           printf 'City,Country\nToronto,Canada\n' > "$home/Documents/Cities.csv"
-          for view in browse documents preview=Jellyfiche.png preview=Notes.txt preview=Photo.heic preview=Clip.mp4 preview=Cities.csv preview=Locked.pdf recent; do
+          for view in browse about settings documents navigation preview=Jellyfiche.png preview=Notes.txt preview=Photo.heic preview=Clip.mp4 preview=Cities.csv preview=Locked.pdf recent; do
             if [[ "$view" == documents ]]; then xcrun simctl ui "$phone" appearance dark; fi
             xcrun simctl launch --terminate-running-process --stderr="$PWD/out/$view.log" "$phone" "$app" "--$view"
             sleep 8
@@ -76,6 +76,7 @@ jobs:
             xcrun simctl spawn "$phone" launchctl list | grep "$app"
           done
           test -f "$home/Library/Application Support/smoke.ok"
+          grep -q "Navigation round trip complete" out/navigation.log
           grep -q "Quick Look decoded a video frame" out/preview=Clip.mp4.log
           grep -q "Quick Look rendered table" out/preview=Cities.csv.log
           grep -q "Quick Look rendered password" out/preview=Locked.pdf.log

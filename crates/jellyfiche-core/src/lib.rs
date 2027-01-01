@@ -81,7 +81,6 @@ pub mod settle;
 pub mod sheets;
 #[cfg(not(target_os = "ios"))]
 pub mod solid;
-#[cfg(not(target_os = "ios"))]
 pub mod sorting;
 #[cfg(not(target_os = "ios"))]
 pub mod trash;

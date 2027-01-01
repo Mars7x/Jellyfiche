@@ -1,3 +1,4 @@
+mod app_info;
 mod commands;
 mod design;
 mod fields;

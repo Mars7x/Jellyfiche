@@ -2,7 +2,6 @@
 //! back to one.
 use super::*;
 use skaera::widgets::navigation::{PageTransition, is_back_key, is_forward_key};
-use skaera::widgets::{NavigationPage, NavigationView};
 use std::rc::Rc;
 
 impl Browser {
@@ -151,22 +150,20 @@ impl Browser {
                 let _ = browser.update(cx, |s, cx| s.swiped_to(forward, w, cx));
             }
         };
-        let page_of =
-            |tag: String, page: Div| NavigationPage::new(tag, "").no_header().content(page);
-        let view = NavigationView::new("swiped")
-            .page(page_of(self.page_tag(), page))
-            .transition(slide)
-            .when_some(leaving, |view, page| view.leaving(page))
-            .swipe(&self.swipe)
-            .forward_follows(true)
-            .pop_on_escape(false)
-            .depth(usize::from(back))
-            .when(back, |view| view.on_pop(to(false)))
-            .when(forward, |view| view.on_forward(to(true)))
-            .when_some(under, |view, page| {
-                view.under(page_of("under".into(), page))
-            })
-            .when_some(over, |view, page| view.over(page_of("over".into(), page)));
+        let view = crate::phone::navigation(
+            self.page_tag(),
+            page,
+            &self.swipe,
+            usize::from(back),
+            back,
+            forward,
+            under,
+            over,
+            to(false),
+            to(true),
+        )
+        .transition(slide)
+        .when_some(leaving, |view, page| view.leaving(page));
         // The window's corners the page reaches. At phone width the tabs have
         // the lower ones.
         let start = self.page_corner_left;

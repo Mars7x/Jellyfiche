@@ -5,9 +5,12 @@ The preview is for iOS 15 and later. In [iOS builds](https://github.com/Mars7x/J
 ## Browsing
 
 - Open **Browse → Jellyfiche** to see this app’s Documents folder. Files can also show this folder under On My iPhone. Private app settings stay outside it.
-- **Add Location** opens the system folder picker. Choose a folder exposed by iCloud Drive, an external drive or another provider. A bookmark remembers that permission across launches. Removing the location from Browse leaves the folder alone. If a provider revokes access, reconnect it and add the folder again.
+- **Browse in Files** opens the system folder picker. Choose a folder exposed by iCloud Drive, an external drive or another provider. A bookmark remembers that permission across launches. Use **Remove from Browse** in the menu to forget a folder without deleting it. If a provider revokes access, reconnect it and add the folder again.
 - **Import Files** and **Import from Photos** copy selected items into the current folder, or into Jellyfiche from Browse. The Photos picker lets you choose individual photos and videos. Jellyfiche does not index the photo library.
 - **Recent** remembers the last 80 distinct files opened or imported in Jellyfiche. Clearing Recent leaves the files alone. Search filters the current folder, recent files or locations by name.
+- Swipe right to go back or left to go forward. The Recent and Browse tabs retain separate scroll positions. Tap Browse again from a folder to return to Locations.
+- **Settings** controls list view, hidden files and file history. Disabling history stops new additions. **Clear Recent** removes the existing history. **About Jellyfiche** shows the version, release notes, credits and system details.
+- Use **Sort by** in a folder to order files by name, date modified, size or type, or reverse the order.
 - Use the menu for grid or list view, hidden items, refresh, favourites and new folders. Hold an item to copy, move, rename or delete it. After copying or choosing Move, open a destination and tap Paste or Move Here. Transfers never replace an existing item. Delete requires confirmation and only removes files or empty folders. There is no undo.
 
 ## Quick Look

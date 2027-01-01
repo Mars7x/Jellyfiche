@@ -83,3 +83,45 @@ pub fn search(field: Entity<TextInput>, touch: bool, style: &Style, cx: &mut App
         )
         .into_any_element()
 }
+
+use skaera::widgets::{NavigationPage, NavigationView, motion, navigation::SwipeState};
+
+pub fn tab_content(
+    turns: u32,
+    recent: bool,
+    backing: skaera::Hsla,
+    layer: Div,
+) -> impl IntoElement {
+    motion::crossfade("page", turns, backing, layer)
+        .along(usize::from(!recent), skaera::Axis::Horizontal)
+}
+
+/// Keep the page, including its header, under the finger in either direction.
+/// Tab controls live outside this stack.
+#[allow(clippy::too_many_arguments)]
+pub fn navigation(
+    tag: String,
+    page: Div,
+    swipe: &SwipeState,
+    depth: usize,
+    back: bool,
+    forward: bool,
+    under: Option<Div>,
+    over: Option<Div>,
+    pop: impl Fn(&mut Window, &mut App) + 'static,
+    advance: impl Fn(&mut Window, &mut App) + 'static,
+) -> NavigationView {
+    let page_of = |tag: String, page: Div| NavigationPage::new(tag, "").no_header().content(page);
+    NavigationView::new("swiped")
+        .page(page_of(tag, page))
+        .swipe(swipe)
+        .forward_follows(true)
+        .pop_on_escape(false)
+        .depth(depth)
+        .when(back, |view| view.on_pop(pop))
+        .when(forward, |view| view.on_forward(advance))
+        .when_some(under, |view, page| {
+            view.under(page_of("under".into(), page))
+        })
+        .when_some(over, |view, page| view.over(page_of("over".into(), page)))
+}

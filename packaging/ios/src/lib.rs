@@ -66,6 +66,13 @@ pub struct Library {
     pub recent: Vec<Place>,
     pub list: bool,
     pub hidden: bool,
+    #[serde(default)]
+    pub private: bool,
+    #[serde(default)]
+    pub reversed: bool,
+    #[serde(default)]
+    #[serde(with = "order")]
+    pub sort: jellyfiche_core::sorting::Sort,
 }
 impl Library {
     pub fn load(path: &Path) -> Result<Self> {
@@ -110,6 +117,9 @@ impl Library {
             .unwrap_or_else(|| "Jellyfiche".into())
     }
     pub fn opened(&mut self, p: Place) {
+        if self.private {
+            return;
+        }
         self.recent.retain(|v| v != &p);
         self.recent.insert(0, p);
         self.recent.truncate(80);
@@ -197,6 +207,21 @@ mod tests {
     }
 
     #[test]
+    fn older_libraries_keep_their_locations_and_new_preferences_round_trip() {
+        let mut l:Library=serde_json::from_str(r#"{"next":2,"grants":[{"id":1,"name":"Work","bookmark":[2]}],"favorites":[],"recent":[],"hidden":false,"list":true}"#).unwrap();
+        assert_eq!(l.sort, jellyfiche_core::sorting::Sort::Name);
+        assert!(!l.private && !l.reversed);
+        l.private = true;
+        l.reversed = true;
+        l.sort = jellyfiche_core::sorting::Sort::Size;
+        l.opened(Place::default().child("Photo.jpg".as_ref()).unwrap());
+        let restored: Library = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        assert_eq!(restored.grants[0].name, "Work");
+        assert!(restored.private && restored.reversed && restored.recent.is_empty());
+        assert_eq!(restored.sort, l.sort);
+    }
+
+    #[test]
     fn root_cannot_navigate_above_a_grant() {
         let root = Place::default();
         assert!(root.parent().is_none());
@@ -211,5 +236,26 @@ mod tests {
             .at(Path::new("home"))
             .is_err()
         );
+    }
+}
+
+mod order {
+    use jellyfiche_core::sorting::Sort;
+    use serde::{Deserialize, Deserializer, Serializer};
+    pub fn serialize<S: Serializer>(sort: &Sort, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(match sort {
+            Sort::Date => "date",
+            Sort::Size => "size",
+            Sort::Type => "type",
+            _ => "name",
+        })
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Sort, D::Error> {
+        Ok(match String::deserialize(d)?.as_str() {
+            "date" => Sort::Date,
+            "size" => Sort::Size,
+            "type" => Sort::Type,
+            _ => Sort::Name,
+        })
     }
 }

@@ -4,7 +4,6 @@
 //! back button, its name centred in the header, and a field to search it.
 use super::*;
 use skaera::widgets::ActionBar;
-use skaera::widgets::motion::crossfade;
 use skaera::widgets::navigation::PageTransition;
 use skaera::widgets::style::radius;
 
@@ -175,8 +174,12 @@ impl Browser {
             .child(
                 // Turned by a change of tab alone: into a folder and back,
                 // the whole page slides.
-                crossfade("page", self.tab_turns, rgb(MAIN()).into(), layer)
-                    .along(usize::from(!self.here().recent), skaera::Axis::Horizontal),
+                crate::phone::tab_content(
+                    self.tab_turns,
+                    self.here().recent,
+                    rgb(MAIN()).into(),
+                    layer,
+                ),
             )
     }
 
