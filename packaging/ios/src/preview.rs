@@ -1,6 +1,6 @@
 //! Map the browser's authorized locations and commands to Jellyfiche Quick Look.
 use super::*;
-use jellyfiche_core::catalog::Entry;
+
 use skaera::{
     ClipboardItem, Div, Pixels, Point, Window, div,
     widgets::{Menu, MenuItem, PopoverMenu},
@@ -16,62 +16,37 @@ pub enum Cmd {
 }
 #[derive(Default)]
 pub struct Session {
-    items: Vec<(Place, Entry)>,
+    items: Option<Rc<view::Files>>,
     at: usize,
     opening: bool,
     menu: Option<(Option<Point<Pixels>>, Vec<(String, Cmd)>)>,
 }
 impl Browser {
-    pub fn open(&mut self, p: Place, cx: &mut Context<Self>) {
+    pub fn open(&mut self, items: Rc<view::Files>, at: usize, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
-        let items: Vec<_> = self
-            .visible(cx)
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|index| {
-                if self.recent {
-                    let place = self.library.recent.get(index)?.clone();
-                    let name = place.relative.file_name()?.to_owned();
-                    Some((
-                        place,
-                        Entry {
-                            name,
-                            version: None,
-                            inode: 0,
-                            directory: false,
-                            link: false,
-                        },
-                    ))
-                } else {
-                    let e = self.listing.as_ref()?.entries.get(index)?;
-                    if e.link || e.directory {
-                        return None;
-                    }
-                    Some((self.folder.as_ref()?.child(&e.name).ok()?, e.clone()))
-                }
-            })
-            .collect();
-        let Some(at) = items.iter().position(|(place, _)| place == &p) else {
-            return;
-        };
         self.previews = Session {
-            items,
+            items: Some(items),
             at,
             opening: true,
             menu: None,
         };
         cx.notify();
     }
+    fn next_file(&self, at: usize, by: i32) -> Option<usize> {
+        let files = self.previews.items.as_ref()?;
+        jellyfiche_core::catalog::next_file(at, by, false, |i| files.entry(i))
+            .map(|(index, _)| index)
+    }
     fn preview_item(&self, at: usize) -> Option<quick::Item> {
-        let (place, entry) = self.previews.items.get(at)?;
-        let source = Source::new(place, &self.library).ok()?;
+        let (place, entry) = self.previews.items.as_ref()?.item(at)?;
+        let source = Source::new(&place, &self.library).ok()?;
         // Use a stable, grant-relative identity for playback history. Reads go
         // through Source and the coordinated snapshot held by the page.
         Some(quick::Item {
             path: PathBuf::from(place.root.to_string()).join(&place.relative),
-            entry: entry.clone(),
+            entry,
             fixed: true,
             small: None,
             leads: None,
@@ -90,8 +65,8 @@ impl Browser {
             return;
         };
         self.previews.at = at;
-        let beside = [-1, 1].map(|delta| self.preview_item(at.checked_add_signed(delta)?));
-        if let Some(view) = self.quick.clone() {
+        let beside = [-1, 1].map(|delta| self.preview_item(self.next_file(at, delta)?));
+        if let Some(view) = self.quick.clone().filter(|v| !v.read(cx).is_closing()) {
             view.update(cx, |v, cx| v.show(item, beside, by, slides, w, cx));
         } else {
             self.present_quick(item, beside, None, w, cx)
@@ -117,14 +92,21 @@ impl Browser {
         match cmd {
             Cmd::Close => view.update(cx, |v, cx| v.close(None, cx)),
             Cmd::QuickStep(by) | Cmd::QuickTurn(by) => {
-                if let Some(at) = self.previews.at.checked_add_signed(by as isize) {
+                if let Some(at) = self.next_file(self.previews.at, by) {
                     self.show_preview(at, by, matches!(cmd, Cmd::QuickStep(_)), w, cx)
                 }
             }
             Cmd::CopyChosen => view.update(cx, |v, cx| v.copy_chosen(cx)),
             Cmd::CopyText(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             Cmd::File(id) => {
-                let (place, entry) = self.previews.items[self.previews.at].clone();
+                let Some((place, entry)) = self
+                    .previews
+                    .items
+                    .as_ref()
+                    .and_then(|files| files.item(self.previews.at))
+                else {
+                    return;
+                };
                 view.update(cx, |v, cx| v.close(None, cx));
                 self.file_action(id, place, entry.inode, cx)
             }
@@ -176,7 +158,7 @@ impl Browser {
                     "escape" => s.dispatch(Cmd::Close, w, cx),
                     "left" | "right" if !view.read(cx).typing_find(w, cx) => {
                         let by = if key == "left" { -1 } else { 1 };
-                        if let Some(at) = s.previews.at.checked_add_signed(by as isize) {
+                        if let Some(at) = s.next_file(s.previews.at, by) {
                             s.show_preview(at, by, true, w, cx)
                         }
                     }

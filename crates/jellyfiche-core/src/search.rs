@@ -12,11 +12,7 @@ use std::{
     },
 };
 const LIMIT: usize = 1000;
-/// What typed `text` looks for: nothing of the spaces around it, one of which
-/// is there each time the next word's about to be typed.
-pub fn wanted(text: &str) -> String {
-    text.trim().to_lowercase()
-}
+pub use crate::names::wanted;
 /// How many were found, as it's said.
 pub fn matches(count: usize) -> String {
     let word = if count == 1 { "match" } else { "matches" };

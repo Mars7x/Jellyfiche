@@ -52,12 +52,12 @@ pub mod operations;
 #[cfg(not(target_os = "ios"))]
 pub mod outside;
 mod pdf_render;
-#[cfg(all(test,not(target_os="ios")))]
+#[cfg(all(test, not(target_os = "ios")))]
 mod pdf_ios;
 #[cfg(not(target_os = "ios"))]
 pub mod pdf;
 #[cfg(target_os = "ios")]
-#[path="pdf_ios.rs"]
+#[path = "pdf_ios.rs"]
 pub mod pdf;
 pub mod pdf_links;
 pub mod pdf_text;

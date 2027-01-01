@@ -189,7 +189,9 @@ impl Browser {
             if let Some(name) =
                 std::env::args().find_map(|a| a.strip_prefix("--preview=").map(str::to_owned))
             {
-                s.open(Place::default().child(name.as_ref())?, cx);
+                let files = s.visible(cx).context("Missing preview folder")?;
+                let at = files.position(&name).context("Missing preview file")?;
+                s.open(files, at, cx);
             }
             Ok(())
         })

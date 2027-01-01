@@ -3268,14 +3268,8 @@ impl Browser {
     /// view: in the results, over a search, in Recent, or in the folder. With
     /// its place there.
     fn quick_next(&self, entry: &Entry, by: i32) -> Option<(usize, Entry)> {
-        let step = |mut at: usize, get: &dyn Fn(usize) -> Option<Entry>| {
-            loop {
-                at = at.checked_add_signed(by as isize)?;
-                match get(at)? {
-                    entry if entry.directory => {}
-                    entry => return Some((at, entry)),
-                }
-            }
+        let step = |at: usize, get: &dyn Fn(usize) -> Option<Entry>| {
+            jellyfiche_core::catalog::next_file(at, by, true, get)
         };
         if let Some(saved) = &self.quick_search {
             step(saved.index.unwrap_or(0), &|at| saved.entry(at))

@@ -2,8 +2,7 @@
 pub const ROWS: usize = 20_000;
 pub(crate) const COLUMNS: usize = 256;
 pub(crate) const LETTERS: usize = 1000;
-/// The most sheets, and cells and letters of them all.
-
+/// The total cell and text budgets across sheets.
 pub(crate) const CELLS: usize = 1_000_000;
 const ALL: usize = 32 << 20;
 

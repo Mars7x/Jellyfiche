@@ -11,6 +11,54 @@ use skaera::widgets::{
 use skaera::{Div, MouseButton, Stateful, WeakEntity, Window, div, px, uniform_list};
 
 type Owner = WeakEntity<Browser>;
+use jellyfiche_core::catalog::Entry as FileEntry;
+
+/// Grid, list and Quick Look all use this immutable ordering. Only Recent
+/// needs a snapshot of its locations, as opening a file changes its order.
+pub(super) struct Files {
+    order: Vec<usize>,
+    source: FilesFrom,
+}
+enum FilesFrom {
+    Folder(Place, Rc<Listing>),
+    Recent(Vec<Place>),
+}
+impl Files {
+    pub(super) fn entry(&self, at: usize) -> Option<FileEntry> {
+        let index = *self.order.get(at)?;
+        match &self.source {
+            FilesFrom::Folder(_, listing) => listing.entries.get(index).cloned(),
+            FilesFrom::Recent(items) => Some(FileEntry {
+                name: items.get(index)?.relative.file_name()?.to_owned(),
+                inode: 0,
+                directory: false,
+                link: false,
+                version: None,
+            }),
+        }
+    }
+    pub(super) fn item(&self, at: usize) -> Option<(Place, FileEntry)> {
+        let entry = self.entry(at)?;
+        let place = match &self.source {
+            FilesFrom::Folder(parent, _) => parent.child(&entry.name).ok()?,
+            FilesFrom::Recent(items) => items.get(self.order[at])?.clone(),
+        };
+        Some((place, entry))
+    }
+    fn local(&self) -> Option<&PathBuf> {
+        match &self.source {
+            FilesFrom::Folder(parent, listing) if parent.root == 0 => Some(&listing.grant.path),
+            _ => None,
+        }
+    }
+    #[cfg(target_abi = "sim")]
+    pub(super) fn position(&self, name: &str) -> Option<usize> {
+        self.order
+            .iter()
+            .enumerate()
+            .position(|(at, _)| self.entry(at).is_some_and(|e| e.name == name))
+    }
+}
 fn action(
     owner: &Owner,
     id: &'static str,
@@ -132,7 +180,7 @@ impl Browser {
     }
 
     fn places(&self, style: &Style, cx: &mut Context<Self>) -> Stateful<Div> {
-        let query = self.search.read(cx).text().to_lowercase();
+        let query = names::wanted(&self.search.read(cx).text());
         let mut page = div()
             .id("browse-page")
             .flex_1()
@@ -231,35 +279,42 @@ impl Browser {
         )
     }
 
-    pub(super) fn visible(&self, cx: &App) -> Option<Vec<usize>> {
-        let query = self.search.read(cx).text().to_lowercase();
-        Some(if self.recent {
-            self.library
-                .recent
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| p.name().to_lowercase().contains(&query))
-                .map(|(i, _)| i)
-                .collect()
+    pub(super) fn visible(&self, cx: &App) -> Option<Rc<Files>> {
+        let query = names::wanted(&self.search.read(cx).text());
+        let mut order = vec![];
+        let mut cache = names::MatchCache::default();
+        let source = if self.recent {
+            let items = &self.library.recent;
+            names::update_matches(
+                &mut cache,
+                &mut order,
+                items.len(),
+                |i| items[i].relative.file_name().unwrap_or_default(),
+                None,
+                &query,
+            );
+            FilesFrom::Recent(items.clone())
         } else {
-            self.listing
-                .as_ref()?
-                .entries
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| query.is_empty() || names::matches_query(&e.name, &query))
-                .map(|(i, _)| i)
-                .collect()
-        })
+            let listing = self.listing.as_ref()?;
+            let entries = &listing.entries;
+            names::update_matches(
+                &mut cache,
+                &mut order,
+                entries.len(),
+                |i| &entries[i].name,
+                None,
+                &query,
+            );
+            FilesFrom::Folder(self.folder.clone()?, listing.clone())
+        };
+        Some(Rc::new(Files { source, order }))
     }
     fn content(&self, w: &mut Window, style: &Style, cx: &mut Context<Self>) -> skaera::AnyElement {
-        let query = self.search.read(cx).text().to_lowercase();
-        let folder = self.folder.clone().unwrap_or_default();
-        let listing = self.listing.clone();
-        let recent = self.recent.then(|| self.library.recent.clone());
-        let Some(order) = self.visible(cx) else {
+        let query = names::wanted(&self.search.read(cx).text());
+        let Some(files) = self.visible(cx) else {
             return self.places(style, cx).into_any_element();
         };
+        let order = &files.order;
         if order.is_empty() {
             let label = if !query.is_empty() {
                 "No matching files"
@@ -308,31 +363,19 @@ impl Browser {
                     } else {
                         frame_size(false, zoom).1 + 49.
                     }));
-                    for &i in order.iter().skip(r * cols).take(cols) {
-                        let (p, dir, inode, link) = if let Some(items) = &recent {
-                            (items[i].clone(), false, 0, false)
-                        } else {
-                            let entry = &listing.as_ref().unwrap().entries[i];
-                            let Ok(p) = folder.child(&entry.name) else {
-                                continue;
-                            };
-                            (p, entry.directory, entry.inode, entry.link)
-                        };
-                        row = row.child(tile(
-                            &owner,
-                            p,
-                            i,
-                            dir,
-                            inode,
-                            link,
-                            list,
-                            zoom,
-                            lane,
-                            listing
-                                .as_ref()
-                                .filter(|_| recent.is_none() && folder.root == 0)
-                                .map(|l| &l.grant.path),
-                        ));
+                    for at in r * cols..((r + 1) * cols).min(files.order.len()) {
+                        if let Some((place, entry)) = files.item(at) {
+                            row = row.child(tile(
+                                &owner,
+                                files.clone(),
+                                at,
+                                place,
+                                entry,
+                                list,
+                                zoom,
+                                lane,
+                            ));
+                        }
                     }
                     row
                 })
@@ -447,23 +490,15 @@ impl Browser {
 
 fn tile(
     owner: &Owner,
+    files: Rc<Files>,
+    at: usize,
     place: Place,
-    i: usize,
-    dir: bool,
-    inode: u64,
-    link: bool,
+    entry: FileEntry,
     list: bool,
     zoom: f32,
     lane: f32,
-    local: Option<&PathBuf>,
 ) -> Stateful<Div> {
-    let entry = jellyfiche_core::catalog::Entry {
-        name: place.relative.file_name().unwrap_or_default().to_owned(),
-        directory: dir,
-        link,
-        inode,
-        version: None,
-    };
+    let (i, dir, inode, link) = (files.order[at], entry.directory, entry.inode, entry.link);
     let name = caption(&entry, true);
     let key = type_label(&entry);
     let (width, height, radius) = frame_size(list, zoom);
@@ -490,10 +525,10 @@ fn tile(
         }
         if !link
             && media::supported(&key)
-            && let Some(dir) = local
+            && let Some(dir) = files.local()
         {
             art = art.child(
-                skaera::img(dir.join(&name))
+                skaera::img(dir.join(&entry.name))
                     .absolute()
                     .size_full()
                     .object_fit(skaera::ObjectFit::Cover),
@@ -528,7 +563,7 @@ fn tile(
                 } else if dir {
                     s.navigate(p.clone(), false, cx)
                 } else {
-                    s.open(p.clone(), cx)
+                    s.open(files.clone(), at, cx)
                 }
             });
         });

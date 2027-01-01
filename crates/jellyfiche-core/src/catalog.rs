@@ -24,6 +24,25 @@ pub struct Entry {
     pub directory: bool,
     pub link: bool,
 }
+/// A Quick Look step follows display order, skipping directories in either direction.
+/// The caller supplies entries from the current search, folder or Recent snapshot.
+pub fn next_file(
+    mut at: usize,
+    by: i32,
+    follow_links: bool,
+    get: impl Fn(usize) -> Option<Entry>,
+) -> Option<(usize, Entry)> {
+    if by == 0 {
+        return None;
+    }
+    loop {
+        at = at.checked_add_signed(by as isize)?;
+        let entry = get(at)?;
+        if !entry.directory && (follow_links || !entry.link) {
+            return Some((at, entry));
+        }
+    }
+}
 impl Entry {
     pub fn identity(&self) -> crate::selection::ItemIdentity<&OsStr> {
         crate::selection::ItemIdentity {
@@ -336,12 +355,30 @@ pub fn natural(mut a: &[u8], mut b: &[u8]) -> std::cmp::Ordering {
         .then_with(|| original.0.cmp(original.1))
 }
 
-#[cfg(all(test,not(target_os = "ios")))]
+#[cfg(all(test, not(target_os = "ios")))]
 mod tests {
     use super::*;
     use crate::names::{label, matches_query};
     use std::os::unix::fs::{DirEntryExt, symlink};
     use tempfile::tempdir;
+    #[test]
+    fn preview_steps_follow_display_order_and_respect_provider_links() {
+        let get = |i: usize| {
+            Some(Entry {
+                name: (*["z", "folder", "link", "a"].get(i)?).into(),
+                inode: i as u64,
+                version: None,
+                directory: i == 1,
+                link: i == 2,
+            })
+        };
+        assert_eq!(next_file(0, 1, true, get).unwrap().0, 2);
+        assert_eq!(next_file(0, 1, false, get).unwrap().0, 3);
+        assert_eq!(next_file(3, -1, false, get).unwrap().0, 0);
+        assert!(next_file(0, -1, false, get).is_none());
+        assert!(next_file(3, 1, false, get).is_none());
+        assert!(next_file(1, 0, false, get).is_none());
+    }
     #[test]
     fn buffered_listing_matches_filesystem_types_and_native_names() {
         let d = tempdir().unwrap();
@@ -451,7 +488,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test,not(target_os = "ios")))]
+#[cfg(all(test, not(target_os = "ios")))]
 mod listed_inode_tests {
     use super::{listed_inode, listed_inode_matches};
     use std::{ffi::OsStr, path::Path};

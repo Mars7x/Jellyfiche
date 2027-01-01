@@ -27,6 +27,11 @@ pub fn label(s: &OsStr) -> String {
     }
     out
 }
+/// What typed `text` looks for: nothing of the spaces around it, one of which
+/// is there each time the next word's about to be typed.
+pub fn wanted(text: &str) -> String {
+    text.trim().to_lowercase()
+}
 pub fn matches_query(name: &OsStr, lower_query: &str) -> bool {
     match_with_fallback(name, lower_query, || {
         label(name).to_lowercase().contains(lower_query)
