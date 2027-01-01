@@ -267,7 +267,10 @@ impl Browser {
             ("Favourites", &self.library.favorites),
             ("Locations", &locations),
         ] {
-            let mut group = div().bg(style.inset).rounded(px(16.)).overflow_hidden();
+            let mut group = div()
+                .bg(style.inset)
+                .rounded(px(widgets::style::radius::SURFACE))
+                .overflow_hidden();
             let mut matches = 0;
             for place in places {
                 let name = self.library.title(place);
@@ -348,7 +351,7 @@ impl Browser {
         page.child(sidebar_heading("Actions")).child(
             div()
                 .bg(style.inset)
-                .rounded(px(16.))
+                .rounded(px(widgets::style::radius::SURFACE))
                 .overflow_hidden()
                 .child(row(
                     "import-photos",
@@ -949,7 +952,7 @@ impl Render for Browser {
                             .occlude()
                             .bg(style.surface)
                             .text_color(style.text)
-                            .rounded(px(14.))
+                            .rounded(px(widgets::style::radius::STRIP))
                             .px(px(16.))
                             .py(px(10.))
                             .child(note)

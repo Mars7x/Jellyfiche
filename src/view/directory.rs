@@ -346,7 +346,7 @@ impl Browser {
                 div()
                     .w(px(width))
                     .h(px(height))
-                    .rounded(px(18. * self.zoom()))
+                    .rounded(px(crate::design::RADIUS_FILE * self.zoom()))
                     .bg(rgb(INSET())),
             )
     }

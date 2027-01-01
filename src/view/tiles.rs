@@ -371,14 +371,7 @@ impl Browser {
                 let press = scale / rest;
                 (w * press, h * press, r * press)
             }
-            None => {
-                let (w, h, r) = if list {
-                    (36., 29.25, 4.5)
-                } else {
-                    (144., 117., 18.)
-                };
-                (w * scale, h * scale, r * scale)
-            }
+            None => crate::design::scaled_frame(list, scale),
         };
         // No background of its own: a file's type colour fills it until its
         // picture has faded in, and anything under a picture showed as a

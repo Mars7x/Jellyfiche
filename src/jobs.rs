@@ -201,8 +201,7 @@ pub fn drag_picture(
             }
         }
     }
-    // The frame's 18-point corners.
-    let radius = 18. * k;
+    let radius = (crate::design::RADIUS_FILE * k).min(width.min(height) as f32 / 2.);
     let corner = |x: f32, y: f32| {
         let dx = (radius - x).max(x - (width as f32 - radius)).max(0.);
         let dy = (radius - y).max(y - (height as f32 - radius)).max(0.);

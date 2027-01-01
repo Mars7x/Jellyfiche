@@ -327,7 +327,7 @@ impl Browser {
             card(entry, 1.),
             (f32::from(size.width), f32::from(size.height)),
         )
-        .radius(18. * f32::from(size.width) / 144.)
+        .radius(crate::design::RADIUS_FILE * f32::from(size.width) / 144.)
         .count(count)
         .popping(pop)
         .copying(copying)
@@ -493,7 +493,7 @@ impl Browser {
         // replaced the tint it is there to carry.
         div()
             .debug_selector(|| "drag-backing".into())
-            .rounded(px(18. * scale))
+            .rounded(px(crate::design::RADIUS_FILE * scale))
             .relative()
             .when(!shaped, |el| el.bg(rgb(backing)))
             .child(frame)
@@ -506,7 +506,7 @@ impl Browser {
                         .debug_selector(|| "drag-edge".into())
                         .absolute()
                         .inset_0()
-                        .rounded(px(18. * scale))
+                        .rounded(px(crate::design::RADIUS_FILE * scale))
                         .border_1()
                         .border_color(edge_colour()),
                 )
@@ -516,7 +516,7 @@ impl Browser {
                     div()
                         .absolute()
                         .inset_0()
-                        .rounded(px(18. * scale))
+                        .rounded(px(crate::design::RADIUS_FILE * scale))
                         .bg(rgba(MAIN() << 8 | ((1. - shown) * 255.).round() as u32)),
                 )
             })

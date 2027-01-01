@@ -149,7 +149,7 @@ pub const RADIUS_BUTTON: f32 = radius::BUTTON;
 /// a picture's box.
 pub const RADIUS_CONTROL: f32 = radius::CONTROL;
 /// A file's highlight in the grid, following its picture's curve.
-pub const RADIUS_FILE: f32 = 20.;
+pub const RADIUS_FILE: f32 = radius::SURFACE;
 /// A file's highlight: the grid's, following its picture's curve, or a
 /// list row's.
 pub fn file_radius(list: bool) -> f32 {
@@ -577,6 +577,19 @@ fn play_glyph() -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::cols;
+
+    #[test]
+    fn thumbnails_and_drag_frames_share_the_window_curve_at_every_zoom() {
+        for zoom in [0.75, 1., 1.25, 1.5] {
+            let grid = super::frame_size(false, zoom);
+            let list = super::frame_size(true, zoom);
+            assert_eq!(grid.2, super::WINDOW_RADIUS * zoom);
+            assert_eq!(list.2, grid.2 / 4.);
+            assert_eq!(super::scaled_frame(false, zoom).2, grid.2);
+            assert_eq!(super::scaled_frame(true, zoom).2, list.2);
+        }
+    }
+
     #[test]
     fn a_pressed_icon_scales_smoothly_with_its_frame() {
         // Where the transform puts a device point.
@@ -1194,12 +1207,14 @@ pub fn folder_art(palette: &'static FolderPalette) -> impl IntoElement {
 /// points. The grid's is 144 x 117 at 100%; at 75%, 125% and 150% its height
 /// fell between pixels and shifted everything under it by half a pixel.
 pub fn frame_size(list: bool, zoom: f32) -> (f32, f32, f32) {
-    let (w, h, r) = if list {
-        (36., 29.25, 4.5)
-    } else {
-        (144., 117., 18.)
-    };
-    ((w * zoom).round(), (h * zoom).round(), r * zoom)
+    let (w, h, r) = scaled_frame(list, zoom);
+    (w.round(), h.round(), r)
+}
+
+/// List thumbnails are a quarter-scale copy of the same artwork.
+pub fn scaled_frame(list: bool, zoom: f32) -> (f32, f32, f32) {
+    let scale = if list { zoom * 0.25 } else { zoom };
+    (144. * scale, 117. * scale, RADIUS_FILE * scale)
 }
 
 /// The zip's track, teeth, pull and the pull's hole: shades of the front.
