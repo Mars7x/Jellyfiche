@@ -21,7 +21,7 @@ For a consistent read, the viewer works on a temporary copy obtained through the
 
 ## Building
 
-Check out [Skaera 0.2.46](https://github.com/Mars7x/Skaera/tree/8ef83b2a4d73dc6a26a8d3ce7f6abfe7b1569519) next to this checkout as `../skaera`. Use a Mac with Xcode and the Rust toolchain in this repository. From the Jellyfiche root run
+Check out [Skaera 0.2.47](https://github.com/Mars7x/Skaera/tree/18fac82cf64cad4b0542a543fd32862505aa8998) next to this checkout as `../skaera`. Use a Mac with Xcode and the Rust toolchain in this repository. From the Jellyfiche root run
 
 ```sh
 export IPHONEOS_DEPLOYMENT_TARGET=15.0
