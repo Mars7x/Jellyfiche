@@ -81,6 +81,9 @@ jobs:
             xcrun simctl spawn "$phone" launchctl list | grep "$app"
           done
           test -f "$home/Library/Application Support/smoke.ok"
+          for format in PNG HEIC MP4; do
+            grep -q "Thumbnail ready $format" out/documents.log
+          done
           grep -q "Navigation round trip complete" out/navigation.log
           grep -q "Quick Look decoded a video frame" out/preview=Clip.mp4.log
           grep -q "Quick Look rendered table" out/preview=Cities.csv.log

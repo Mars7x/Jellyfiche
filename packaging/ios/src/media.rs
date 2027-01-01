@@ -6,10 +6,44 @@ use std::{
     path::Path,
 };
 unsafe extern "C" {
+    fn jf_poster(path: *const c_char, to: *const c_char, edge: i32, fraction: f64) -> bool;
     fn jf_render(path: *const c_char, to: *const c_char, edge: i32) -> bool;
 }
-pub fn supported(key: &str) -> bool {
-    matches!(key, "JPEG" | "JPG" | "PNG" | "WEBP" | "GIF" | "JXL")
+// Use the same sampling positions and flat-frame rejection as the desktop.
+#[path = "../../../crates/jellyfiche-core/src/poster_choice.rs"]
+mod poster_choice;
+
+pub fn thumbnail(source: crate::Source, video: bool) -> anyhow::Result<skaera::RenderImage> {
+    use skaera::ios::files::{Access, coordinate};
+    let grant = source.resolve()?;
+    coordinate(&grant.path, Access::Read, |path| {
+        anyhow::ensure!(
+            path.symlink_metadata()?.is_file(),
+            "Expected a regular file"
+        );
+        let pixels = if video {
+            let temp = tempfile::tempdir()?;
+            let dest = temp.path().join("poster.png");
+            let from = CString::new(path.as_os_str().as_encoded_bytes())?;
+            let to = CString::new(dest.as_os_str().as_encoded_bytes())?;
+            let candidates = poster_choice::POSITIONS
+                .into_iter()
+                .chain([0.])
+                .map(|fraction| {
+                    // SAFETY: both strings live through this synchronous frame extraction.
+                    if !unsafe { jf_poster(from.as_ptr(), to.as_ptr(), 384, fraction) } {
+                        return Err(io::ErrorKind::InvalidData.into());
+                    }
+                    image::open(&dest).map_err(io::Error::other)
+                });
+            let mut frame = poster_choice::pick(candidates)?.into_rgba8();
+            bgra(&mut frame);
+            frame
+        } else {
+            decode_at(path, 384)?
+        };
+        Ok(skaera::RenderImage::new([image::Frame::new(pixels)]))
+    })
 }
 fn bgra(image: &mut RgbaImage) {
     for p in image.pixels_mut() {

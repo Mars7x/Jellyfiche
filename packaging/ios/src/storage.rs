@@ -77,7 +77,7 @@ pub struct Opened {
 }
 
 pub struct Listing {
-    pub path: PathBuf,
+    pub scanned: std::time::Instant,
     pub renewal: Option<Vec<u8>>,
     pub entries: Vec<catalog::Entry>,
 }
@@ -97,7 +97,7 @@ pub fn list(
     // A swipe preview needs the names, never an open security scope.
     // Provider operations re-resolve the bookmark for each access.
     Ok(Listing {
-        path: grant.path,
+        scanned: std::time::Instant::now(),
         renewal: grant.renewal,
         entries,
     })

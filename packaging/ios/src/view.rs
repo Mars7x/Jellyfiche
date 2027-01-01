@@ -45,12 +45,6 @@ impl Files {
         };
         Some((place, entry))
     }
-    fn local(&self) -> Option<&PathBuf> {
-        match &self.source {
-            FilesFrom::Folder(parent, listing) if parent.root == 0 => Some(&listing.path),
-            _ => None,
-        }
-    }
     #[cfg(target_abi = "sim")]
     pub(super) fn position(&self, name: &str) -> Option<usize> {
         self.order
@@ -469,7 +463,7 @@ impl Browser {
         let owner = cx.entity().downgrade();
         let rows = order.len().div_ceil(cols);
         let handle = page.scroll.clone();
-        let body = uniform_list("files", rows + 1, move |range, _, _| {
+        let body = uniform_list("files", rows + 1, move |range, window, cx| {
             range
                 .map(|r| {
                     if r == rows {
@@ -483,6 +477,8 @@ impl Browser {
                     for at in r * cols..((r + 1) * cols).min(files.order.len()) {
                         if let Some((place, entry)) = files.item(at) {
                             row = row.child(tile(
+                                window,
+                                cx,
                                 &owner,
                                 files.clone(),
                                 at,
@@ -607,7 +603,61 @@ impl Browser {
     }
 }
 
+// The virtual list retains a job and its result only while the tile is present.
+// A refresh gives even an in-place edit a new thumbnail identity.
+struct Thumbnail {
+    image: Option<std::sync::Arc<skaera::RenderImage>>,
+    _load: skaera::Task<()>,
+}
+
+fn thumbnail(
+    window: &mut Window,
+    cx: &mut App,
+    owner: &Owner,
+    files: &Files,
+    place: &Place,
+    key: &str,
+) -> Option<std::sync::Arc<skaera::RenderImage>> {
+    let video = match file_types::icon(key) {
+        "image" => false,
+        "video" => true,
+        _ => return None,
+    };
+    let stamp = match &files.source {
+        FilesFrom::Folder(_, listing) => Some(listing.scanned),
+        FilesFrom::Recent(_) => None,
+    };
+    let id = skaera::SharedString::from(format!(
+        "thumb:{stamp:?}:{}:{:?}",
+        place.root, place.relative
+    ));
+    let browser = owner.upgrade()?;
+    let state = window.use_keyed_state::<Thumbnail>(id, cx, |_, cx| {
+        let source = Source::new(place, &browser.read(cx).library);
+        let task = cx.background_spawn(async move { media::thumbnail(source?, video) });
+        Thumbnail {
+            image: None,
+            _load: cx.spawn(async move |this, cx| {
+                if let Ok(image) = task.await {
+                    let _ = this.update(cx, |tile, cx| {
+                        tile.image = Some(std::sync::Arc::new(image));
+                        cx.notify();
+                    });
+                }
+            }),
+        }
+    });
+    let image = state.read(cx).image.clone();
+    #[cfg(target_abi = "sim")]
+    if image.is_some() && std::env::args().any(|arg| arg == "--documents") {
+        eprintln!("Thumbnail ready {key}");
+    }
+    image
+}
+
 fn tile(
+    window: &mut Window,
+    cx: &mut App,
     owner: &Owner,
     files: Rc<Files>,
     at: usize,
@@ -632,7 +682,15 @@ fn tile(
         art = art.child(folder_art(accent_palette()));
     } else {
         art = art.flex().items_center().justify_center();
-        if file_types::archive_art(&entry.name) {
+        if !link && let Some(image) = thumbnail(window, cx, owner, &files, &place, &key) {
+            art = art.child(
+                skaera::img(image)
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(skaera::ObjectFit::Cover),
+            );
+        } else if file_types::archive_art(&entry.name) {
             art = art.child(archive_art(accent_palette(), None));
         } else {
             art = art.bg(fallback_tint(&key)).child(common::file_icon(
@@ -641,17 +699,6 @@ fn tile(
                 width,
                 Default::default(),
             ));
-        }
-        if !link
-            && media::supported(&key)
-            && let Some(dir) = files.local()
-        {
-            art = art.child(
-                skaera::img(dir.join(&entry.name))
-                    .absolute()
-                    .size_full()
-                    .object_fit(skaera::ObjectFit::Cover),
-            )
         }
         if !list {
             art = art.child(common::badge(key));

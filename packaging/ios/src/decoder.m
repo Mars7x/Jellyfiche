@@ -29,6 +29,25 @@ bool jf_render(const char *path, const char *destination, int maxEdge) {
     }
 }
 
+// Called on a background worker inside the file coordinator's read scope.
+bool jf_poster(const char *path, const char *destination, int edge, double fraction) {
+    @autoreleasepool {
+        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:file(path) options:nil];
+        AVAssetImageGenerator *generator = [[AVAssetImageGenerator alloc] initWithAsset:asset];
+        generator.appliesPreferredTrackTransform = YES;
+        generator.maximumSize = CGSizeMake(edge, edge);
+        generator.requestedTimeToleranceBefore = CMTimeMake(1, 10);
+        generator.requestedTimeToleranceAfter = CMTimeMake(1, 10);
+        CMTime time = fraction > 0 ? CMTimeMultiplyByFloat64(asset.duration, fraction) : kCMTimeZero;
+        if (!CMTIME_IS_NUMERIC(time)) return false;
+        CGImageRef bitmap = [generator copyCGImageAtTime:time actualTime:NULL error:NULL];
+        if (!bitmap) return false;
+        UIImage *image = [UIImage imageWithCGImage:bitmap];
+        CGImageRelease(bitmap);
+        return [UIImagePNGRepresentation(image) writeToURL:file(destination) atomically:YES];
+    }
+}
+
 @interface JFPlayback : NSObject
 @property(nonatomic,strong) AVPlayer *player;
 @property(nonatomic,strong) AVPlayerItemVideoOutput *output;
