@@ -123,7 +123,7 @@ impl QuickView {
     /// Opens the field, or goes back to it. Whether what shows can be looked
     /// through.
     pub(crate) fn find(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.page.is_read() || self.edit.is_some() || self.is_closing() {
+        if !self.page.is_read() || self.editing() || self.is_closing() {
             return false;
         }
         let animate = motion::animate(cx);

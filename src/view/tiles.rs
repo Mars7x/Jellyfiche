@@ -624,7 +624,7 @@ impl Browser {
             frame.child(grid)
         } else {
             let extension = type_label(e);
-            let (_, ink) = fallback_colours(&extension);
+
             let fill = fallback_tint(&extension);
             // An archive without a picture is drawn as one, as folders are,
             // with its type pill.
@@ -635,21 +635,12 @@ impl Browser {
                     .debug_selector(|| "archive-art".into())
                     .child(archive_art(palette, rest));
                 return frame.when(!list && show_badge, |el| {
-                    el.child(
-                        frame_tag(extension)
-                            .absolute()
-                            .bottom(px(PILL_INSET))
-                            .left(px(PILL_INSET))
-                            .opacity(palette.pictures),
-                    )
+                    el.child(common::badge(extension).opacity(palette.pictures))
                 });
             }
             // A small frame of its own, a message's picture or a row
             // dragged, has the list's icon: the grid's filled it.
-            let icon = if list || w < 72. { 16. } else { 32. };
-            let icon = frame_icon(kind(e), icon, 1., centre.clone())
-                .debug_selector(|| "file-icon".into())
-                .text_color(ink);
+            let icon = common::file_icon(e, list, w, centre.clone());
             // Its type's fill and icon: alone, or fading out over its picture
             // as that comes. Left under one that's there, the fill showed as
             // a thin line around the picture's antialiased rounded edge.
@@ -716,14 +707,7 @@ impl Browser {
                     )
                 })
                 .children(fading)
-                .when(!list && show_badge, |el| {
-                    el.child(
-                        frame_tag(extension)
-                            .absolute()
-                            .bottom(px(PILL_INSET))
-                            .left(px(PILL_INSET)),
-                    )
-                })
+                .when(!list && show_badge, |el| el.child(common::badge(extension)))
                 // A file fades with the folders' palette, as one piece: its
                 // picture is a single layer.
                 .when(palette.pictures < 1., |el| el.opacity(palette.pictures))

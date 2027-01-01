@@ -1,6 +1,6 @@
 //! The part of a picture that's kept: a frame with a handle at each corner,
 //! over the picture as it's turned.
-use super::{Content, QuickView, dark, edit::BLUE};
+use super::{Content, QuickView, dark, BLUE};
 use skaera::widgets::{Toggle, ToggleGroup};
 use skaera::{
     AnyElement, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,

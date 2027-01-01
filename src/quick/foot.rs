@@ -1,6 +1,8 @@
 //! What's at the foot of a video or a sound: play, how far it is, the bar and
 //! how it's played. And the hands that go through it.
-use super::{Content, HEADER, QuickView, dark, edit, playing::Playing, scrub, seek, white};
+use super::{Content, HEADER, QuickView, dark, playing::Playing, scrub, white};
+#[cfg(not(target_os = "ios"))]
+use super::{edit, seek};
 use crate::design::icon;
 use skaera::widgets::{
     Button, ButtonSize, Popover, Switch, Toggle, ToggleGroup,
@@ -61,12 +63,14 @@ impl QuickView {
     /// How much of the window's foot its controls take: a toast goes above.
     pub(crate) fn foot_room(&self) -> f32 {
         let playing = matches!(self.page.content, Content::Playing(_));
-        match (self.edits(), playing) {
-            (true, true) => edit::FOOT + seek::HEIGHT,
-            (true, false) => edit::FOOT,
-            (false, true) if self.page.is_sound() => self.under_song(&self.page) + SONG_FOOT,
-            (false, true) => FOOT,
-            (false, false) => 20.,
+        #[cfg(not(target_os = "ios"))]
+        if self.edits() {
+            return edit::FOOT + if playing { seek::HEIGHT } else { 0. };
+        }
+        match playing {
+            true if self.page.is_sound() => self.under_song(&self.page) + SONG_FOOT,
+            true => FOOT,
+            false => 20.,
         }
     }
 
@@ -118,11 +122,7 @@ impl QuickView {
         }
     }
     fn foot_shown(&mut self, width: f32, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let foot = div()
-            .absolute()
-            .bottom_0()
-            .left_0()
-            .right_0();
+        let foot = div().absolute().bottom_0().left_0().right_0();
         let count = self.leaf_pill(cx);
         let Content::Playing(playing) = &self.page.content else {
             return foot
@@ -445,9 +445,11 @@ impl QuickView {
         self.holds_round(behind, button, id, edge / 2., cx)
     }
     fn toggle_play(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.play_part()
-            && let Some(playing) = self.playing()
-        {
+        #[cfg(not(target_os = "ios"))]
+        let part = self.play_part();
+        #[cfg(target_os = "ios")]
+        let part = false;
+        if !part && let Some(playing) = self.playing() {
             playing.toggle();
         }
         self.wake(w, cx);
@@ -457,7 +459,7 @@ impl QuickView {
         if self.step_table(on, cx) {
             return;
         }
-        if self.edit.is_none()
+        if !self.editing()
             && let Some(playing) = self.playing()
         {
             playing.skip(if on { SKIP } else { -SKIP });
@@ -650,62 +652,72 @@ impl QuickView {
             cx,
             |playing, at| playing.set_speed(SPEEDS[at.min(SPEEDS.len() - 1)]),
         );
-        let named = |at: usize, name: Option<&str>| match name {
-            Some(name) if !name.trim().is_empty() => name.to_owned(),
-            _ => format!("Track {}", at + 1),
-        };
-        // A film's many languages go round on one button; a few are all there.
-        let mut choices = |id: &'static str,
-                           label: &'static str,
-                           names: Vec<String>,
-                           now: usize,
-                           choose: fn(&mut Playing, usize)| {
-            if names.len() > TOGGLES {
-                let next = (now + 1) % names.len();
-                let button = skaera::widgets::Button::new(id)
-                    .pill()
-                    .label(names[now.min(names.len() - 1)].clone())
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if let Some(playing) = view.playing() {
-                            choose(playing, next);
-                        }
-                        cx.notify();
-                    }))
-                    .build(&style)
-                    .debug_selector(move || id.into())
-                    .w_full();
-                return self
-                    .ring
-                    .control(button, id.into(), 18., cx)
-                    .into_any_element();
-            }
-            group(id, label, names, now, cx, choose)
-        };
-        let said = playing.player.subtitles.names();
-        let subtitles = (!said.is_empty()).then(|| {
-            let names = said.iter().enumerate();
-            let names = names.map(|(at, name)| named(at, Some(name)));
-            let names = std::iter::once("Off".to_owned()).chain(names).collect();
-            let now = playing.said.map_or(0, |track| track + 1);
-            let choices = choices("quick-subtitles", "Subtitles", names, now, |playing, at| {
-                playing.set_said(at.checked_sub(1));
+        #[cfg(target_os = "ios")]
+        let (subtitles, languages, has_sound) = (
+            None::<AnyElement>,
+            None::<AnyElement>,
+            playing.player.about.audio,
+        );
+        #[cfg(not(target_os = "ios"))]
+        let (subtitles, languages, has_sound) = {
+            let named = |at: usize, name: Option<&str>| match name {
+                Some(name) if !name.trim().is_empty() => name.to_owned(),
+                _ => format!("Track {}", at + 1),
+            };
+            // A film's many languages go round on one button; a few are all there.
+            let mut choices = |id: &'static str,
+                               label: &'static str,
+                               names: Vec<String>,
+                               now: usize,
+                               choose: fn(&mut Playing, usize)| {
+                if names.len() > TOGGLES {
+                    let next = (now + 1) % names.len();
+                    let button = skaera::widgets::Button::new(id)
+                        .pill()
+                        .label(names[now.min(names.len() - 1)].clone())
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if let Some(playing) = view.playing() {
+                                choose(playing, next);
+                            }
+                            cx.notify();
+                        }))
+                        .build(&style)
+                        .debug_selector(move || id.into())
+                        .w_full();
+                    return self
+                        .ring
+                        .control(button, id.into(), 18., cx)
+                        .into_any_element();
+                }
+                group(id, label, names, now, cx, choose)
+            };
+            let said = playing.player.subtitles.names();
+            let subtitles = (!said.is_empty()).then(|| {
+                let names = said.iter().enumerate();
+                let names = names.map(|(at, name)| named(at, Some(name)));
+                let names = std::iter::once("Off".to_owned()).chain(names).collect();
+                let now = playing.said.map_or(0, |track| track + 1);
+                let choices = choices("quick-subtitles", "Subtitles", names, now, |playing, at| {
+                    playing.set_said(at.checked_sub(1));
+                });
+                titled("Subtitles", choices)
             });
-            titled("Subtitles", choices)
-        });
-        let tracks = &playing.player.about.tracks;
-        let languages = (tracks.len() > 1).then(|| {
-            let names = tracks.iter().enumerate();
-            let names = names.map(|(at, track)| named(at, track.language.as_deref()));
-            let choices = choices(
-                "quick-language",
-                "Language",
-                names.collect(),
-                playing.track,
-                Playing::set_track,
-            );
-            titled("Language", choices)
-        });
-        let sound = (!tracks.is_empty()).then(|| {
+            let tracks = &playing.player.about.tracks;
+            let languages = (tracks.len() > 1).then(|| {
+                let names = tracks.iter().enumerate();
+                let names = names.map(|(at, track)| named(at, track.language.as_deref()));
+                let choices = choices(
+                    "quick-language",
+                    "Language",
+                    names.collect(),
+                    playing.track,
+                    Playing::set_track,
+                );
+                titled("Language", choices)
+            });
+            (subtitles, languages, !tracks.is_empty())
+        };
+        let sound = has_sound.then(|| {
             let switch = Switch::new("quick-sound", !playing.muted)
                 .label("Sound")
                 .on_toggle(cx.listener(|view, on: &bool, _, cx| {
@@ -752,7 +764,7 @@ impl QuickView {
             && !self.zoom.is_in()
             && !self.zoom.is_moving()
             && !self.pager.is_moving()
-            && self.edit.is_none()
+            && !self.editing()
             && !self.settings
             && !self.menu_open(cx)
             && !self.is_closing()
@@ -939,7 +951,7 @@ impl QuickView {
     }
     /// To the file before and the one after, for a pointer near the sides.
     pub(super) fn turners(&self, w: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let busy = self.hold.is_some() || self.edit.is_some() || self.settings;
+        let busy = self.hold.is_some() || self.editing() || self.settings;
         let sides = [
             ("quick-previous", "go-previous", "Previous file", -1),
             ("quick-next", "go-next", "Next file", 1),

@@ -39,3 +39,47 @@ pub fn tabs(
             tab.debug_selector(move || id.into())
         })
 }
+
+use skaera::{
+    AnyElement, Entity, div,
+    widgets::{SearchEntry, TextInput, navigation::page_title},
+};
+pub fn header(
+    bar: Stateful<Div>,
+    start: Vec<AnyElement>,
+    title: String,
+    end: Vec<AnyElement>,
+    style: &Style,
+) -> Stateful<Div> {
+    // Never narrower than what's in them: a long title is what gives way.
+    let side = || div().flex_1().h_full().flex().items_center();
+    bar.child(side().children(start))
+        .child(
+            // The page's name; the header around it moves the window.
+            div()
+                .id("phone-drag")
+                .debug_selector(|| "phone-drag".into())
+                .flex_shrink()
+                .min_w_0()
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(page_title("page-title", title, style)),
+        )
+        .child(side().justify_end().children(end))
+}
+
+pub fn search(field: Entity<TextInput>, touch: bool, style: &Style, cx: &mut App) -> AnyElement {
+    div()
+        .debug_selector(|| "page-search".into())
+        .flex_none()
+        .child(
+            div().debug_selector(|| "search-input".into()).child(
+                SearchEntry::new("search-entry", field)
+                    .touch(touch)
+                    .build(style, cx),
+            ),
+        )
+        .into_any_element()
+}

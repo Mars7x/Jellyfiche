@@ -12,13 +12,13 @@ The preview is for iOS 15 and later. In [iOS builds](https://github.com/Mars7x/J
 
 ## Quick Look
 
-Tap a file from any location or Recent. Jellyfiche displays it in its own viewer. Swipe horizontally to change files, pinch to zoom a picture, or swipe down on the picture to close. The text reader, glass controls and colour scheme come from desktop Quick Look. The pager, picture gestures and scrubber come from Skaera.
+Tap a file from any location or Recent. Jellyfiche displays it in its own viewer. Swipe horizontally to change files, pinch to zoom a picture, or swipe down on the picture to close. Both builds compile [QuickView](../src/quick/mod.rs), including the pager, zoom, find, glass controls and playback gestures. The [iOS adapter](../packaging/ios/src/preview.rs) maps authorized locations and file commands to that view.
 
-For a consistent read, the viewer works on a temporary copy obtained through the file coordinator. Opening a large video can require a download and enough free space for a copy. PDFKit renders PDF pages, ImageIO handles additional image formats, and AVFoundation supplies audio and video frames. The interface stays inside Jellyfiche. Unsupported formats get an unavailable preview. Desktop archive browsing, editing, OCR, network mounts and Linux-specific codecs are outside this preview.
+For a consistent read, the viewer works on a temporary copy obtained through the file coordinator. Opening a large video can require a download and enough free space for a copy. The shared PDF renderer runs on a background thread with a 64 MiB input limit and a 20,000 page limit on iOS. ImageIO decodes pictures and AVFoundation supplies audio and video frames. CSV and TSV use the same table reader as Linux. The interface stays inside Jellyfiche. Unsupported formats get an unavailable preview. Desktop archive browsing, editing, OCR, network mounts and Linux-specific codecs are outside this preview.
 
 ## Building
 
-Check out [Skaera 0.2.41](https://github.com/Mars7x/Skaera/tree/db46b26cf7c608b5a4521c69a9def736884b96eb) next to this checkout as `../skaera`. Use a Mac with Xcode and the Rust toolchain in this repository. From the Jellyfiche root run
+Check out [Skaera 0.2.43](https://github.com/Mars7x/Skaera/tree/74025da829e50e1d7bce08414cd7028677dc8012) next to this checkout as `../skaera`. Use a Mac with Xcode and the Rust toolchain in this repository. From the Jellyfiche root run
 
 ```sh
 export IPHONEOS_DEPLOYMENT_TARGET=15.0

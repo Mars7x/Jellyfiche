@@ -1,26 +1,27 @@
 //! A video or sound playing in the quick view: the player, and what the seek
 //! bar shows of it.
 use super::scrub::Scrub;
+#[cfg(target_os = "ios")]
+use crate::playback::{Opened, Picture, Player, Shown};
+#[cfg(target_os = "ios")]
+type Frame = skaera::RenderImage;
+#[cfg(not(target_os = "ios"))]
 use jellyfiche_core::watch::gvfs;
+#[cfg(not(target_os = "ios"))]
 use jellyfiche_player::{
     chip::Frame,
     player::{Player, Shown},
     source::Picture,
     strip::Strip,
 };
+use skaera::widgets::motion::{self, Fade};
+#[cfg(not(target_os = "ios"))]
 use skaera::{
     Bounds, ContentMask, Corners, Pixels, Shapes, VideoColour, VideoFrame, Window, px, size,
-    widgets::motion::{self, Fade},
 };
-use std::{
-    cell::{Cell, RefCell},
-    fs::File,
-    io,
-    path::Path,
-    rc::Rc,
-    sync::Arc,
-    time::Instant,
-};
+use std::{cell::Cell, io, path::Path, rc::Rc, sync::Arc, time::Instant};
+#[cfg(not(target_os = "ios"))]
+use std::{cell::RefCell, fs::File};
 
 const SECOND: f64 = 1e9;
 
@@ -71,6 +72,7 @@ pub(super) struct Heard {
 }
 
 /// What it takes to play a file, opened off the window's thread.
+#[cfg(not(target_os = "ios"))]
 pub(super) struct Opened {
     player: Player,
     strip: Option<Strip>,
@@ -90,6 +92,7 @@ pub(crate) struct Playing {
     pub(super) player: Rc<Player>,
     pub(super) length: f64,
     /// Makes the small pictures it's trimmed on.
+    #[cfg(not(target_os = "ios"))]
     pub(super) strip: Option<Strip>,
     /// How loud a sound is along its length, and that coming in.
     wave: Option<(Arc<[f32]>, Fade)>,
@@ -103,6 +106,7 @@ pub(crate) struct Playing {
     awaits: bool,
     /// Small pictures of all of it are still to be made. On a phone or a
     /// share, that much isn't read unasked.
+    #[cfg(not(target_os = "ios"))]
     spreads: bool,
     pub(super) speed: f64,
     pub(super) muted: bool,
@@ -116,12 +120,21 @@ pub(crate) struct Playing {
     pub(super) saying: Option<String>,
     /// The frames last drawn. The chip writes over one let go of, so the one
     /// before stays until the display has moved on from it.
+    #[cfg(not(target_os = "ios"))]
     drawn: Rc<RefCell<[Option<Arc<Frame>>; 3]>>,
 }
 
 impl Playing {
     /// Opens a file. `woken` is called on other threads when there's
     /// something new.
+    #[cfg(target_os = "ios")]
+    pub(super) fn open(
+        path: &Path,
+        woken: impl Fn() + Clone + Send + 'static,
+    ) -> io::Result<Opened> {
+        Opened::open(path, woken)
+    }
+    #[cfg(not(target_os = "ios"))]
     pub(super) fn open(
         path: &Path,
         woken: impl Fn() + Clone + Send + 'static,
@@ -141,6 +154,9 @@ impl Playing {
         })
     }
     pub(super) fn new(opened: Opened) -> Self {
+        #[cfg(target_os = "ios")]
+        let player = Player::new(opened);
+        #[cfg(not(target_os = "ios"))]
         let Opened {
             player,
             strip,
@@ -158,6 +174,7 @@ impl Playing {
             hovered: false,
             player: Rc::new(player),
             length,
+            #[cfg(not(target_os = "ios"))]
             strip,
             bar: Rc::new(Bar {
                 at: Cell::new(0.),
@@ -167,6 +184,7 @@ impl Playing {
             scrub: Scrub::new(length, frame),
             resumes: false,
             awaits: false,
+            #[cfg(not(target_os = "ios"))]
             spreads,
             speed: 1.,
             muted: false,
@@ -175,6 +193,7 @@ impl Playing {
             told: (0., 0),
             said: None,
             saying: None,
+            #[cfg(not(target_os = "ios"))]
             drawn: Rc::default(),
         }
     }
@@ -255,6 +274,7 @@ impl Playing {
     }
     /// Has the small pictures of all of it made, unless they are.
     pub(super) fn spread(&mut self) {
+        #[cfg(not(target_os = "ios"))]
         if std::mem::take(&mut self.spreads) {
             self.player.spread();
         }
@@ -302,7 +322,10 @@ impl Playing {
             || !shown.playing && shown.at != self.last.at;
         self.awaits &= !shown.playing && !shown.failed;
         self.last = shown;
+        #[cfg(not(target_os = "ios"))]
         let said = self.say();
+        #[cfg(target_os = "ios")]
+        let said = false;
         // Against what was said last, not a moment ago: the bar goes on by
         // itself, and may have passed into another second since.
         let place = match self.glides() {
@@ -315,6 +338,7 @@ impl Playing {
         Heard { round, said }
     }
     /// What the subtitles say now; whether that's something else.
+    #[cfg(not(target_os = "ios"))]
     fn say(&mut self) -> bool {
         let subtitles = &self.player.subtitles;
         let now = self
@@ -324,6 +348,7 @@ impl Playing {
         self.saying = now;
         changed
     }
+    #[cfg(not(target_os = "ios"))]
     pub(super) fn set_said(&mut self, track: Option<usize>) {
         self.said = track;
         self.say();
@@ -408,6 +433,7 @@ impl Playing {
     /// A pointer is over the bar, or isn't. Whether that's news.
     pub(super) fn hover(&mut self, over: bool) -> bool {
         let news = std::mem::replace(&mut self.hovered, over) != over;
+        #[cfg(not(target_os = "ios"))]
         if news {
             self.player.await_finger(over);
         }
@@ -480,6 +506,7 @@ impl Playing {
         if set.speed != self.speed {
             self.set_speed(set.speed);
         }
+        #[cfg(not(target_os = "ios"))]
         if set.track != self.track {
             self.set_track(set.track);
         }
@@ -493,6 +520,7 @@ impl Playing {
         self.muted = muted;
         self.player.mute(muted);
     }
+    #[cfg(not(target_os = "ios"))]
     pub(super) fn set_track(&mut self, track: usize) {
         if let Some(chosen) = self.player.about.tracks.get(track) {
             self.track = track;
@@ -515,6 +543,7 @@ impl Playing {
 
     /// Paints the frame that shows into `area`: all of it, or, `filled`,
     /// covering it. It's painted by itself as others come.
+    #[cfg(not(target_os = "ios"))]
     pub(super) fn paint(
         &self,
         area: Bounds<Pixels>,
@@ -544,6 +573,7 @@ impl Playing {
     }
     /// Paints the frame that shows at `place`, then turned about its middle
     /// by `angle`, in radians clockwise.
+    #[cfg(not(target_os = "ios"))]
     pub(super) fn paint_at(
         &self,
         place: Bounds<Pixels>,
@@ -589,9 +619,10 @@ fn upright(picture: &Picture) -> (f32, f32) {
 }
 /// The frame a video was left at, with its player closed.
 pub(super) struct Still {
-    frame: Arc<Frame>,
+    pub(super) frame: Arc<Frame>,
     picture: Picture,
 }
+#[cfg(not(target_os = "ios"))]
 impl Still {
     /// Paints it whole in `area`, as [`Playing::paint`] does.
     pub(super) fn paint(&self, area: Bounds<Pixels>, w: &mut Window) {
@@ -604,6 +635,7 @@ impl Still {
         });
     }
 }
+#[cfg(not(target_os = "ios"))]
 fn as_drawn(frame: &Frame, picture: &Picture) -> VideoFrame {
     let shape = frame.shape;
     let colour = picture.colour;

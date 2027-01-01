@@ -1023,7 +1023,7 @@ impl QuickView {
     }
 }
 /// The blue of what's saved and where it plays, over any picture.
-pub(super) const BLUE: u32 = 0x4687d7;
+use super::BLUE;
 
 #[cfg(test)]
 mod tests {

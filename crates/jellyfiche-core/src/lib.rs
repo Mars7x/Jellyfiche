@@ -14,6 +14,7 @@ pub mod names;
 pub mod navigation;
 pub mod selection;
 pub mod type_accents;
+pub mod values;
 
 // Services that depend on the Linux desktop or its preview workers.
 #[cfg(not(target_os = "ios"))]
@@ -50,11 +51,15 @@ pub mod media;
 pub mod operations;
 #[cfg(not(target_os = "ios"))]
 pub mod outside;
+mod pdf_render;
+#[cfg(all(test,not(target_os="ios")))]
+mod pdf_ios;
 #[cfg(not(target_os = "ios"))]
 pub mod pdf;
-#[cfg(not(target_os = "ios"))]
+#[cfg(target_os = "ios")]
+#[path="pdf_ios.rs"]
+pub mod pdf;
 pub mod pdf_links;
-#[cfg(not(target_os = "ios"))]
 pub mod pdf_text;
 #[cfg(not(target_os = "ios"))]
 pub mod preferences;

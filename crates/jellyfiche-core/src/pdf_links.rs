@@ -191,6 +191,7 @@ fn named(pdf: &Pdf) -> HashMap<Vec<u8>, Object<'_>> {
 }
 
 /// As the worker sends them.
+#[cfg(not(target_os = "ios"))]
 pub(crate) fn to_bytes(links: &[Link]) -> Vec<u8> {
     let mut bytes = vec![];
     for Link { area, leads } in links {
@@ -213,6 +214,7 @@ pub(crate) fn to_bytes(links: &[Link]) -> Vec<u8> {
     bytes
 }
 /// What the worker sent, if it makes sense for a PDF of `pages` pages.
+#[cfg(not(target_os = "ios"))]
 pub(crate) fn from_bytes(mut bytes: &[u8], pages: usize) -> Option<Vec<Link>> {
     let mut found = vec![];
     while !bytes.is_empty() {
@@ -254,6 +256,7 @@ pub(crate) fn from_bytes(mut bytes: &[u8], pages: usize) -> Option<Vec<Link>> {
     Some(found)
 }
 /// The most bytes a page's links may take.
+#[cfg(not(target_os = "ios"))]
 pub(crate) const MOST: usize = LINKS * (16 + 1 + 2 + LONGEST + 8);
 
 #[cfg(test)]

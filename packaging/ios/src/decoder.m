@@ -2,53 +2,30 @@
 #import <AVFoundation/AVFoundation.h>
 #import <CoreImage/CoreImage.h>
 #import <ImageIO/ImageIO.h>
-#import <PDFKit/PDFKit.h>
+
 #import <UIKit/UIKit.h>
 
 static NSURL *file(const char *path) {
     return [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
 }
 
-// Return page count. Render just the requested page into a bounded bitmap.
-NSInteger jf_render(const char *path, const char *destination, NSInteger page) {
+// ImageIO applies orientation and bounds decoding before allocating the image.
+bool jf_render(const char *path, const char *destination, int maxEdge) {
     @autoreleasepool {
         UIImage *image = nil;
-        NSInteger count = 1;
-        if (page >= 0) {
-            PDFDocument *pdf = [[PDFDocument alloc] initWithURL:file(path)];
-            count = pdf.pageCount;
-            if (page >= count || [pdf isLocked]) return 0;
-            PDFPage *sheet = [pdf pageAtIndex:page];
-            CGRect box = [sheet boundsForBox:kPDFDisplayBoxCropBox];
-            CGFloat side = MAX(box.size.width,box.size.height);
-            if (!(side>0 && isfinite(side))) return 0;
-            CGFloat scale = 2048.0 / side;
-            CGSize size = CGSizeMake(box.size.width*scale,box.size.height*scale);
-            if (!(size.width>=1 && size.height>=1 && size.width<=2049 && size.height<=2049)) return 0;
-            UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
-            format.scale = 1;
-            format.opaque = YES;
-            UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
-            image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx){
-                [UIColor.whiteColor setFill];
-                [ctx fillRect:(CGRect){CGPointZero,size}];
-                CGContextTranslateCTM(ctx.CGContext,0,size.height);
-                CGContextScaleCTM(ctx.CGContext,scale,-scale);
-                [sheet drawWithBox:kPDFDisplayBoxCropBox toContext:ctx.CGContext];
-            }];
-        } else {
+        {
             CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)file(path),NULL);
             if (!source) return 0;
             NSDictionary *options = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
                                       (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,
-                                      (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@3072};
+                                      (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(maxEdge)};
             CGImageRef bitmap = CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
             CFRelease(source);
             if (!bitmap) return 0;
             image = [UIImage imageWithCGImage:bitmap];
             CGImageRelease(bitmap);
         }
-        return [UIImagePNGRepresentation(image) writeToURL:file(destination) atomically:YES] ? count : 0;
+        return [UIImagePNGRepresentation(image) writeToURL:file(destination) atomically:YES];
     }
 }
 
@@ -62,6 +39,25 @@ NSInteger jf_render(const char *path, const char *destination, NSInteger page) {
 @implementation JFPlayback
 @end
 
+// This runs on the metadata worker, before playback reaches the UI.
+double jf_metadata(const char *path, int *width, int *height, double *fps, bool *audio) {
+    @autoreleasepool {
+        AVURLAsset *asset=[AVURLAsset URLAssetWithURL:file(path) options:nil];
+        AVAssetTrack *track=[asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+        if (track) {
+            CGSize size=CGSizeApplyAffineTransform(track.naturalSize,track.preferredTransform);
+            *width=(int)fabs(size.width);
+            *height=(int)fabs(size.height);
+            *fps=track.nominalFrameRate;
+        }
+        *audio=[asset tracksWithMediaType:AVMediaTypeAudio].count>0;
+        return CMTimeGetSeconds(asset.duration);
+    }
+}
+void jf_mute(void *ptr,bool mute){
+    JFPlayback *session=(__bridge JFPlayback *)ptr;
+    session.player.muted=mute;
+}
 void *jf_open(const char *path) {
     JFPlayback *session = [JFPlayback new];
     AVPlayerItem *item = [AVPlayerItem playerItemWithURL:file(path)];
@@ -69,7 +65,7 @@ void *jf_open(const char *path) {
     [item addOutput:session.output];
     session.player = [AVPlayer playerWithPlayerItem:item];
     session.rate=1;
-    [session.player play];
+
     return (__bridge_retained void *)session;
 }
 void jf_close(void *ptr){

@@ -88,18 +88,18 @@ pub fn breadcrumb_paths<'a>(
 }
 
 #[derive(Clone, Debug)]
-pub struct Visit<T> {
-    pub location: Location,
+pub struct Visit<T, L = Location> {
+    pub location: L,
     pub restore: T,
 }
 
 #[derive(Clone, Debug)]
-pub struct History<T = ()> {
-    back: VecDeque<Visit<T>>,
-    forward: Vec<Visit<T>>,
+pub struct History<T = (), L = Location> {
+    back: VecDeque<Visit<T, L>>,
+    forward: Vec<Visit<T, L>>,
 }
 
-impl<T> Default for History<T> {
+impl<T, L> Default for History<T, L> {
     fn default() -> Self {
         Self {
             back: VecDeque::new(),
@@ -108,10 +108,10 @@ impl<T> Default for History<T> {
     }
 }
 
-impl<T> History<T> {
+impl<T, L> History<T, L> {
     /// Record the view being left after the frontend accepts the destination.
     /// Open branches from the current view and clears the forward history.
-    pub fn record(&mut self, previous: Visit<T>, navigation: Navigation) {
+    pub fn record(&mut self, previous: Visit<T, L>, navigation: Navigation) {
         match navigation {
             Navigation::Back => self.forward.push(previous),
             Navigation::Open | Navigation::Forward => {
@@ -135,27 +135,27 @@ impl<T> History<T> {
     }
 
     /// Back destinations from newest to oldest.
-    pub fn back_visits(&self) -> impl Iterator<Item = &Visit<T>> {
+    pub fn back_visits(&self) -> impl Iterator<Item = &Visit<T, L>> {
         self.back.iter().rev()
     }
 
-    pub fn previous(&self) -> Option<&Visit<T>> {
+    pub fn previous(&self) -> Option<&Visit<T, L>> {
         self.back.back()
     }
 
-    pub fn next(&self) -> Option<&Visit<T>> {
+    pub fn next(&self) -> Option<&Visit<T, L>> {
         self.forward.last()
     }
 
-    pub fn take_back(&mut self) -> Option<Visit<T>> {
+    pub fn take_back(&mut self) -> Option<Visit<T, L>> {
         self.back.pop_back()
     }
 
-    pub fn take_forward(&mut self) -> Option<Visit<T>> {
+    pub fn take_forward(&mut self) -> Option<Visit<T, L>> {
         self.forward.pop()
     }
 
-    pub fn retain(&mut self, mut keep: impl FnMut(&Location) -> bool) {
+    pub fn retain(&mut self, mut keep: impl FnMut(&L) -> bool) {
         self.back.retain(|visit| keep(&visit.location));
         self.forward.retain(|visit| keep(&visit.location));
     }

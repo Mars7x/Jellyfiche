@@ -3371,20 +3371,8 @@ impl Browser {
             }
             None => {
                 self.note_opened(path, cx);
-                let (browser, ring) = (cx.entity().downgrade(), self.ring.clone());
                 let from = self.quick_origin(&item.entry.name, self.quick_search.is_some());
-                let quick = cx.new(|cx| {
-                    let mut view = quick::QuickView::new(browser, ring, item, beside, from, w, cx);
-                    if let Some(gone) = &open {
-                        view.turn_back(gone.read(cx));
-                    }
-                    view
-                });
-                if let Some(gone) = open {
-                    gone.update(cx, |gone, cx| gone.drop_pictures(cx));
-                }
-                quick.read(cx).focus.clone().focus(w);
-                self.quick = Some(quick);
+                self.present_quick(item,beside,from,w,cx);
             }
         }
     }

@@ -5,17 +5,28 @@ mod design;
 #[allow(dead_code)]
 #[path = "../../../src/fields.rs"]
 mod fields;
+mod media;
 #[path = "../../../src/phone.rs"]
 mod phone;
 mod playback;
+mod preview;
+use jellyfiche_core::{file_types, names::label};
+use preview::Cmd;
+use quick::quick_text;
+use skaera::widgets::motion;
+#[allow(dead_code)]
+#[path = "../../../src/quick/mod.rs"]
 mod quick;
 mod storage;
 mod view;
 
 use anyhow::{Context as _, Result, ensure};
-use jellyfiche_core::names;
+use jellyfiche_core::{
+    names,
+    navigation::{History, Navigation, Visit},
+};
 use jellyfiche_ios::{Library, Place};
-use skaera::ios::{files, media};
+use skaera::ios::{files, media as photos};
 use skaera::widgets::{ScrollBar, Style, TextInput};
 use skaera::{
     App, Application, Context, Entity, PathPromptOptions, Subscription, UniformListScrollHandle,
@@ -35,7 +46,7 @@ struct Browser {
     library: Library,
     state: PathBuf,
     folder: Option<Place>,
-    parents: Vec<Place>,
+    parents: History<(), Place>,
     listing: Option<Rc<Listing>>,
     recent: bool,
     search: Entity<TextInput>,
@@ -48,7 +59,15 @@ struct Browser {
     busy: bool,
     message: Option<String>,
     _watch: Subscription,
-    quick: Option<quick::Viewer>,
+    quick: Option<Entity<quick::QuickView>>,
+    previews: preview::Session,
+    keyboard: bool,
+    fingered: bool,
+    phone: bool,
+    touch: bool,
+    ring: skaera::widgets::focus::Ring,
+    menu_buttons:
+        std::cell::RefCell<std::collections::HashMap<&'static str, skaera::Bounds<skaera::Pixels>>>,
 }
 
 impl Browser {
@@ -78,7 +97,7 @@ impl Browser {
             _watch: watch,
             field: cx.new(|cx| TextInput::new("", "Name", cx)),
             folder: None,
-            parents: vec![],
+            parents: Default::default(),
             listing: None,
             recent: false,
             edit: None,
@@ -89,6 +108,13 @@ impl Browser {
             busy: false,
             message,
             quick: None,
+            previews: Default::default(),
+            keyboard: false,
+            fingered: true,
+            phone: true,
+            touch: true,
+            ring: Default::default(),
+            menu_buttons: Default::default(),
         }
     }
 
@@ -143,9 +169,15 @@ impl Browser {
                 s.save();
             }
             if back {
-                s.parents.pop();
+                s.parents.take_back();
             } else if let Some(current) = s.folder.as_ref().filter(|p| **p != to) {
-                s.parents.push(current.clone());
+                s.parents.record(
+                    Visit {
+                        location: current.clone(),
+                        restore: (),
+                    },
+                    Navigation::Open,
+                );
             }
             if s.folder.as_ref() != Some(&to) || s.recent {
                 s.clear_search(cx)
@@ -167,7 +199,7 @@ impl Browser {
         if self.busy {
             return;
         }
-        if let Some(parent) = self.parents.last().cloned() {
+        if let Some(parent) = self.parents.previous().map(|v| v.location.clone()) {
             self.navigate(parent, true, cx);
         } else {
             self.folder = None;
@@ -247,7 +279,7 @@ impl Browser {
                         })
                         .await?;
                 } else {
-                    for item in media::pick_photos().await? {
+                    for item in photos::pick_photos().await? {
                         let dir = destination.path.clone();
                         imported.push(item.read(move |p| storage::import(p, &dir)).await?);
                     }

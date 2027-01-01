@@ -252,7 +252,7 @@ impl Leaves {
         if self.words.contains_key(&page) {
             return;
         }
-        if words.len() < FEW {
+        if cfg!(not(target_os = "ios")) && words.len() < FEW {
             self.scans.insert(page);
         }
         self.words.insert(page, words);
@@ -595,11 +595,15 @@ fn put_there(strip: &[u8], width: u32, tall: u32) -> Option<RenderImage> {
 }
 /// Draws a page. It waits: keep it off the UI thread.
 pub(super) fn draw(pdf: &mut Pdf, page: usize, wide: u32) -> Option<Strips> {
-    let frame = pdf.draw(page, wide).ok()?;
-    let width = frame.dimensions().0;
+    #[cfg(not(target_os = "ios"))]
+    let (width, pixels) = {
+        let frame = pdf.draw(page, wide).ok()?;
+        (frame.dimensions().0, frame.into_bgra8())
+    };
+    #[cfg(target_os = "ios")]
+    let (width, pixels) = pdf.draw(page, wide).ok()?;
     let row = width as usize * 4;
-    frame
-        .into_bgra8()
+    pixels
         .chunks(row * STRIP)
         .map(|strip| {
             let tall = (strip.len() / row) as u32;

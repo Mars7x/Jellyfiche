@@ -4,26 +4,13 @@
 use super::*;
 use crate::ShownDialog;
 use jellyfiche_core::progress::Doing;
-use skaera::widgets::motion::{self, Phase};
+use skaera::widgets::motion::Phase;
 use skaera::widgets::{
     ActionRow, AlertDialog, Button, ButtonRole, CheckRow, ComparedFile, Dialog, PreferencesGroup,
     ResponseAppearance, ShortcutsDialog,
 };
 
 impl Browser {
-    /// The quick view, covering the window. It opens and closes by itself.
-    pub(super) fn quick_view(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let quick = self.quick.clone()?;
-        let (phone, touch, keyboard) = (self.phone, self.touch, self.keyboard);
-        quick.update(cx, |quick, cx| {
-            (quick.phone, quick.touch, quick.keyboard) = (phone, touch, keyboard);
-            // On its way back, the folder under it can be used already.
-            let quick = motion::layer(cx.entity()).inert(quick.is_closing());
-            let place = div().absolute().inset_0().child(quick);
-            Some(place.into_any_element())
-        })
-    }
-
     pub(super) fn dialog_copy(&self, s: &Surface) -> (&'static str, String) {
         match s {
             Surface::Inspect(_) | Surface::InspectMany(_) => ("Properties", String::new()),

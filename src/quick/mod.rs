@@ -4,10 +4,13 @@
 //! It's a view of its own over the folder's, which it covers. A video's
 //! frames, and the seek bar's, are painted by themselves as they come, and
 //! nothing of either view is made again for them.
+#[cfg(not(target_os = "ios"))]
 mod app;
 mod crisp;
+#[cfg(not(target_os = "ios"))]
 mod crop;
 mod drive;
+#[cfg(not(target_os = "ios"))]
 mod edit;
 mod find;
 mod flight;
@@ -20,12 +23,17 @@ mod playing;
 use skaera::widgets::scrub;
 mod seek;
 mod text;
+#[cfg(not(target_os = "ios"))]
 mod trim;
 mod zoom;
 
 use crate::{Browser, Cmd, design::icon, label, media, view, view::Scroll};
 
+#[cfg(not(target_os = "ios"))]
+use jellyfiche_core::edited;
+const BLUE: u32 = 0x4687d7;
 use drive::Drive;
+#[cfg(not(target_os = "ios"))]
 use edit::Editing;
 use find::Find;
 pub(crate) use flight::Origin;
@@ -33,7 +41,6 @@ use flight::{Flight, Free};
 use foot::{Hold, Touch};
 use jellyfiche_core::{
     catalog::Entry,
-    edited,
     pdf::{Closed, Pdf},
     pdf_links::Leads,
     pdf_text::Area,
@@ -84,9 +91,11 @@ const NAMES: f32 = 72.;
 /// How many parts of a sound its bar knows of.
 const SHAPE: usize = 400;
 /// Whether there's a view of this kind of file, rather than only its name.
+#[cfg(not(target_os = "ios"))]
 pub(crate) fn shows(entry: &Entry) -> bool {
     !entry.directory && shows_name(&entry.name)
 }
+#[cfg(not(target_os = "ios"))]
 fn shows_name(name: &std::ffi::OsStr) -> bool {
     let key = crate::file_types::type_key(name);
     match crate::file_types::icon(&key) {
@@ -106,6 +115,12 @@ fn shows_name(name: &std::ffi::OsStr) -> bool {
     }
 }
 
+fn open_pdf(path: &std::path::Path, password: Arc<str>) -> Result<Pdf, Closed> {
+    #[cfg(target_os = "ios")]
+    return Pdf::open(path, password);
+    #[cfg(not(target_os = "ios"))]
+    Pdf::open("/proc/self/exe".into(), path, password)
+}
 fn is_pdf(item: &Item) -> bool {
     !item.entry.directory && item.key() == "PDF"
 }
@@ -135,6 +150,7 @@ fn read(path: &std::path::Path, directory: bool) -> Written {
     if directory {
         return Written::Neither;
     }
+    #[cfg(not(target_os = "ios"))]
     if jellyfiche_player::source::is_recording(path) {
         return Written::Film;
     }
@@ -149,6 +165,8 @@ fn read(path: &std::path::Path, directory: bool) -> Written {
 pub(crate) struct Item {
     pub(crate) entry: Entry,
     pub(crate) path: PathBuf,
+    #[cfg(target_os = "ios")]
+    pub(crate) source: crate::storage::Source,
     /// It's in the Trash, or somewhere else it isn't to be changed.
     pub(crate) fixed: bool,
     /// The folder's small picture of it, to show until the large one's here.
@@ -173,6 +191,7 @@ impl Item {
     }
 }
 /// Whether the link at `path` leads to a file there's a view of.
+#[cfg(not(target_os = "ios"))]
 pub(crate) fn leads_to_a_view(path: &std::path::Path) -> bool {
     follow(path).is_ok_and(|file| file.file_name().is_some_and(shows_name))
 }
@@ -231,6 +250,8 @@ impl Lock {
 }
 struct Page {
     item: Item,
+    #[cfg(target_os = "ios")]
+    snapshot: Option<tempfile::TempDir>,
     /// The password a PDF was opened with, for as long as the preview has it.
     password: Arc<str>,
     content: Content,
@@ -331,6 +352,7 @@ pub(crate) struct QuickView {
     pressed: Option<(Point<Pixels>, Instant)>,
     /// Where a tap put the controls away.
     put_away: Option<Point<Pixels>>,
+    #[cfg(not(target_os = "ios"))]
     edit: Option<Editing>,
     /// What's looked for in what's read.
     find: Option<Find>,
@@ -342,6 +364,16 @@ pub(crate) struct QuickView {
 }
 
 impl QuickView {
+    fn editing(&self) -> bool {
+        #[cfg(not(target_os = "ios"))]
+        {
+            self.edit.is_some()
+        }
+        #[cfg(target_os = "ios")]
+        {
+            false
+        }
+    }
     pub(crate) fn new(
         browser: WeakEntity<Browser>,
         ring: skaera::widgets::focus::Ring,
@@ -393,6 +425,7 @@ impl QuickView {
             finger_at: None,
             pressed: None,
             put_away: None,
+            #[cfg(not(target_os = "ios"))]
             edit: None,
             find: None,
             strip_width: 1.,
@@ -535,6 +568,7 @@ impl QuickView {
                 self.playback_positions.push((item, playing.bar.now()));
             }
         }
+        #[cfg(not(target_os = "ios"))]
         self.end_edit(cx);
         self.end_find();
         self.page.drop_finer(cx);
@@ -619,6 +653,7 @@ impl QuickView {
     /// It's closing, back `into` the file's own picture if that's in sight:
     /// what plays stops, and pictures are let go of.
     pub(crate) fn close(&mut self, into: Option<Origin>, cx: &mut Context<Self>) {
+        #[cfg(not(target_os = "ios"))]
         self.end_edit(cx);
         self.end_find();
         self.cancel_seek(cx);
@@ -635,6 +670,7 @@ impl QuickView {
         }
     }
     pub(crate) fn drop_pictures(&mut self, cx: &mut Context<Self>) {
+        #[cfg(not(target_os = "ios"))]
         self.end_edit(cx);
         let item = self.page.item.clone();
         std::mem::replace(&mut self.page, Page::waiting(item)).let_go(cx);
@@ -646,6 +682,7 @@ impl QuickView {
         if matches!(self.page.content, Content::Waiting) {
             self.load_page(w, cx);
         }
+        #[cfg(not(target_os = "ios"))]
         self.ask_if_edits(cx);
         match &self.page.content {
             Content::Playing(_) => self.play_once_there(),
@@ -653,6 +690,7 @@ impl QuickView {
             Content::Leaves(leaves) if !leaves.is_open() => self.page.open_leaves(cx),
             _ => {}
         }
+        #[cfg(not(target_os = "ios"))]
         self.page.load_app(cx);
     }
     /// It plays, but not on its way out of a file, which that would slow: it
@@ -661,7 +699,11 @@ impl QuickView {
         let Content::Playing(playing) = &mut self.page.content else {
             return;
         };
-        if let Some((_, at)) = self.playback_positions.iter().find(|(file, _)| *file == self.page.item) {
+        if let Some((_, at)) = self
+            .playback_positions
+            .iter()
+            .find(|(file, _)| *file == self.page.item)
+        {
             playing.go(*at);
             playing.spread();
             return;
@@ -751,6 +793,7 @@ impl QuickView {
         for page in had {
             page.let_go(cx);
         }
+        #[cfg(not(target_os = "ios"))]
         self.ask_if_edits(cx);
         self.load_beside_once_here(cx);
         cx.notify();
@@ -765,6 +808,7 @@ impl QuickView {
     }
     /// Finds out which files can be trimmed or turned, and saved: those beside
     /// too, so Edit stays as one goes to another.
+    #[cfg(not(target_os = "ios"))]
     fn ask_if_edits(&mut self, cx: &mut Context<Self>) {
         for page in std::iter::once(&mut self.page).chain(self.beside.iter_mut().flatten()) {
             page.ask_if_edits(cx);
@@ -776,8 +820,13 @@ impl QuickView {
             return;
         }
         for page in self.beside.iter_mut().flatten() {
+            #[cfg(not(target_os = "ios"))]
             page.load_app(cx);
             if !matches!(page.content, Content::Waiting) || page.item.entry.directory {
+                continue;
+            }
+            #[cfg(target_os = "ios")]
+            if page.snapshot.is_none() {
                 continue;
             }
             if page.follows(cx) {
@@ -822,6 +871,7 @@ impl QuickView {
             .find(|page| page.item == *item);
         if let Some(page) = page {
             change(page, cx);
+            #[cfg(not(target_os = "ios"))]
             self.ask_if_edits(cx);
             if shows {
                 self.load_beside(cx);
@@ -918,6 +968,7 @@ impl QuickView {
             }
             // Its own shape goes on the bar once all of it has been read, which
             // isn't done unasked over a network.
+            #[cfg(not(target_os = "ios"))]
             let _shape = (found && sound).then(|| {
                 let (item, path) = (item.clone(), item.file().to_owned());
                 let wanted = Arc::new(());
@@ -949,6 +1000,10 @@ impl QuickView {
                 })
             });
             while found && wakes.recv().await.is_ok() {
+                #[cfg(target_os = "ios")]
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
                 let alive = this.update_in(cx, |view, w, cx| view.heard(&item, w, cx));
                 if alive.is_err() {
                     return;
@@ -966,7 +1021,22 @@ impl QuickView {
         };
         let plays = playing.last.playing;
         let blank = playing.last.frame.is_none();
-        let mut heard = playing.heard();
+        #[cfg(target_os = "ios")]
+        let previous = playing.last.frame.clone();
+        let heard = playing.heard();
+        #[cfg(not(target_os = "ios"))]
+        let mut heard = heard;
+        // AVFoundation frames use the same image renderer as stills. Repaint
+        // even with hidden controls and release the prior texture promptly.
+        #[cfg(target_os = "ios")]
+        if let Some(frame) = &playing.last.frame
+            && previous.as_ref().is_none_or(|old| !Arc::ptr_eq(old, frame))
+        {
+            if let Some(old) = previous {
+                cx.drop_image(old, None);
+            }
+            cx.notify();
+        }
         if blank && playing.last.frame.is_some() {
             // Out of the folder's picture, which is from further on, unless
             // it's the very frame it was left at that shows.
@@ -982,7 +1052,8 @@ impl QuickView {
         }
         let stopped = plays && !playing.last.playing && !playing.scrub.held();
         let started = !plays && playing.last.playing;
-        if self.edit.is_some() {
+        #[cfg(not(target_os = "ios"))]
+        if self.editing() {
             self.loop_part();
             heard.round |= self.gather_edit(cx);
         }
@@ -1071,7 +1142,7 @@ impl QuickView {
             .upgrade()
             .is_some_and(|browser| browser.read(cx).menu_shown().is_some());
         let held = self.hold.is_some();
-        let in_use = self.edit.is_some() || self.finds() || self.settings || menu;
+        let in_use = self.editing() || self.finds() || self.settings || menu;
         match (looks, in_use || held) {
             (false, _) => Leave::Never,
             (true, true) => Leave::Later,
@@ -1112,6 +1183,7 @@ impl QuickView {
             self.focus.focus(w);
             return true;
         }
+        #[cfg(not(target_os = "ios"))]
         if self.edits() {
             match k {
                 "escape" => self.cancel_edit(cx),
@@ -1431,7 +1503,7 @@ impl QuickView {
             (width * scale, height * scale)
         };
         match &self.page.content {
-            _ if self.edit.is_some() => None,
+            _ if self.editing() => None,
             Content::Picture(image) => {
                 let size = image.size(0).map(|side| i32::from(side) as f32);
                 Some(within((size.width, size.height)))
@@ -1546,7 +1618,7 @@ impl QuickView {
         let theirs = self.zoom.is_in()
             || self.zoom.is_moving()
             || self.pager.is_moving()
-            || self.edit.is_some()
+            || self.editing()
             || self.settings
             || event.modifiers.control
             || self.menu_open(cx);
@@ -1637,6 +1709,7 @@ impl QuickView {
         if self.menu_open(cx) {
             return false;
         }
+        #[cfg(not(target_os = "ios"))]
         if self.finger_edits(event, w, cx) {
             return true;
         }
@@ -1744,14 +1817,17 @@ impl QuickView {
         let deadline = pressed + skaera::widgets::picture::MEDIA_TAP_DELAY;
         self.tapped = Some(cx.spawn_in(w, async move |this, cx| {
             let executor = cx.background_executor();
-            executor.timer(deadline.saturating_duration_since(executor.now())).await;
+            executor
+                .timer(deadline.saturating_duration_since(executor.now()))
+                .await;
             let _ = this.update_in(cx, |view, w, cx| {
                 if view.zoom.is_in() {
                     let shown = view.bare.to() == 0. && view.controls.to() == 1.;
                     if !shown {
                         view.wake(w, cx);
                     }
-                    view.bare.head_for(if shown { 1. } else { 0. }, motion::animate(cx));
+                    view.bare
+                        .head_for(if shown { 1. } else { 0. }, motion::animate(cx));
                     cx.notify();
                 } else if view.controls.to() > 0. {
                     view.leave(w, cx);
@@ -1850,15 +1926,22 @@ impl QuickView {
         let small = page.item.small.clone();
         match &page.content {
             Content::Waiting | Content::Loading | Content::Playing(_) if page.still.is_some() => {
-                let still = page.still.clone();
-                let paint = move |bounds, (), w: &mut Window, _: &mut App| {
-                    if let Some(still) = &still {
-                        still.paint(looked(bounds, look), w);
-                    }
-                };
-                place
-                    .child(canvas(|_, _, _| {}, paint).size_full())
-                    .into_any_element()
+                #[cfg(target_os = "ios")]
+                return place
+                    .child(whole(page.still.as_ref().unwrap().frame.clone(), 0, placed))
+                    .into_any_element();
+                #[cfg(not(target_os = "ios"))]
+                {
+                    let still = page.still.clone();
+                    let paint = move |bounds, (), w: &mut Window, _: &mut App| {
+                        if let Some(still) = &still {
+                            still.paint(looked(bounds, look), w);
+                        }
+                    };
+                    place
+                        .child(canvas(|_, _, _| {}, paint).size_full())
+                        .into_any_element()
+                }
             }
             Content::Waiting | Content::Loading => match page.cover.clone().or(small) {
                 Some(still) => place.child(whole(still, 0, placed)).into_any_element(),
@@ -1885,7 +1968,37 @@ impl QuickView {
             }
             Content::Leaves(leaves) => self.leaves(leaves, small, &page.scroll, &style, cx),
             Content::Playing(playing) if playing.picture().is_some() => {
-                let (view, item) = (cx.entity().downgrade(), page.item.clone());
+                #[cfg(not(target_os = "ios"))]
+                let frame = Some({
+                    let (view, item) = (cx.entity().downgrade(), page.item.clone());
+                    let frame = canvas(
+                        |_, _, _| {},
+                        move |bounds, (), w, cx| {
+                            let _ = view.update(cx, |view, _| {
+                                // It may be sliding out, as another slides in.
+                                let page = view.pages().find(|page| page.item == item);
+                                if let Some(Content::Playing(playing)) =
+                                    page.map(|page| &page.content)
+                                {
+                                    let shape = playing.upright();
+                                    let cut = shape.and_then(|shape| placed.cut(bounds, shape));
+                                    let (area, corners) =
+                                        cut.unwrap_or((looked(bounds, look), Corners::default()));
+                                    playing.paint(area, corners, cut.is_some(), w);
+                                }
+                            });
+                        },
+                    )
+                    .size_full()
+                    .into_any_element();
+                    frame
+                });
+                #[cfg(target_os = "ios")]
+                let frame = playing
+                    .last
+                    .frame
+                    .clone()
+                    .map(|image| whole(image, 0, placed));
                 // Until its first frame's here, which comes from under it.
                 let (sharp, _) = page.sharp.sample();
                 let still = page.cover.clone().or(small).filter(|_| sharp < 1.);
@@ -1896,27 +2009,7 @@ impl QuickView {
                 place
                     .debug_selector(|| "quick-video-frame".into())
                     .relative()
-                    .child(
-                        canvas(
-                            |_, _, _| {},
-                            move |bounds, (), w, cx| {
-                                let _ = view.update(cx, |view, _| {
-                                    // It may be sliding out, as another slides in.
-                                    let page = view.pages().find(|page| page.item == item);
-                                    if let Some(Content::Playing(playing)) =
-                                        page.map(|page| &page.content)
-                                    {
-                                        let shape = playing.upright();
-                                        let cut = shape.and_then(|shape| placed.cut(bounds, shape));
-                                        let (area, corners) = cut
-                                            .unwrap_or((looked(bounds, look), Corners::default()));
-                                        playing.paint(area, corners, cut.is_some(), w);
-                                    }
-                                });
-                            },
-                        )
-                        .size_full(),
-                    )
+                    .children(frame)
                     .children(still)
                     .into_any_element()
             }
@@ -1999,6 +2092,7 @@ impl QuickView {
     }
 
     /// What's said of a file instead of showing it, and a way to open it.
+    #[cfg_attr(target_os = "ios", allow(unused_variables))]
     fn told(
         &self,
         place: Div,
@@ -2007,11 +2101,17 @@ impl QuickView {
         style: &Style,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let entry = &page.item.entry;
-        let opens = !entry.directory && !matches!(page.item.kind(), "video" | "music" | "image");
-        let shows = std::ptr::eq(page, &self.page);
-        let open = Cmd::Launch(entry.clone(), true);
-        let opens = opens.then(|| self.does("Open with", open, shows, cx));
+        #[cfg(target_os = "ios")]
+        let opens: Option<AnyElement> = None;
+        #[cfg(not(target_os = "ios"))]
+        let opens = {
+            let entry = &page.item.entry;
+            let opens =
+                !entry.directory && !matches!(page.item.kind(), "video" | "music" | "image");
+            let shows = std::ptr::eq(page, &self.page);
+            let open = Cmd::Launch(entry.clone(), true);
+            opens.then(|| self.does("Open with", open, shows, cx))
+        };
         place
             .flex_col()
             .gap(px(20.))
@@ -2558,7 +2658,7 @@ impl QuickView {
         let suffix = crate::file_types::extension(&entry.name)
             .filter(|_| !self.phone)
             .map(|extension| format!(".{}", label(extension)));
-        glass::title(w,self.room.width,name,suffix.as_deref())
+        glass::title(w, self.room.width, name, suffix.as_deref())
     }
     /// A file's name on glass: its menu's button, for the one that shows.
     fn title_pill(&self, page: &Page, shows: bool, w: &Window, cx: &mut Context<Self>) -> Div {
@@ -2611,18 +2711,23 @@ impl QuickView {
             });
             return Some(find);
         }
-        let edits = self.page.edits == Some(true);
-        let button = edits.then(|| {
-            self.round("quick-edit", "pencil", "Edit", cx, |view, w, cx| {
-                view.start_edit(w, cx);
-            })
-        })?;
-        Some(
-            div()
-                .opacity(self.shown[1])
-                .child(button)
-                .into_any_element(),
-        )
+        #[cfg(target_os = "ios")]
+        return None;
+        #[cfg(not(target_os = "ios"))]
+        {
+            let edits = self.page.edits == Some(true);
+            let button = edits.then(|| {
+                self.round("quick-edit", "pencil", "Edit", cx, |view, w, cx| {
+                    view.start_edit(w, cx);
+                })
+            })?;
+            Some(
+                div()
+                    .opacity(self.shown[1])
+                    .child(button)
+                    .into_any_element(),
+            )
+        }
     }
     fn header(&self, w: &Window, cx: &mut Context<Self>) -> AnyElement {
         let finding = self
@@ -2743,6 +2848,7 @@ impl Page {
             cx.drop_image(image, None);
         }
     }
+    #[cfg(not(target_os = "ios"))]
     fn ask_if_edits(&mut self, cx: &mut Context<QuickView>) {
         let video = match &self.content {
             Content::Playing(_) if self.is_sound() => return,
@@ -2794,6 +2900,7 @@ impl Page {
         }
     }
     /// Finds the app it opens in.
+    #[cfg(not(target_os = "ios"))]
     fn load_app(&mut self, cx: &mut Context<QuickView>) {
         let unknown = self.item.entry.link && self.item.leads.is_none();
         if self._app.is_some() || self.item.entry.directory || unknown {
@@ -2813,6 +2920,7 @@ impl Page {
     }
     /// Whether it's a link of which it isn't known yet where it leads: that's
     /// found out, and it loads then.
+    #[cfg(not(target_os = "ios"))]
     fn follows(&mut self, cx: &mut Context<QuickView>) -> bool {
         if !self.item.entry.link || self.item.leads.is_some() {
             return false;
@@ -2834,8 +2942,48 @@ impl Page {
                             Ok(file) => page.item.leads = Some(file),
                             Err(why) => page.content = Content::Nothing("No preview", why.into()),
                         }
+                        #[cfg(not(target_os = "ios"))]
                         page.load_app(cx);
                     });
+                });
+            }));
+        }
+        true
+    }
+    // Only the current page may ask a provider to download a file.
+    #[cfg(target_os = "ios")]
+    fn follows(&mut self, cx: &mut Context<QuickView>) -> bool {
+        if self.snapshot.is_some() {
+            return false;
+        }
+        if self._task.is_none() {
+            let item = self.item.clone();
+            self._task = Some(cx.spawn(async move |this, cx| {
+                let source = item.source.clone();
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { crate::storage::preview(source) })
+                    .await;
+                let _ = this.update(cx, |view, cx| {
+                    let opened = result.is_ok() && view.page.item == item && !view.is_closing();
+                    view.set(&item, cx, |page, _| {
+                        if let Some(done) = page._task.take() {
+                            done.detach()
+                        }
+                        match result {
+                            Ok((temp, path)) => {
+                                page.snapshot = Some(temp);
+                                page.item.leads = Some(path);
+                            }
+                            Err(e) => page.content = Content::Nothing("No preview", e.to_string()),
+                        }
+                    });
+                    if opened {
+                        let _ = view.browser.update(cx, |s, _| {
+                            s.library.opened(item.source.location);
+                            s.save();
+                        });
+                    }
                 });
             }));
         }
@@ -2844,6 +2992,8 @@ impl Page {
     fn waiting(item: Item) -> Self {
         Page {
             item,
+            #[cfg(target_os = "ios")]
+            snapshot: None,
             password: "".into(),
             content: Content::Waiting,
             frame: 0,
@@ -3028,7 +3178,7 @@ impl Page {
             let with = password.clone();
             let opened = cx
                 .background_executor()
-                .spawn(async move { Pdf::open("/proc/self/exe".into(), &path, with) })
+                .spawn(async move { open_pdf(&path, with) })
                 .await;
             let mut pdf = match opened {
                 Ok(pdf) => pdf,
@@ -3046,7 +3196,9 @@ impl Page {
                 }
             };
             // Scans are read by a worker of their own, so pages never wait.
+            #[cfg(not(target_os = "ios"))]
             let (scans, scanned) = async_channel::unbounded();
+            #[cfg(not(target_os = "ios"))]
             let _reading = this.update(cx, |_, cx| read_scans(item.clone(), password, scanned, cx));
             let (asks, asked) = async_channel::bounded(1);
             let _ = this.update(cx, |view, cx| {
@@ -3064,12 +3216,15 @@ impl Page {
                     }
                     if let Content::Leaves(leaves) = &mut page.content {
                         leaves.opened(asks);
+                        #[cfg(not(target_os = "ios"))]
                         for page in leaves.unread_scans() {
+                            #[cfg(not(target_os = "ios"))]
                             let _ = scans.try_send(page);
                         }
                     }
                 });
             });
+            #[cfg(not(target_os = "ios"))]
             let mut told = std::collections::HashSet::new();
             loop {
                 while asked.is_empty() {
@@ -3105,23 +3260,28 @@ impl Page {
                     if there.is_err() {
                         return;
                     }
+                    #[cfg(not(target_os = "ios"))]
                     let _ = scans.try_send(page);
                 }
                 let Ok(wanted) = asked.recv().await else {
                     return;
                 };
-                // Something's looked for: in scans gone by unread too. Asked
-                // each time, as word of it may have been overtaken.
-                let sought = this.update(cx, |view, _| {
-                    view.leaves_of(&item).map(|leaves| leaves.sought_scans())
-                });
-                let sought = sought.ok().flatten().unwrap_or_default();
-                if sought.is_empty() {
-                    told.clear();
-                }
-                for page in sought {
-                    if told.insert(page) {
-                        let _ = scans.try_send(page);
+                #[cfg(not(target_os = "ios"))]
+                {
+                    // Something's looked for: in scans gone by unread too. Asked
+                    // each time, as word of it may have been overtaken.
+                    let sought = this.update(cx, |view, _| {
+                        view.leaves_of(&item).map(|leaves| leaves.sought_scans())
+                    });
+                    let sought = sought.ok().flatten().unwrap_or_default();
+                    if sought.is_empty() {
+                        told.clear();
+                    }
+                    for page in sought {
+                        if told.insert(page) {
+                            #[cfg(not(target_os = "ios"))]
+                            let _ = scans.try_send(page);
+                        }
                     }
                 }
                 for (page, wide) in wanted {
@@ -3138,6 +3298,7 @@ impl Page {
                         return;
                     }
                     // Gone by before it was read, it may be back.
+                    #[cfg(not(target_os = "ios"))]
                     let _ = scans.try_send(page);
                     // It's been scrolled on since: others matter more.
                     if !asked.is_empty() {
@@ -3155,7 +3316,7 @@ impl Page {
             let drawn = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut pdf = Pdf::open("/proc/self/exe".into(), &path, password).ok()?;
+                    let mut pdf = open_pdf(&path, password).ok()?;
                     let wide = leaves::first(pdf.sizes(), room);
                     let picture = leaves::draw(&mut pdf, 0, wide)?;
                     let mut leaves = Leaves::new(pdf.sizes());
@@ -3222,6 +3383,7 @@ impl Content {
 }
 
 /// Reads the scans among a PDF's pages as they're drawn, the last one first.
+#[cfg(not(target_os = "ios"))]
 fn read_scans(
     item: Item,
     password: Arc<str>,
@@ -3265,7 +3427,7 @@ fn read_scans(
             let mut pdf: Option<Pdf> = open.take();
             let reading = cx.background_executor().spawn(async move {
                 if pdf.is_none() {
-                    pdf = Pdf::open("/proc/self/exe".into(), &path, password).ok();
+                    pdf = open_pdf(&path, password).ok();
                 }
                 let words = pdf.as_mut().and_then(|pdf| pdf.scanned(page).ok());
                 (pdf, words.unwrap_or_default())
@@ -3408,6 +3570,20 @@ use glass::dark;
 
 impl Render for QuickView {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(all(target_os = "ios", target_abi = "sim"))]
+        if std::env::args().any(|arg| arg.starts_with("--preview=")) {
+            static LOGGED: std::sync::Once = std::sync::Once::new();
+            let kind = match self.page.content {
+                Content::Picture(_) => Some("picture"),
+                Content::Table(_) => Some("table"),
+                Content::Locked(_) => Some("password"),
+                Content::Text(_) => Some("text"),
+                _ => None,
+            };
+            if let Some(kind) = kind {
+                LOGGED.call_once(|| eprintln!("Quick Look rendered {kind}"));
+            }
+        }
         // Closed, it gives the keyboard back to what opened it.
         if !self.is_closing() {
             w.return_focus_after(&self.focus);
@@ -3455,7 +3631,7 @@ impl Render for QuickView {
             true => self.telling.sample().0,
             false => 0.,
         };
-        let header_seen = match self.page.is_read() && self.edit.is_none() {
+        let header_seen = match self.page.is_read() && !self.editing() {
             true => clear,
             // The time takes its place: one is gone before the other comes.
             false => seen * (1. - 2. * telling).max(0.),
@@ -3487,7 +3663,11 @@ impl Render for QuickView {
         self.step_leaves(cx);
         self.step_text(w);
         self.step_find(w, cx);
+        #[cfg(not(target_os = "ios"))]
         self.step_edit(w, cx);
+        #[cfg(target_os = "ios")]
+        let editing: Option<AnyElement> = None;
+        #[cfg(not(target_os = "ios"))]
         let editing = self.edited(cx);
         // While it's edited, no swipe goes to the next.
         let still = editing.is_some();
@@ -3518,7 +3698,7 @@ impl Render for QuickView {
         let above = self.foot_room() + 12.;
         let above = 28. + (above - 28.) * seen;
         let saying = match &self.page.content {
-            Content::Playing(playing) if self.edit.is_none() => playing.saying.clone(),
+            Content::Playing(playing) if !self.editing() => playing.saying.clone(),
             _ => None,
         };
         let saying = saying.map(|words| {
@@ -3550,6 +3730,9 @@ impl Render for QuickView {
         self.step_focus(w);
         let controls = (seen > 0. || header_seen > 0.).then(|| {
             // From the one to the other as it goes in or out of editing.
+            #[cfg(target_os = "ios")]
+            let open = 0.;
+            #[cfg(not(target_os = "ios"))]
             let open = self
                 .edit
                 .as_ref()
@@ -3569,6 +3752,9 @@ impl Render for QuickView {
                 let (header, foot) = (self.header(w, cx), self.foot(width, w, cx));
                 layer(1. - open, header, foot)
             });
+            #[cfg(target_os = "ios")]
+            let edit: Option<Div> = None;
+            #[cfg(not(target_os = "ios"))]
             let edit = (open > 0.).then(|| {
                 let (header, foot) = (self.edit_header(cx), self.edit_foot(width, cx));
                 layer(open, header, foot)
@@ -3662,7 +3848,11 @@ impl Render for QuickView {
                                 w.prevent_default();
                             }
                             if !view.is_fingered(cx)
-                                && skaera::widgets::picture::reveals_controls(event, w, view.put_away)
+                                && skaera::widgets::picture::reveals_controls(
+                                    event,
+                                    w,
+                                    view.put_away,
+                                )
                             {
                                 view.tapped = None;
                                 view.put_away = None;
@@ -3747,7 +3937,7 @@ impl Render for QuickView {
                     // The second of two taps that opened it isn't for it.
                     if event.click_count == 2
                         && !view.flight.is_opening()
-                        && view.edit.is_none()
+                        && !view.editing()
                         && view.page.item.kind() == "video"
                         && !view.zoom.is_in()
                     {
@@ -3809,9 +3999,12 @@ impl Render for QuickView {
                         return;
                     }
                     // A tap on the picture shows the controls, or puts them away.
-                    let in_use = view.edit.is_some() || view.finds();
+                    let in_use = view.editing() || view.finds();
                     let hides = !in_use && (view.touch || view.page.is_picture());
-                    if still && hides && (view.page.is_picture() || view.page.item.kind() == "video") {
+                    if still
+                        && hides
+                        && (view.page.is_picture() || view.page.item.kind() == "video")
+                    {
                         view.tap_media(event.position, pressed, w, cx);
                     } else if still && hides && view.controls.to() > 0. {
                         view.put_away = Some(event.position);
@@ -3863,5 +4056,44 @@ impl Render for QuickView {
             .children(saying)
             .children(controls)
             .children(self.settings_popover(cx))
+    }
+}
+
+impl Browser {
+    /// The quick view, covering the window. It opens and closes by itself.
+    pub(crate) fn quick_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let quick = self.quick.clone()?;
+        let (phone, touch, keyboard) = (self.phone, self.touch, self.keyboard);
+        quick.update(cx, |quick, cx| {
+            (quick.phone, quick.touch, quick.keyboard) = (phone, touch, keyboard);
+            // On its way back, the folder under it can be used already.
+            let quick = motion::layer(cx.entity()).inert(quick.is_closing());
+            let place = div().absolute().inset_0().child(quick);
+            Some(place.into_any_element())
+        })
+    }
+
+    pub(crate) fn present_quick(
+        &mut self,
+        item: Item,
+        beside: [Option<Item>; 2],
+        from: Option<Origin>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = self.quick.take();
+        let (browser, ring) = (cx.entity().downgrade(), self.ring.clone());
+        let quick = cx.new(|cx| {
+            let mut view = QuickView::new(browser, ring, item, beside, from, w, cx);
+            if let Some(gone) = &open {
+                view.turn_back(gone.read(cx));
+            }
+            view
+        });
+        if let Some(gone) = open {
+            gone.update(cx, |gone, cx| gone.drop_pictures(cx));
+        }
+        quick.read(cx).focus.clone().focus(w);
+        self.quick = Some(quick);
     }
 }

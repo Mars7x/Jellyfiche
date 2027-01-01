@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           repository: Mars7x/Skaera
-          ref: db46b26cf7c608b5a4521c69a9def736884b96eb
+          ref: 74025da829e50e1d7bce08414cd7028677dc8012
           path: skaera
           persist-credentials: false
       - name: Build and package
@@ -65,7 +65,9 @@ jobs:
           cp packaging/ios/Icon.xcassets/AppIcon.appiconset/Jellyfiche.png "$home/Documents/Jellyfiche.png"
           cp tests/fixtures/poster-black-start.mp4 "$home/Documents/Clip.mp4"
           cp tests/fixtures/white.heic "$home/Documents/Photo.heic"
-          for view in browse documents preview=Jellyfiche.png preview=Notes.txt preview=Photo.heic preview=Clip.mp4 recent; do
+          cp crates/jellyfiche-core/tests/fixtures/locked.pdf "$home/Documents/Locked.pdf"
+          printf 'City,Country\nToronto,Canada\n' > "$home/Documents/Cities.csv"
+          for view in browse documents preview=Jellyfiche.png preview=Notes.txt preview=Photo.heic preview=Clip.mp4 preview=Cities.csv preview=Locked.pdf recent; do
             if [[ "$view" == documents ]]; then xcrun simctl ui "$phone" appearance dark; fi
             xcrun simctl launch --terminate-running-process --stderr="$PWD/out/$view.log" "$phone" "$app" "--$view"
             sleep 8
@@ -75,6 +77,11 @@ jobs:
           done
           test -f "$home/Library/Application Support/smoke.ok"
           grep -q "Quick Look decoded a video frame" out/preview=Clip.mp4.log
+          grep -q "Quick Look rendered table" out/preview=Cities.csv.log
+          grep -q "Quick Look rendered password" out/preview=Locked.pdf.log
+          grep -q "Quick Look rendered text" out/preview=Notes.txt.log
+          grep -q "Quick Look rendered picture" out/preview=Jellyfiche.png.log
+          grep -q "Quick Look rendered picture" out/preview=Photo.heic.log
           xcrun swift packaging/ios/check-track.swift out/pictures/preview=Clip.mp4.png out/pictures/preview=Jellyfiche.png.png
           grep -q "Photo.heic" "$home/Library/Application Support/Browser.json"
           grep -q "Notes.txt" "$home/Library/Application Support/Browser.json"

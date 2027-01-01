@@ -12,7 +12,6 @@ fn main() {
             "CoreVideo",
             "CoreImage",
             "ImageIO",
-            "PDFKit",
             "UIKit",
         ] {
             println!("cargo:rustc-link-lib=framework={framework}");

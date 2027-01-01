@@ -288,22 +288,7 @@ fn installed_system(
 }
 /// A volume's size as GNOME names unlabelled volumes: decimal units, whole
 /// numbers from 10 up ("512 GB"), one decimal below ("2.5 TB").
-pub fn volume_size(bytes: u64) -> String {
-    let mut value = bytes as f64;
-    let mut unit = "bytes";
-    for next in ["kB", "MB", "GB", "TB", "PB"] {
-        if value < 1000. {
-            break;
-        }
-        value /= 1000.;
-        unit = next;
-    }
-    if unit == "bytes" || value >= 10. {
-        format!("{} {unit}", value.round())
-    } else {
-        format!("{value:.1} {unit}")
-    }
-}
+pub use crate::names::volume_size;
 /// Where desktops show mounted drives to people: their own folder under
 /// /run/media, or /media.
 fn user_visible(mount: &std::path::Path) -> bool {

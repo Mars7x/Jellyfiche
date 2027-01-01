@@ -3,10 +3,10 @@
 //! listing the places, and a folder opened from it fills the window, with a
 //! back button, its name centred in the header, and a field to search it.
 use super::*;
-use skaera::widgets::motion::crossfade;
-use skaera::widgets::navigation::{PageTransition, page_title};
-use skaera::widgets::style::radius;
 use skaera::widgets::ActionBar;
+use skaera::widgets::motion::crossfade;
+use skaera::widgets::navigation::PageTransition;
+use skaera::widgets::style::radius;
 
 /// The page a slide leaves: drawn from what it showed, as it was.
 pub(crate) enum OldPage {
@@ -346,23 +346,7 @@ impl Browser {
             end.extend(self.csd_buttons(true, caps, w, cx));
         }
         let style = cx.global::<skaera::widgets::Style>().clone();
-        // Never narrower than what's in them: a long title is what gives way.
-        let side = || div().flex_1().h_full().flex().items_center();
-        bar.child(side().children(start))
-            .child(
-                // The page's name; the header around it moves the window.
-                div()
-                    .id("phone-drag")
-                    .debug_selector(|| "phone-drag".into())
-                    .flex_shrink()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(page_title("page-title", head.title, &style)),
-            )
-            .child(side().justify_end().children(end))
+        crate::phone::header(bar, start, head.title, end, &style)
     }
 
     /// Back in the mobile header,
@@ -421,17 +405,7 @@ impl Browser {
         let field = match typing {
             Some(field) => {
                 let style = cx.global::<skaera::widgets::Style>().clone();
-                div()
-                    .debug_selector(|| "page-search".into())
-                    .flex_none()
-                    .child(
-                        div().debug_selector(|| "search-input".into()).child(
-                            SearchEntry::new("search-entry", field)
-                                .touch(self.touch)
-                                .build(&style, cx),
-                        ),
-                    )
-                    .into_any_element()
+                crate::phone::search(field, self.touch, &style, cx)
             }
             None => div()
                 .id("page-search")
@@ -595,10 +569,20 @@ impl Browser {
         // bar: the one shown filled where it is.
         let switcher = (!self.select).then(|| {
             let browser = cx.entity().downgrade();
-            crate::phone::tabs(self.recent_shown(), recent, self.touch, cx.global(), move |recent, w, cx| {
-                let cmd = if recent { Cmd::ShowRecent } else { Cmd::BrowseTab };
-                let _ = browser.update(cx, |s, cx| s.dispatch(cmd, w, cx));
-            })
+            crate::phone::tabs(
+                self.recent_shown(),
+                recent,
+                self.touch,
+                cx.global(),
+                move |recent, w, cx| {
+                    let cmd = if recent {
+                        Cmd::ShowRecent
+                    } else {
+                        Cmd::BrowseTab
+                    };
+                    let _ = browser.update(cx, |s, cx| s.dispatch(cmd, w, cx));
+                },
+            )
         });
         let bar = match switcher {
             Some(switcher) => switcher.into_any_element(),

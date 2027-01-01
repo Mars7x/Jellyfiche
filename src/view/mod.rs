@@ -35,7 +35,8 @@ pub(crate) use drag::DropTarget;
 pub(crate) use drag::SPRING_DELAY;
 pub(crate) use drag::SpringTarget;
 pub(crate) use recent::RecentMotion;
-pub(crate) use scroll::Scroll;
+mod common;
+pub(crate) use common::{Scroll, caption, caption_suffix, kind, properties_title, type_label};
 pub(crate) use settings::{FolderKind, FolderList, SettingsPage};
 #[cfg(all(test, feature = "ui-tests"))]
 pub(crate) use skaera::widgets::dialog::SHEET_GAP;
@@ -501,46 +502,6 @@ mod tray_tests {
             }
         }
     }
-}
-pub(crate) fn kind(e: &Entry) -> &'static str {
-    if e.directory {
-        "folder"
-    } else if e.link {
-        "link"
-    } else {
-        crate::file_types::icon(&crate::file_types::type_key(&e.name))
-    }
-}
-/// The name Properties shows: a sidebar folder, named by its full path,
-/// shows its own name (or "/" for the root).
-pub(crate) fn properties_title(e: &Entry) -> String {
-    let path = Path::new(&e.name);
-    if path.is_absolute() {
-        crate::names::folder(path)
-    } else {
-        label(&e.name)
-    }
-}
-pub(crate) fn type_label(entry: &Entry) -> String {
-    let key = crate::file_types::type_key(&entry.name);
-    if key == "FILE" && entry.link {
-        "LINK".into()
-    } else {
-        key
-    }
-}
-
-pub(crate) fn caption(entry: &Entry, show_extensions: bool) -> String {
-    if !show_extensions && !entry.directory {
-        return label(crate::file_types::stem(&entry.name));
-    }
-    label(&entry.name)
-}
-fn caption_suffix(entry: &Entry, show_extensions: bool) -> Option<String> {
-    if !show_extensions || entry.directory {
-        return None;
-    }
-    crate::file_types::extension(&entry.name).map(|ext| format!(".{}", label(ext)))
 }
 impl Render for DragBadge {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
