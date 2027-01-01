@@ -9,6 +9,7 @@
 mod archive_names;
 pub mod catalog;
 pub mod file_types;
+pub mod find;
 pub mod names;
 pub mod navigation;
 pub mod selection;
@@ -29,8 +30,6 @@ pub mod drag_motion;
 pub mod edited;
 #[cfg(not(target_os = "ios"))]
 pub mod extract;
-#[cfg(not(target_os = "ios"))]
-pub mod find;
 #[cfg(not(target_os = "ios"))]
 pub mod folder_preview;
 #[cfg(not(target_os = "ios"))]

@@ -44,3 +44,25 @@ pub(super) fn dark(cx: &skaera::App) -> skaera::widgets::Style {
     dark.text = white();
     dark
 }
+
+/// Keep the title centred even when only the close button is present.
+pub(super) fn title(w: &skaera::Window, width: f32, name: String, suffix: Option<&str>) -> String {
+    use skaera::FontWeight;
+    const NAME: f32 = 420.;
+    // Less the close button and as much on the other side, and what the
+    // button has beside its words: its padding and its arrow.
+    let room = width - 2. * (16. + 44. + 12.) - 2. * 28. - 22.;
+    let mut style = w.text_style();
+    style.font_weight = FontWeight::MEDIUM;
+    let size = skaera::widgets::text::BODY.px();
+    let mut runs = vec![style.to_run(name.len())];
+    w.text_system()
+        .line_wrapper(style.font(), size)
+        .truncate_line(
+            name.clone().into(),
+            px(room.clamp(40., NAME)),
+            &crate::design::caption_overflow(&name, suffix),
+            &mut runs,
+        )
+        .into()
+}

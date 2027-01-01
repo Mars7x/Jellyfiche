@@ -12,7 +12,7 @@ The preview is for iOS 15 and later. In [iOS builds](https://github.com/Mars7x/J
 
 ## Quick Look
 
-Tap a file from any location or Recent. Jellyfiche displays it in its own viewer. Use the filmstrip to change files, pinch to zoom a picture, or swipe down on the picture to close. The text reader, glass controls and colour scheme come from desktop Quick Look. The filmstrip, picture gestures and scrubber come from Skaera.
+Tap a file from any location or Recent. Jellyfiche displays it in its own viewer. Swipe horizontally to change files, pinch to zoom a picture, or swipe down on the picture to close. The text reader, glass controls and colour scheme come from desktop Quick Look. The pager, picture gestures and scrubber come from Skaera.
 
 For a consistent read, the viewer works on a temporary copy obtained through the file coordinator. Opening a large video can require a download and enough free space for a copy. PDFKit renders PDF pages, ImageIO handles additional image formats, and AVFoundation supplies audio and video frames. The interface stays inside Jellyfiche. Unsupported formats get an unavailable preview. Desktop archive browsing, editing, OCR, network mounts and Linux-specific codecs are outside this preview.
 

@@ -1,11 +1,11 @@
 //! Quick Look owns every preview, regardless of which location supplied the file.
 use super::*;
+mod find;
 use crate::playback::{self, Playback};
 use jellyfiche_core::file_types;
+use skaera::widgets::SearchEntry;
 use skaera::widgets::{
-    Button, ButtonSize,
-    filmstrip::{Filmstrip, Tile},
-    focus::Ring,
+    Button, ButtonRole, ButtonSize, Menu, MenuButton, MenuItem, Pager, PagerState,
     motion::Phase,
     picture::{PictureView, Swipe},
 };
@@ -67,14 +67,15 @@ fn prepare(source: Source, number: usize) -> Result<Page> {
 pub struct Viewer {
     pending: Option<(usize, usize)>,
     lines: Option<ListState>,
+    find: Option<find::Find>,
     player: Option<Playback>,
-    local: Option<PathBuf>,
+    recent: bool,
+    pager: PagerState,
+    positions: std::collections::HashMap<usize, (f64, bool)>,
     items: Vec<Place>,
     at: usize,
     page: Option<Page>,
     viewer: PictureView,
-    strip: Filmstrip,
-    ring: Ring,
 }
 impl Browser {
     pub fn player(&mut self) -> Option<&mut Playback> {
@@ -108,15 +109,10 @@ impl Browser {
         let Some(at) = items.iter().position(|v| v == &p) else {
             return;
         };
-        let local = self
-            .listing
-            .as_ref()
-            .filter(|_| !self.recent && p.root == 0)
-            .map(|l| l.grant.path.clone());
         self.quick = Some(Viewer {
+            recent: self.recent,
             items,
             at,
-            local,
             ..Default::default()
         });
         self.jump(at, 0, cx)
@@ -132,8 +128,12 @@ impl Browser {
         let Some(p) = q.items.get(i).cloned() else {
             return;
         };
+        if let Some(player) = &q.player {
+            q.positions.insert(q.at, player.position());
+        }
         q.at = i;
         q.lines = None;
+        q.find = None;
         q.player = None;
         q.page = None;
         q.viewer.change();
@@ -158,7 +158,7 @@ impl Browser {
                 }
             };
             if let Content::Media(path) = &page.content {
-                q.player = Playback::new(path).ok();
+                q.player = Playback::new(path, q.positions.get(&i).copied()).ok();
             }
             q.page = Some(page);
             s.library.opened(p);
@@ -183,6 +183,9 @@ impl Viewer {
             .items_center()
             .justify_center();
         let mut controls = 1.;
+        let mut overlay = None;
+        let mut pdf = None;
+        let mut text_file = false;
         if let Some(active) = &mut self.page {
             match &mut active.content {
                 Content::Picture(path) => {
@@ -213,8 +216,7 @@ impl Viewer {
                                             s.quick = None;
                                             cx.notify()
                                         }
-                                        Swipe::Next => s.jump(at + 1, 0, cx),
-                                        Swipe::Previous => s.jump(at.saturating_sub(1), 0, cx),
+                                        _ => {} // The horizontal pager owns file changes.
                                     });
                                 },
                             )
@@ -234,10 +236,10 @@ impl Viewer {
                                 .on_click(cx.listener(move |s, _, _, cx| s.jump(at, i, cx)))
                                 .build(style)
                         };
-                        page = page.child(
+                        pdf = Some(
                             glass(24.)
                                 .absolute()
-                                .bottom(px(84.))
+                                .bottom(px(16.))
                                 .flex()
                                 .items_center()
                                 .gap(px(6.))
@@ -259,10 +261,39 @@ impl Viewer {
                     }
                 }
                 Content::Media(_) if self.player.is_some() => {
-                    page = page.child(self.player.as_mut().unwrap().draw(w, style, cx))
+                    let player = self.player.as_mut().unwrap();
+                    let frame = player.frame(w);
+                    if player.video() {
+                        controls = self
+                            .viewer
+                            .frame(Phase::SHOWN, None, None, [0., 0.], w, cx)
+                            .controls;
+                        let owner = cx.entity().downgrade();
+                        page = page.child(
+                            self.viewer
+                                .immersive_surface(frame, move |swipe, _, cx| {
+                                    if swipe == Swipe::Dismiss {
+                                        let _ = owner.update(cx, |s, cx| {
+                                            s.quick = None;
+                                            cx.notify()
+                                        });
+                                    }
+                                })
+                                .absolute()
+                                .size_full(),
+                        );
+                    } else {
+                        page = page.child(frame)
+                    }
+                    if controls > 0. {
+                        overlay = Some(player.controls(w, style, cx).opacity(controls));
+                    }
                 }
                 Content::Text(lines) => {
+                    text_file = true;
                     let lines = lines.clone();
+                    let highlights = self.find.as_ref().map(|f| (f.matches.clone(), f.selected));
+                    let accent = style.accent;
                     let state = self.lines.get_or_insert_with(|| {
                         ListState::new(
                             lines.count() + usize::from(lines.cut),
@@ -271,27 +302,22 @@ impl Viewer {
                         )
                     });
                     page = page.child(
-                        div()
-                            .absolute()
-                            .top(px(64.))
-                            .bottom(px(80.))
-                            .w_full()
-                            .child(
-                                list(state.clone(), move |i, _, _| {
-                                    let block = if i < lines.count() {
-                                        lines.block(i)
-                                    } else {
-                                        "Preview truncated".into()
-                                    };
-                                    div()
-                                        .w_full()
-                                        .px(px(16.))
-                                        .line_height(px(22.))
-                                        .child(block)
-                                        .into_any_element()
-                                })
-                                .size_full(),
-                            ),
+                        div().absolute().top(px(64.)).bottom_0().w_full().child(
+                            list(state.clone(), move |i, _, _| {
+                                let block = if i < lines.count() {
+                                    lines.block(i)
+                                } else {
+                                    "Preview truncated".into()
+                                };
+                                div()
+                                    .w_full()
+                                    .px(px(16.))
+                                    .line_height(px(22.))
+                                    .child(find::highlight(block, i, &highlights, accent))
+                                    .into_any_element()
+                            })
+                            .size_full(),
+                        ),
                     );
                 }
                 _ => page = page.child("No preview available"),
@@ -299,97 +325,196 @@ impl Viewer {
         } else {
             page = page.child("Opening…")
         }
-        if controls > 0. {
+        let width = f32::from(w.viewport_size().width);
+        self.pager.ends(Some(at), Some(self.items.len() - 1 - at));
+        if !self.viewer.zoomed() {
             let owner = cx.entity().downgrade();
-            let strip = self.strip.build(
-                self.at,
-                self.items.len(),
-                true,
-                style,
-                &self.ring,
-                |i| {
-                    let p = &self.items[i];
-                    let key = file_types::type_key(p.name().as_ref());
-                    let thumbnail = if i == at
-                        && let Some(Page {
-                            content: Content::Picture(path),
-                            ..
-                        }) = &self.page
-                    {
-                        img(path.clone())
-                            .size_full()
-                            .object_fit(ObjectFit::Cover)
-                            .into_any_element()
-                    } else if let Some(dir) = &self.local
-                        && supported(&key)
-                    {
-                        img(dir.join(p.relative.file_name().unwrap()))
-                            .size_full()
-                            .object_fit(ObjectFit::Cover)
-                            .into_any_element()
-                    } else {
-                        let (fill, ink) = design::fallback_colours(&key);
-                        div()
-                            .size_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(fill)
-                            .child(
-                                skaera::widgets::icon(file_types::icon(&key), 22.).text_color(ink),
-                            )
-                            .into_any_element()
-                    };
-                    Tile {
-                        label: p.name(),
-                        thumbnail,
-                        duration: None,
-                    }
-                },
-                move |i, _, cx| {
+            let mut pager = Pager::new("quick-pager", &self.pager)
+                .page(0, page)
+                .on_turn(move |by, _, cx| {
                     let _ = owner.update(cx, |s, cx| {
-                        if s.quick.as_ref().is_some_and(|q| q.at != i) {
-                            s.jump(i, 0, cx)
+                        if let Some(q) = &s.quick {
+                            if let Some(i) = q.at.checked_add_signed(*by as isize) {
+                                s.jump(i, 0, cx)
+                            }
                         }
                     });
-                },
-                w,
-                cx,
-            );
-            page = page
-                .child(
-                    surface::seen(24., controls)
-                        .absolute()
-                        .top(px(8.))
-                        .left(px(12.))
-                        .right(px(12.))
-                        .opacity(controls)
+                });
+            if self.pager.is_moving() {
+                for by in [-1i32, 1] {
+                    let Some(item) = at
+                        .checked_add_signed(by as isize)
+                        .and_then(|i| self.items.get(i))
+                    else {
+                        continue;
+                    };
+                    // A provider may need to download its data. Only open it once the swipe lands.
+                    let key = file_types::type_key(item.name().as_ref());
+                    let neighbour = div()
+                        .size_full()
                         .flex()
+                        .flex_col()
                         .items_center()
-                        .pl(px(16.))
-                        .child(design::filename_caption(place.name(), true, None, 0.))
-                        .child(
-                            Button::new("close-photo")
-                                .size(ButtonSize::Icon)
-                                .mobile_header()
-                                .icon("window-close")
-                                .label("Close")
-                                .touch(true)
-                                .on_click(cx.listener(|s, _, _, cx| {
-                                    s.quick = None;
-                                    cx.notify()
-                                }))
-                                .build(style),
-                        ),
-                )
+                        .justify_center()
+                        .gap(px(12.))
+                        .child(design::icon(file_types::icon(&key), 44.))
+                        .child(item.name());
+                    pager = pager.page(by, neighbour);
+                }
+            }
+            page = div()
+                .relative()
+                .size_full()
+                .flex()
+                .justify_center()
+                .bg(rgb(0))
+                .text_color(rgb(0xffffff))
+                .font_family(style.font.clone())
+                .child(pager.build(w));
+        } else {
+            self.pager.rest()
+        }
+        page = page.children(overlay).children(pdf);
+        if controls > 0. {
+            let owner = cx.entity().downgrade();
+            let p = place.clone();
+            let mut menu = Menu::new();
+            for (id, label) in [
+                ("copy", "Copy"),
+                ("move", "Move"),
+                ("rename", "Rename"),
+                ("delete", "Delete"),
+            ] {
+                if id != "copy" && self.recent {
+                    continue;
+                }
+                let owner = owner.clone();
+                let p = p.clone();
+                menu = menu.item(MenuItem::new(id, label).on_activate(move |_, cx| {
+                    let _ = owner.update(cx, |s, cx| {
+                        if s.busy {
+                            return;
+                        }
+                        let inode = s
+                            .listing
+                            .as_ref()
+                            .and_then(|l| {
+                                l.entries
+                                    .iter()
+                                    .find(|e| Some(e.name.as_os_str()) == p.relative.file_name())
+                            })
+                            .map(|e| e.inode);
+                        s.quick = None;
+                        match id {
+                            "copy" | "move" => s.clipboard = Some((p.clone(), id == "move")),
+                            "rename" => s.begin(Edit::Rename(p.clone()), cx),
+                            "delete" => {
+                                if let Some(ino) = inode {
+                                    s.begin(Edit::Delete(p.clone(), ino), cx)
+                                }
+                            }
+                            _ => {}
+                        }
+                        cx.notify()
+                    });
+                }));
+            }
+            let name = names::label(file_types::stem(
+                place.relative.file_name().unwrap_or_default(),
+            ));
+            let title = surface::title(w, width, name, None);
+            let named = MenuButton::new("quick-name")
+                .label(title)
+                .role(ButtonRole::Flat)
+                .pill()
+                .touch(true)
+                .menu(menu)
+                .build(style, w, cx)
+                .h(px(42.));
+            let finding = self.find.is_some();
+            let close = Button::new("quick-close")
+                .flat()
+                .circular()
+                .pill()
+                .size(ButtonSize::Large)
+                .icon("window-close")
+                .label(if finding { "Close find" } else { "Close" })
+                .on_click(cx.listener(|s, _, _, cx| {
+                    if let Some(q) = s.quick.as_mut()
+                        && q.find.take().is_none()
+                    {
+                        s.quick = None;
+                    }
+                    cx.notify()
+                }))
+                .build(style)
+                .size(px(42.));
+            let header = div()
+                .absolute()
+                .top_0()
+                .w_full()
+                .h(px(64.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .opacity(controls)
+                .when(!finding, |d| {
+                    d.child(glass(22.).h(px(44.)).flex().items_center().child(named))
+                })
+                .when(text_file && !finding, |d| {
+                    d.child(
+                        glass(22.)
+                            .absolute()
+                            .left(px(16.))
+                            .size(px(44.))
+                            .flex()
+                            .justify_center()
+                            .items_center()
+                            .child(
+                                Button::new("quick-find")
+                                    .flat()
+                                    .circular()
+                                    .pill()
+                                    .size(ButtonSize::Large)
+                                    .icon("system-search")
+                                    .label("Find")
+                                    .on_click(cx.listener(|s, _, w, cx| {
+                                        if let Some(q) = s.quick.as_mut() {
+                                            q.find = Some(find::Find::new(w, cx));
+                                            cx.notify()
+                                        }
+                                    }))
+                                    .build(style)
+                                    .size(px(42.)),
+                            ),
+                    )
+                })
+                .when_some(self.find.as_ref(), |d, f| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .left(px(16.))
+                            .right(px(70.))
+                            .flex()
+                            .items_center()
+                            .child(div().flex_1().min_w_0().child(
+                                SearchEntry::new("quick-search", f.field.clone()).build(style, cx),
+                            ))
+                            .child(f.turn_button(false, style, cx))
+                            .child(f.turn_button(true, style, cx)),
+                    )
+                })
                 .child(
-                    div()
+                    glass(22.)
                         .absolute()
-                        .bottom(px(8.))
-                        .w_full()
-                        .opacity(controls)
-                        .child(strip),
+                        .right(px(16.))
+                        .size(px(44.))
+                        .flex()
+                        .justify_center()
+                        .items_center()
+                        .child(close),
                 );
+            page = page.child(header);
         }
         page
     }

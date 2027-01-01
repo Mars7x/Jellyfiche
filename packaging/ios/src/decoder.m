@@ -57,6 +57,7 @@ NSInteger jf_render(const char *path, const char *destination, NSInteger page) {
 @property(nonatomic,strong) AVPlayerItemVideoOutput *output;
 @property(nonatomic,strong) CIContext *context;
 @property(nonatomic) CGAffineTransform transform;
+@property(nonatomic) float rate;
 @end
 @implementation JFPlayback
 @end
@@ -67,6 +68,7 @@ void *jf_open(const char *path) {
     session.output = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:nil];
     [item addOutput:session.output];
     session.player = [AVPlayer playerWithPlayerItem:item];
+    session.rate=1;
     [session.player play];
     return (__bridge_retained void *)session;
 }
@@ -74,10 +76,15 @@ void jf_close(void *ptr){
     JFPlayback *session = (__bridge_transfer JFPlayback *)ptr;
     [session.player pause];
 }
+void jf_rate(void *ptr,float rate) {
+    JFPlayback *session = (__bridge JFPlayback *)ptr;
+    session.rate = rate;
+    if (session.player.rate != 0) session.player.rate = rate;
+}
 void jf_seek(void *ptr,double time, bool play){
     AVPlayer *player = ((__bridge JFPlayback *)ptr).player;
     if (time>=0) [player seekToTime:CMTimeMakeWithSeconds(time,600) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
-    if (play) [player play]; else [player pause];
+    if (play) player.rate = ((__bridge JFPlayback *)ptr).rate; else [player pause];
 }
 // Pixels belong to the caller. Bound both output dimensions to the supplied edge.
 int jf_frame(void *ptr, uint8_t *pixels, int edge, int *width, int *height, double *position, double *duration) {

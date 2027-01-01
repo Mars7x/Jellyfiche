@@ -1,7 +1,7 @@
 //! AVFoundation supplies frames. Jellyfiche owns playback, gestures and drawing.
 use super::*;
 use skaera::widgets::{
-    Button,
+    Button, Menu, MenuButton, MenuItem,
     motion::{self, Fade},
     scrub::{self, Scrub},
 };
@@ -16,6 +16,7 @@ use std::{
 unsafe extern "C" {
     fn jf_render(path: *const c_char, to: *const c_char, page: isize) -> isize;
     fn jf_open(path: *const c_char) -> *mut c_void;
+    fn jf_rate(session: *mut c_void, rate: f32);
     fn jf_close(session: *mut c_void);
     fn jf_seek(session: *mut c_void, seconds: f64, play: bool);
     fn jf_frame(
@@ -42,6 +43,8 @@ const FRAME: f64 = 1. / 30.;
 pub struct Playback {
     session: NonNull<c_void>,
     playing: bool,
+    rate: f32,
+    video: bool,
     failed: bool,
     pixels: Vec<u8>,
     image: Option<Arc<RenderImage>>,
@@ -60,14 +63,19 @@ impl Drop for Playback {
     }
 }
 impl Playback {
-    pub fn new(path: &std::path::Path) -> Result<Self> {
+    pub fn new(path: &std::path::Path, restore: Option<(f64, bool)>) -> Result<Self> {
+        let video = jellyfiche_core::file_types::icon(&jellyfiche_core::file_types::type_key(
+            path.file_name().unwrap_or_default(),
+        )) == "video";
         let path = CString::new(path.as_os_str().as_encoded_bytes())?;
         // SAFETY: jf_open reads this path before returning its retained session.
         let session =
             NonNull::new(unsafe { jf_open(path.as_ptr()) }).context("Cannot play this file")?;
-        Ok(Self {
+        let mut player = Self {
             session,
-            playing: true,
+            playing: restore.is_none_or(|(_, playing)| playing),
+            rate: 1.,
+            video,
             failed: false,
             pixels: vec![0; EDGE * EDGE * 4],
             image: None,
@@ -78,7 +86,17 @@ impl Playback {
             finger: (0., 0.),
             origin: 0.,
             width: 1.,
-        })
+        };
+        if let Some((at, _)) = restore {
+            player.seek(at)
+        }
+        Ok(player)
+    }
+    pub fn position(&self) -> (f64, bool) {
+        (self.bar.at(), self.playing)
+    }
+    pub fn video(&self) -> bool {
+        self.video
     }
     fn seek(&mut self, at: f64) {
         // A paused seek completes asynchronously. Don't keep the window animating
@@ -138,7 +156,7 @@ impl Playback {
         }
     }
 
-    pub fn draw(&mut self, w: &mut Window, style: &Style, cx: &mut Context<Browser>) -> Div {
+    pub fn frame(&mut self, w: &mut Window) -> Div {
         self.update(w);
         let mut surface = div()
             .size_full()
@@ -157,8 +175,20 @@ impl Playback {
                     .object_fit(ObjectFit::Contain),
             )
         }
+        surface
+    }
+    pub fn controls(&mut self, w: &mut Window, style: &Style, cx: &mut Context<Browser>) -> Div {
+        if self.failed {
+            return div();
+        }
         let button = |id, label, symbol: &'static str, delta: i32| {
-            let (edge, size) = if delta == 0 { (80., 32.) } else { (56., 26.) };
+            let (edge, size) = if self.video {
+                (68., 30.)
+            } else if delta == 0 {
+                (80., 32.)
+            } else {
+                (56., 26.)
+            };
             Button::new(id)
                 .circular()
                 .pill()
@@ -269,35 +299,92 @@ impl Playback {
                     cx.notify()
                 }
             }));
-        surface
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(20.))
-                    .child(button("quick-back", "Back 10 seconds", "ten-back", -10))
-                    .child(button(
-                        "quick-play",
-                        if self.playing { "Pause" } else { "Play" },
-                        if self.playing { "pause" } else { "play" },
-                        0,
-                    ))
-                    .child(button("quick-on", "Forward 10 seconds", "ten-on", 10)),
-            )
-            .child(
-                super::quick::glass(26.)
-                    .absolute()
-                    .bottom(px(80.))
-                    .left(px(14.))
-                    .right(px(14.))
-                    .px(px(14.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .text_size(px(12.))
-                    .child(scrub::clock(self.bar.at(), FRAME, false))
-                    .child(bar)
-                    .child(scrub::clock(self.length, FRAME, false)),
-            )
+        let mut settings = Menu::new();
+        for (id, rate) in [
+            ("half", 0.5f32),
+            ("normal", 1.),
+            ("quarter", 1.25),
+            ("faster", 1.5),
+            ("double", 2.),
+        ] {
+            let owner = cx.entity().downgrade();
+            let label = if self.rate == rate {
+                format!("✓  {rate}×")
+            } else {
+                format!("{rate}×")
+            };
+            settings = settings.item(MenuItem::new(id, label).on_activate(move |_, cx| {
+                let _ = owner.update(cx, |s, cx| {
+                    if let Some(p) = s.player() {
+                        p.rate = rate;
+                        // SAFETY: the session is retained for the lifetime of the player.
+                        unsafe { jf_rate(p.session.as_ptr(), rate) }
+                        cx.notify()
+                    }
+                });
+            }));
+        }
+        let playing = button(
+            "quick-play",
+            if self.playing { "Pause" } else { "Play" },
+            if self.playing { "pause" } else { "play" },
+            0,
+        );
+        let buttons = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(24.))
+            .when(!self.video, |row| {
+                row.child(button("quick-back", "Back 10 seconds", "ten-back", -10))
+            })
+            .child(playing)
+            .when(!self.video, |row| {
+                row.child(button("quick-on", "Forward 10 seconds", "ten-on", 10))
+            });
+        let speed = MenuButton::new("quick-settings")
+            .icon("sliders")
+            .label("Playback speed")
+            .touch(true)
+            .menu(settings)
+            .build(style, w, cx);
+        let time = |value: String| {
+            div()
+                .flex_none()
+                .text_size(px(13.))
+                .font_weight(skaera::FontWeight::MEDIUM)
+                .child(value)
+        };
+        let mut overlay = div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center();
+        if !self.bar.held() {
+            overlay = overlay.child(buttons.when(!self.video, |b| b.absolute().bottom(px(16.))));
+        }
+        overlay.child(
+            super::quick::glass(26.)
+                .absolute()
+                .bottom(px(if self.video { 12. } else { 108. }))
+                .left(px(12.))
+                .right(px(12.))
+                .h(px(52.))
+                .pl(px(20.))
+                .pr(px(4.))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(time(scrub::clock(self.bar.at(), FRAME, false)))
+                .child(bar)
+                .when(self.length < 3600., |d| {
+                    d.child(time(format!(
+                        "-{}",
+                        scrub::clock((self.length - self.bar.at()).max(0.), FRAME, false)
+                    )))
+                })
+                .child(speed),
+        )
     }
 }

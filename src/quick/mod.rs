@@ -79,8 +79,6 @@ const LINKS: usize = 1 << 20;
 const EDGE: f32 = 28.;
 /// A glass button within its rim: what lights fills it.
 const INSIDE: f32 = 42.;
-/// The most of a file's name the header has.
-const NAME: f32 = 420.;
 /// What a song and who it's by take, under its cover.
 const NAMES: f32 = 72.;
 /// How many parts of a sound its bar knows of.
@@ -2560,22 +2558,7 @@ impl QuickView {
         let suffix = crate::file_types::extension(&entry.name)
             .filter(|_| !self.phone)
             .map(|extension| format!(".{}", label(extension)));
-        // Less the close button and as much on the other side, and what the
-        // button has beside its words: its padding and its arrow.
-        let room = self.room.width - 2. * (16. + 44. + 12.) - 2. * 28. - 22.;
-        let mut style = w.text_style();
-        style.font_weight = FontWeight::MEDIUM;
-        let size = skaera::widgets::text::BODY.px();
-        let mut runs = vec![style.to_run(name.len())];
-        w.text_system()
-            .line_wrapper(style.font(), size)
-            .truncate_line(
-                name.clone().into(),
-                px(room.clamp(40., NAME)),
-                &crate::design::caption_overflow(&name, suffix.as_deref()),
-                &mut runs,
-            )
-            .into()
+        glass::title(w,self.room.width,name,suffix.as_deref())
     }
     /// A file's name on glass: its menu's button, for the one that shows.
     fn title_pill(&self, page: &Page, shows: bool, w: &Window, cx: &mut Context<Self>) -> Div {
