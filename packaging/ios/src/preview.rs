@@ -5,6 +5,12 @@ use skaera::{
     ClipboardItem, Div, Pixels, Point, Window, div,
     widgets::{Menu, MenuItem, PopoverMenu},
 };
+pub struct Frame {
+    pub origin: quick::Origin,
+    pub image: Option<std::sync::Arc<skaera::RenderImage>>,
+}
+pub type Frames = Rc<std::cell::RefCell<std::collections::HashMap<Place, Frame>>>;
+
 #[derive(Clone)]
 pub enum Cmd {
     Close,
@@ -34,6 +40,15 @@ impl Browser {
         };
         cx.notify();
     }
+    pub fn current_preview(&self) -> Option<Place> {
+        Some(self.previews.items.as_ref()?.item(self.previews.at)?.0)
+    }
+    pub(super) fn preview_origin(&self) -> Option<quick::Origin> {
+        let frame = self.frames.borrow().get(&self.current_preview()?)?.origin;
+        let viewport = self.scroll.0.borrow().base_handle.bounds();
+        let visible = frame.bounds.intersect(&viewport).size.height;
+        (visible > frame.bounds.size.height * 0.5).then_some(frame)
+    }
     fn next_file(&self, at: usize, by: i32) -> Option<usize> {
         let files = self.previews.items.as_ref()?;
         jellyfiche_core::catalog::next_file(at, by, false, |i| files.entry(i))
@@ -48,7 +63,11 @@ impl Browser {
             path: PathBuf::from(place.root.to_string()).join(&place.relative),
             entry,
             fixed: true,
-            small: None,
+            small: self
+                .frames
+                .borrow()
+                .get(&place)
+                .and_then(|f| f.image.clone()),
             leads: None,
             source,
         })
@@ -69,7 +88,7 @@ impl Browser {
         if let Some(view) = self.quick.clone().filter(|v| !v.read(cx).is_closing()) {
             view.update(cx, |v, cx| v.show(item, beside, by, slides, w, cx));
         } else {
-            self.present_quick(item, beside, None, w, cx)
+            self.present_quick(item, beside, self.preview_origin(), w, cx)
         }
     }
     pub fn update_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -89,8 +108,9 @@ impl Browser {
             return;
         };
         self.previews.menu = None;
+        let into = self.preview_origin();
         match cmd {
-            Cmd::Close => view.update(cx, |v, cx| v.close(None, cx)),
+            Cmd::Close => view.update(cx, |v, cx| v.close(into, cx)),
             Cmd::QuickStep(by) | Cmd::QuickTurn(by) => {
                 if let Some(at) = self.next_file(self.previews.at, by) {
                     self.show_preview(at, by, matches!(cmd, Cmd::QuickStep(_)), w, cx)
@@ -107,7 +127,7 @@ impl Browser {
                 else {
                     return;
                 };
-                view.update(cx, |v, cx| v.close(None, cx));
+                view.update(cx, |v, cx| v.close(into, cx));
                 self.file_action(id, place, entry.inode, cx)
             }
         }

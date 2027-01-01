@@ -66,13 +66,14 @@ jobs:
           cp packaging/ios/Icon.xcassets/AppIcon.appiconset/Jellyfiche.png "$home/Documents/Jellyfiche.png"
           cp tests/fixtures/poster-black-start.mp4 "$home/Documents/Clip.mp4"
           cp tests/fixtures/white.heic "$home/Documents/Photo.heic"
+          cp tests/fixtures/preview.pdf "$home/Documents/Preview.pdf"
           cp crates/jellyfiche-core/tests/fixtures/locked.pdf "$home/Documents/Locked.pdf"
           printf 'City,Country\nToronto,Canada\n' > "$home/Documents/Cities.csv"
           # Reuse the pinned Skaera XCTest harness with the Jellyfiche scenarios.
           cp -R ../skaera/examples/ios/Taps.xcodeproj out/
           cp packaging/ios/Taps.swift out/
-          TEST_RUNNER_PICTURES="$PWD/out/pictures" xcodebuild test -project out/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath out/xcode
-          for view in browse about settings privacy documents navigation preview=Jellyfiche.png preview=Notes.txt preview=Photo.heic preview=Clip.mp4 preview=Cities.csv preview=Locked.pdf recent; do
+          TEST_RUNNER_PICTURES="$PWD/out/pictures" xcodebuild test -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -project out/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath out/xcode
+          for view in browse about settings privacy documents navigation flight preview=Preview.pdf preview=Jellyfiche.png preview=Notes.txt preview=Photo.heic preview=Clip.mp4 preview=Cities.csv preview=Locked.pdf recent; do
             if [[ "$view" == documents ]]; then xcrun simctl ui "$phone" appearance dark; fi
             xcrun simctl launch --terminate-running-process --stderr="$PWD/out/$view.log" "$phone" "$app" "--$view"
             sleep 8
@@ -81,7 +82,9 @@ jobs:
             xcrun simctl spawn "$phone" launchctl list | grep "$app"
           done
           test -f "$home/Library/Application Support/smoke.ok"
-          for format in PNG HEIC MP4; do
+          grep -q "Thumbnail survived Quick Look" out/flight.log
+          grep -q "Quick Look rendered PDF page" out/preview=Preview.pdf.log
+          for format in PNG HEIC MP4 PDF; do
             grep -q "Thumbnail ready $format" out/documents.log
           done
           grep -q "Navigation round trip complete" out/navigation.log

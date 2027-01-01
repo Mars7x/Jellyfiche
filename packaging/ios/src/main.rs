@@ -74,6 +74,7 @@ struct Browser {
     _watch: Subscription,
     quick: Option<Entity<quick::QuickView>>,
     previews: preview::Session,
+    frames: preview::Frames,
     keyboard: bool,
     fingered: bool,
     phone: bool,
@@ -128,6 +129,7 @@ impl Browser {
             busy: false,
             message,
             quick: None,
+            frames: Default::default(),
             previews: Default::default(),
             keyboard: false,
             fingered: true,
@@ -204,6 +206,59 @@ impl Browser {
             }
             Ok(())
         })
+    }
+
+    #[cfg(target_abi = "sim")]
+    fn check_flight(&mut self, window: skaera::AnyWindowHandle, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let mut before = None;
+            for step in 0..3 {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(if step == 0 {
+                        2500
+                    } else {
+                        1400
+                    }))
+                    .await;
+                cx.update_window(window, |_, w, cx| {
+                    this.update(cx, |s, cx| {
+                        let files = s.visible(cx).unwrap();
+                        let at = files.position("Jellyfiche.png").unwrap();
+                        let place = files.item(at).unwrap().0;
+                        let image = s
+                            .frames
+                            .borrow()
+                            .get(&place)
+                            .and_then(|f| f.image.clone())
+                            .expect("Visible thumbnail");
+                        if let Some(old) = &before {
+                            assert!(
+                                std::sync::Arc::ptr_eq(old, &image),
+                                "Thumbnail was reloaded"
+                            );
+                        }
+                        match step {
+                            0 => {
+                                before = Some(image);
+                                s.open(files, at, cx);
+                            }
+                            1 => {
+                                assert!(s.preview_origin().is_some());
+                                assert!(!s.quick.as_ref().unwrap().read(cx).is_opening());
+                                s.dispatch(Cmd::Close, w, cx);
+                            }
+                            _ => {
+                                assert!(s.quick.as_ref().is_none_or(|v| v.read(cx).is_gone()));
+                                eprintln!("Thumbnail survived Quick Look");
+                            }
+                        }
+                    })
+                    .unwrap()
+                })
+                .unwrap();
+            }
+        })
+        .detach();
     }
 
     #[cfg(target_abi = "sim")]
@@ -599,6 +654,11 @@ fn main() {
                     #[cfg(target_abi = "sim")]
                     if std::env::args().any(|s| s == "--navigation") {
                         browser.check_navigation(_window.window_handle(), cx);
+                    }
+                    #[cfg(target_abi = "sim")]
+                    if std::env::args().any(|s| s == "--flight") {
+                        browser.check_flight(_window.window_handle(), cx);
+                        browser.navigate(Place::default(), Navigation::Open, cx)
                     }
                     if cfg!(target_abi = "sim")
                         && std::env::args()

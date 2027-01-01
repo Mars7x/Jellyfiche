@@ -13,7 +13,13 @@ unsafe extern "C" {
 #[path = "../../../crates/jellyfiche-core/src/poster_choice.rs"]
 mod poster_choice;
 
-pub fn thumbnail(source: crate::Source, video: bool) -> anyhow::Result<skaera::RenderImage> {
+pub enum Kind {
+    Image,
+    Video,
+    Pdf,
+}
+
+pub fn thumbnail(source: crate::Source, kind: Kind) -> anyhow::Result<skaera::RenderImage> {
     use skaera::ios::files::{Access, coordinate};
     let grant = source.resolve()?;
     coordinate(&grant.path, Access::Read, |path| {
@@ -21,26 +27,37 @@ pub fn thumbnail(source: crate::Source, video: bool) -> anyhow::Result<skaera::R
             path.symlink_metadata()?.is_file(),
             "Expected a regular file"
         );
-        let pixels = if video {
-            let temp = tempfile::tempdir()?;
-            let dest = temp.path().join("poster.png");
-            let from = CString::new(path.as_os_str().as_encoded_bytes())?;
-            let to = CString::new(dest.as_os_str().as_encoded_bytes())?;
-            let candidates = poster_choice::POSITIONS
-                .into_iter()
-                .chain([0.])
-                .map(|fraction| {
-                    // SAFETY: both strings live through this synchronous frame extraction.
-                    if !unsafe { jf_poster(from.as_ptr(), to.as_ptr(), 384, fraction) } {
-                        return Err(io::ErrorKind::InvalidData.into());
-                    }
-                    image::open(&dest).map_err(io::Error::other)
-                });
-            let mut frame = poster_choice::pick(candidates)?.into_rgba8();
-            bgra(&mut frame);
-            frame
-        } else {
-            decode_at(path, 384)?
+        let pixels = match kind {
+            Kind::Pdf => {
+                let pdf = jellyfiche_core::pdf::Pdf::open(path, "".into())
+                    .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+                let (w, h) = pdf.sizes()[0];
+                let width = (384. * w / w.max(h)).round().max(1.) as u32;
+                let (width, bytes) = pdf.draw(0, width)?;
+                let height = bytes.len() as u32 / (width * 4);
+                RgbaImage::from_raw(width, height, bytes)
+                    .ok_or(io::Error::from(io::ErrorKind::InvalidData))?
+            }
+            Kind::Video => {
+                let temp = tempfile::tempdir()?;
+                let dest = temp.path().join("poster.png");
+                let from = CString::new(path.as_os_str().as_encoded_bytes())?;
+                let to = CString::new(dest.as_os_str().as_encoded_bytes())?;
+                let candidates = poster_choice::POSITIONS
+                    .into_iter()
+                    .chain([0.])
+                    .map(|fraction| {
+                        // SAFETY: both strings live through this synchronous frame extraction.
+                        if !unsafe { jf_poster(from.as_ptr(), to.as_ptr(), 384, fraction) } {
+                            return Err(io::ErrorKind::InvalidData.into());
+                        }
+                        image::open(&dest).map_err(io::Error::other)
+                    });
+                let mut frame = poster_choice::pick(candidates)?.into_rgba8();
+                bgra(&mut frame);
+                frame
+            }
+            Kind::Image => decode_at(path, 384)?,
         };
         Ok(skaera::RenderImage::new([image::Frame::new(pixels)]))
     })

@@ -241,15 +241,15 @@ impl Browser {
         }))
     }
 
-    fn places(&self, query: &str, style: &Style, cx: &mut Context<Self>) -> Stateful<Div> {
-        let mut page = div()
-            .id("browse-page")
-            .track_scroll(&self.browse_scroll)
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .px(px(MARGIN))
-            .pb(px(100.));
+    fn places(
+        &self,
+        query: &str,
+        width: f32,
+        style: &Style,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let mut page =
+            widgets::PreferencesPage::new("browse-page", width).track_scroll(&self.browse_scroll);
         let locations = std::iter::once(Place::default())
             .chain(self.library.grants.iter().map(|g| Place {
                 root: g.id,
@@ -261,10 +261,7 @@ impl Browser {
             ("Favourites", &self.library.favorites),
             ("Locations", &locations),
         ] {
-            let mut group = div()
-                .bg(style.inset)
-                .rounded(px(widgets::style::radius::SURFACE))
-                .overflow_hidden();
+            let mut group = widgets::PreferencesGroup::new().heading(title);
             let mut matches = 0;
             for place in places {
                 let name = self.library.title(place);
@@ -277,15 +274,14 @@ impl Browser {
                     "folder"
                 };
                 let p = place.clone();
-                group = group.child(
+                group = group.row(
                     div()
                         .id(("place", n))
                         .flex()
                         .items_center()
                         .gap(px(12.))
                         .h(px(52.))
-                        .px(px(14.))
-                        .active(|a| a.bg(style.sidebar))
+                        .active(|a| a.bg(style.inset))
                         .role(skaera::Role::Button)
                         .aria_label(name.clone())
                         .child(widgets::icon(icon, 21.).text_color(style.accent))
@@ -299,15 +295,14 @@ impl Browser {
                 matches += 1;
             }
             if title == "Locations" && query.is_empty() {
-                group = group.child(
+                group = group.row(
                     div()
                         .id("browse-files")
                         .flex()
                         .items_center()
                         .gap(px(12.))
                         .h(px(52.))
-                        .px(px(14.))
-                        .active(|a| a.bg(style.sidebar))
+                        .active(|a| a.bg(style.inset))
                         .role(skaera::Role::Button)
                         .aria_label("Add Locations")
                         .child(widgets::icon("folder", 21.).text_color(style.accent))
@@ -318,11 +313,14 @@ impl Browser {
                 matches += 1;
             }
             if matches > 0 {
-                page = page.child(sidebar_heading(title)).child(group)
+                page = page.group(group)
             }
         }
         if !query.is_empty() {
-            return page.when(n == 0, |d| d.child("No matching locations"));
+            if n == 0 {
+                page = page.child(div().child("No matching locations"));
+            }
+            return page.build(style);
         }
         let row = |id: &'static str,
                    label: &'static str,
@@ -334,29 +332,27 @@ impl Browser {
                 .items_center()
                 .gap(px(12.))
                 .h(px(52.))
-                .px(px(14.))
-                .active(|a| a.bg(style.sidebar))
+                .active(|a| a.bg(style.inset))
                 .role(skaera::Role::Button)
                 .aria_label(label)
                 .child(widgets::icon(symbol, 21.).text_color(style.accent))
                 .child(label)
                 .on_click(cx.listener(move |s, _, _, cx| do_it(s, cx)))
         };
-        page.child(sidebar_heading("Actions")).child(
-            div()
-                .bg(style.inset)
-                .rounded(px(widgets::style::radius::SURFACE))
-                .overflow_hidden()
-                .child(row(
+        page.group(
+            widgets::PreferencesGroup::new()
+                .heading("Actions")
+                .row(row(
                     "import-photos",
                     "Import from Photos",
                     "image",
                     |s, cx| s.import(true, cx),
                 ))
-                .child(row("import-files", "Import Files", "file", |s, cx| {
+                .row(row("import-files", "Import Files", "file", |s, cx| {
                     s.import(false, cx)
                 })),
         )
+        .build(style)
     }
 
     #[cfg(target_abi = "sim")]
@@ -423,7 +419,9 @@ impl Browser {
             if page.folder.is_some() {
                 return div().flex_1().into_any_element();
             }
-            return self.places(&query, style, cx).into_any_element();
+            return self
+                .places(&query, f32::from(w.viewport_size().width), style, cx)
+                .into_any_element();
         };
         let order = &files.order;
         if order.is_empty() {
@@ -476,17 +474,21 @@ impl Browser {
                     }));
                     for at in r * cols..((r + 1) * cols).min(files.order.len()) {
                         if let Some((place, entry)) = files.item(at) {
-                            row = row.child(tile(
-                                window,
-                                cx,
-                                &owner,
-                                files.clone(),
+                            row = row.child(motion::turn_tile(
                                 at,
-                                place,
-                                entry,
-                                list,
-                                zoom,
-                                lane,
+                                cols,
+                                tile(
+                                    window,
+                                    cx,
+                                    &owner,
+                                    files.clone(),
+                                    at,
+                                    place,
+                                    entry,
+                                    list,
+                                    zoom,
+                                    lane,
+                                ),
                             ));
                         }
                     }
@@ -618,9 +620,10 @@ fn thumbnail(
     place: &Place,
     key: &str,
 ) -> Option<std::sync::Arc<skaera::RenderImage>> {
-    let video = match file_types::icon(key) {
-        "image" => false,
-        "video" => true,
+    let kind = match file_types::icon(key) {
+        _ if key == "PDF" => media::Kind::Pdf,
+        "image" => media::Kind::Image,
+        "video" => media::Kind::Video,
         _ => return None,
     };
     let stamp = match &files.source {
@@ -634,7 +637,7 @@ fn thumbnail(
     let browser = owner.upgrade()?;
     let state = window.use_keyed_state::<Thumbnail>(id, cx, |_, cx| {
         let source = Source::new(place, &browser.read(cx).library);
-        let task = cx.background_spawn(async move { media::thumbnail(source?, video) });
+        let task = cx.background_spawn(async move { media::thumbnail(source?, kind) });
         Thumbnail {
             image: None,
             _load: cx.spawn(async move |this, cx| {
@@ -671,18 +674,22 @@ fn tile(
     let name = caption(&entry, true);
     let key = type_label(&entry);
     let (width, height, radius) = frame_size(list, zoom);
-    let mut art = div()
-        .relative()
-        .flex_none()
-        .w(px(width))
-        .h(px(height))
-        .rounded(px(radius))
-        .overflow_hidden();
+    let mut art = div().relative().flex_none().w(px(width)).h(px(height));
+    let image = if dir || link {
+        None
+    } else {
+        thumbnail(window, cx, owner, &files, &place, &key)
+    };
     if dir {
         art = art.child(folder_art(accent_palette()));
     } else {
-        art = art.flex().items_center().justify_center();
-        if !link && let Some(image) = thumbnail(window, cx, owner, &files, &place, &key) {
+        art = art
+            .rounded(px(radius))
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .justify_center();
+        if let Some(image) = image.clone() {
             art = art.child(
                 skaera::img(image)
                     .absolute()
@@ -690,6 +697,9 @@ fn tile(
                     .size_full()
                     .object_fit(skaera::ObjectFit::Cover),
             );
+            if kind(&entry) == "video" || key == "TS" {
+                art = art.child(video_marker(if list { 16. * zoom } else { 40. * zoom }));
+            }
         } else if file_types::archive_art(&entry.name) {
             art = art.child(archive_art(accent_palette(), None));
         } else {
@@ -704,12 +714,43 @@ fn tile(
             art = art.child(common::badge(key));
         }
     }
+    if !dir && let Some(browser) = owner.upgrade() {
+        let browser = browser.read(cx);
+        let frames = browser.frames.clone();
+        let location = place.clone();
+        let hidden = browser
+            .quick
+            .as_ref()
+            .is_some_and(|v| v.read(cx).has_picture_of(&entry.name))
+            && browser.current_preview().as_ref() == Some(&place);
+        art = art.when(hidden, |a| a.opacity(0.)).child(
+            skaera::canvas(
+                move |bounds, _, _| {
+                    frames.borrow_mut().insert(
+                        location.clone(),
+                        preview::Frame {
+                            origin: quick::Origin { bounds, radius },
+                            image: image.clone(),
+                        },
+                    );
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        );
+    }
     let suffix = common::caption_suffix(&entry, true);
     let current = owner.clone();
     let p = place.clone();
     let mut cell = div()
         .id(("item", i))
-        .w(px(lane))
+        .w(px(if list { lane } else { lane.min(width + 24.) }))
+        .mx(px(if list {
+            0.
+        } else {
+            (lane - width - 24.).max(0.) * 0.5
+        }))
         .h_full()
         .flex()
         .items_center()
@@ -920,11 +961,8 @@ impl Render for Browser {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = cx.global::<Style>().clone();
         self.update_preview(w, cx);
-        if let Some(pic) = &self.quick
-            && !pic.read(cx).is_closing()
-        {
-            return self.preview_layer(cx);
-        }
+        // Keep the list mounted beneath Quick Look, including its keyed images.
+        self.frames.borrow_mut().clear();
         let owner = cx.weak_entity();
         let tabs = phone::tabs(true, self.recent, true, &style, move |recent, _, cx| {
             let _ = owner.update(cx, |s, cx| s.tab(recent, cx));

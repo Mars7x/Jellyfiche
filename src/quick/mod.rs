@@ -900,6 +900,10 @@ impl QuickView {
             .chain(self.beside.iter_mut().flatten())
             .find(|page| page.item == *item);
         if let Some(Content::Leaves(leaves)) = page.map(|page| &mut page.content) {
+            #[cfg(all(target_os = "ios", target_abi = "sim"))]
+            if leaf == 0 && picture.as_ref().is_some_and(|strips| !strips.is_empty()) {
+                eprintln!("Quick Look rendered PDF page");
+            }
             for old in leaves.turn_up(leaf, wide, picture) {
                 cx.drop_image(old, None);
             }
