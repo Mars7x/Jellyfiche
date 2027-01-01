@@ -207,29 +207,72 @@ impl Browser {
     }
 
     #[cfg(target_abi = "sim")]
-    fn check_navigation(&mut self, cx: &mut Context<Self>) {
-        // Drive the same actions as the two tabs and the swipe callbacks.
+    fn check_navigation(&mut self, window: skaera::AnyWindowHandle, cx: &mut Context<Self>) {
+        // Exercise hit testing on the initial phone layout before testing history.
+        // Send the same input sequence as a short tap in skaera-ios.
+        use skaera::{
+            PlatformInput, Point, ScrollDelta, ScrollWheelEvent, TouchPhase,
+            platform::touch::{self, Gesture},
+            point, px,
+        };
+        use std::{cell::RefCell, time::Instant};
         // Run as a separate simulator launch so preview fixtures stay independent.
         cx.spawn(async move |this, cx| {
             for step in 0..=6 {
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(600))
                     .await;
+                if step < 3 {
+                    cx.update_window(window, |_, w, cx| {
+                        let size = w.viewport_size();
+                        let position = match step {
+                            0 => point(size.width * 0.28, size.height - px(48.)),
+                            1 => point(size.width * 0.72, size.height - px(48.)),
+                            _ => point(size.width * 0.5, px(178.)),
+                        };
+                        let mut finger = touch::Touch::default();
+                        let now = Instant::now();
+                        assert!(finger.down(0, position, now));
+                        let started = w.dispatch_event(
+                            PlatformInput::ScrollWheel(ScrollWheelEvent {
+                                position,
+                                delta: ScrollDelta::Pixels(Point::default()),
+                                modifiers: Default::default(),
+                                touch_phase: TouchPhase::Started,
+                            }),
+                            cx,
+                        );
+                        assert!(!started.default_prevented, "tap {step} caught at rest");
+                        let dispatch = RefCell::new(|input| w.dispatch_event(input, cx));
+                        let send = |gesture| {
+                            touch::give(gesture, Default::default(), |input| {
+                                (dispatch.borrow_mut())(input)
+                            })
+                        };
+                        let down = Gesture::Touch { position };
+                        finger.answered(down, send(down));
+                        send(
+                            finger
+                                .up(0, now + std::time::Duration::from_millis(45))
+                                .unwrap(),
+                        );
+                    })
+                    .expect("Dispatch tap");
+                }
                 this.update(cx, |s, cx| {
                     assert!(
-                        !s.busy && s.message.is_none(),
+                        (step == 2 || !s.busy) && s.message.is_none(),
                         "navigation step {step}: {:?}",
                         s.message
                     );
                     match step {
-                        0 => s.tab(true, cx),
+                        0 => assert!(s.recent, "Recent tap"),
                         1 => {
-                            assert!(s.recent);
-                            s.tab(false, cx)
+                            assert!(!s.recent, "Browse tap");
                         }
                         2 => {
                             assert_eq!(s.tab_turns, 2);
-                            s.navigate(Place::default(), Navigation::Open, cx)
+                            assert!(s.busy || s.folder.is_some(), "Location tap");
                         }
                         3 => {
                             assert!(s.listing.is_some());
@@ -517,7 +560,7 @@ fn main() {
             if let Ok(dir) = files::application_support() {
                 let _ = fs::create_dir_all(dir);
             }
-            cx.open_window(WindowOptions::default(), |_, cx| {
+            cx.open_window(WindowOptions::default(), |_window, cx| {
                 cx.new(|cx| {
                     let mut browser = Browser::new(cx);
                     #[cfg(target_abi = "sim")]
@@ -539,7 +582,7 @@ fn main() {
                     }
                     #[cfg(target_abi = "sim")]
                     if std::env::args().any(|s| s == "--navigation") {
-                        browser.check_navigation(cx);
+                        browser.check_navigation(_window.window_handle(), cx);
                     }
                     if cfg!(target_abi = "sim")
                         && std::env::args()
