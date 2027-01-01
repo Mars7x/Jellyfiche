@@ -565,8 +565,8 @@ impl Browser {
                     TabPart::New => "tabs-new".into(),
                 };
                 let radius = match part {
-                    TabPart::Tab(_) => RADIUS_BUTTON - 3.,
-                    _ => RADIUS_BUTTON,
+                    TabPart::Tab(_) => skaera::widgets::style::radius::TAB,
+                    _ => skaera::widgets::style::radius::HIGHLIGHT,
                 };
                 let el = el.when(part == TabPart::List, |el| el.child(self.menu_place(LIST)));
                 self.ring.control(el, id, radius, cx)

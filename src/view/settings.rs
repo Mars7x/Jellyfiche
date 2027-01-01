@@ -241,7 +241,16 @@ impl Browser {
             }))
             .build(&dialog_style())
             .debug_selector(move || selector.to_string());
-        self.ring.control(button, id.into(), RADIUS_BUTTON, cx)
+        self.ring.control(
+            button,
+            id.into(),
+            if small {
+                skaera::widgets::style::radius::HIGHLIGHT
+            } else {
+                RADIUS_BUTTON
+            },
+            cx,
+        )
     }
 
     /// The list's `i`th folder: its name, where it is, and a
@@ -286,7 +295,12 @@ impl Browser {
             .debug_selector(move || selector.to_string());
         let row = SharedString::from(format!("{id}-row"));
         let remove = if i.is_some() {
-            self.ring.control(remove, id.into(), RADIUS_BUTTON, cx)
+            self.ring.control(
+                remove,
+                id.into(),
+                skaera::widgets::style::radius::HIGHLIGHT,
+                cx,
+            )
         } else {
             remove
         };

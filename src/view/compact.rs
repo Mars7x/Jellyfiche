@@ -371,7 +371,7 @@ impl Browser {
             .build(&style)
             .debug_selector(|| "page-back".into());
         let ring = &self.ring;
-        ring.control(button, "page-back".into(), radius::PILL, cx)
+        ring.control(button, "page-back".into(), radius::HIGHLIGHT, cx)
             .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
                 cx.stop_propagation();
                 if e.is_keyboard() || !super::moved_click(e) {
