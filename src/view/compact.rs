@@ -350,7 +350,7 @@ impl Browser {
         let style = cx.global::<skaera::widgets::Style>().clone();
         let button = crate::phone::back(self.touch, &style);
         let ring = &self.ring;
-        ring.control(button, "page-back".into(), radius::control_highlight(self.touch), cx)
+        ring.control(button, "page-back".into(), radius::HIGHLIGHT, cx)
             .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
                 cx.stop_propagation();
                 if e.is_keyboard() || !super::moved_click(e) {
