@@ -139,7 +139,7 @@ fn a_picture_turned_is_saved_beside_it_or_in_its_place(cx: &mut TestAppContext) 
 }
 
 #[skaera::test]
-fn what_lights_fills_its_glass(cx: &mut TestAppContext) {
+fn quick_view_highlights_fill_their_backing(cx: &mut TestAppContext) {
     let root = with_picture();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     look(w, &browser, "Lake.jpg");

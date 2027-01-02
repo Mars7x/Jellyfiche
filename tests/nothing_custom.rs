@@ -34,7 +34,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("src/view/drag.rs", "drag_frame_from", "A dragged file picture on the backing its thumbnail sits on"),
     ("src/view/tabs.rs", "tab_drop", "The wash over the side a dragged tab would land on: a place, not a control"),
     ("src/view/tabs.rs", "panel", "The room made for a dragged tab, where split view opens: a place, not a control"),
-    ("src/quick/glass.rs", "seen", "Quick look: controls are blurred glass over the picture: no widget is, and nothing else here"),
+    ("src/quick/plate.rs", "seen", "Quick Look fades the control backing between picture and text pages"),
     ("src/quick/mod.rs", "sheet", "The page of a PDF, painted strip by strip: file content"),
     ("src/quick/mod.rs", "whole", "A picture, painted as large as the view: file content"),
     ("src/quick/mod.rs", "render", "The subtitles of a video on their backing, and the plain black behind it all"),
@@ -43,7 +43,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("src/quick/seek.rs", "framed", "The picture over an end of the trimming bar, in its rim"),
     ("src/quick/edit.rs", "paint_strip", "The trimming bar: small pictures, and the part kept"),
     ("src/quick/crop.rs", "cropper", "The corners of the frame a picture is cropped by"),
-    ("src/quick/edit.rs", "trim_bar", "The trimming bar, over glass"),
+    ("src/quick/edit.rs", "trim_bar", "The trimming bar, over a plate"),
 ];
 
 /// How many lines either side of a rounding its fill is looked for.

@@ -3,6 +3,16 @@
 What changed in Jellyfiche, newest first. A release’s number is the day it was made:
 year, month, day.
 
+## 2027.1.2
+
+### Changed
+
+- Menus and floating actions use solid backgrounds. Floating view tabs keep their blur.
+
+### Fixed
+
+- The highlight on a notification’s close button now follows the circular countdown.
+
 ## 2027.1.1
 
 ### Changed

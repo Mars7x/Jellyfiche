@@ -16,7 +16,7 @@ use skaera::{
 
 /// How much of the foot it takes.
 pub(super) const FOOT: f32 = BAR + 2. * SIDE;
-/// How tall the glass a video's bar is on is.
+/// Height of the video bar’s backing.
 const BAR: f32 = 52.;
 /// How much a sound's bar and buttons take.
 pub(super) const SONG_FOOT: f32 = 56. + 20. + 12. + 80.;
@@ -215,10 +215,10 @@ impl QuickView {
             .child(div().flex_1().min_w_0().h(px(BUTTON)).child(bar))
             .when(both, |row| row.child(left.opacity(clear)))
             .child(div().flex_none().opacity(clear).child(settings));
-        let glass = super::glass::seen(BAR / 2., clear).absolute().inset_0();
+        let plate = super::plate::seen(BAR / 2., clear).absolute().inset_0();
         let foot = foot
             .p(px(SIDE))
-            .child(div().relative().child(glass).child(row));
+            .child(div().relative().child(plate).child(row));
         // The bar reads over any frame, by itself too.
         let shade = div()
             .absolute()
@@ -306,7 +306,7 @@ impl QuickView {
             )
     }
     /// Use the same hit target throughout the entrance and press. Only
-    /// the painted glass and symbols change size.
+    /// the painted plate and symbols change size.
     fn video_button(
         &mut self,
         visible: f32,
@@ -373,7 +373,7 @@ impl QuickView {
             .children((pause < 1.).then(|| symbol("play", 1. - pause)))
             .children((pause > 0.).then(|| symbol("pause", pause)));
         let behind = if self.phone {
-            self.glass(edge / 2.)
+            self.plate(edge / 2.)
         } else {
             div()
         }
@@ -598,7 +598,7 @@ impl QuickView {
         let Content::Playing(playing) = &self.page.content else {
             return None;
         };
-        let style = dark(cx).on_glass();
+        let style = dark(cx).raised();
         let group = |id: &'static str,
                      label: &'static str,
                      words: Vec<String>,
@@ -731,7 +731,6 @@ impl QuickView {
                 .open(self.settings)
                 .palette(&dark(cx))
                 .label("Playback")
-                .glass(true)
                 .on_close(move |w, cx| {
                     let _ = view.update(cx, |view, cx| {
                         if view.settings {

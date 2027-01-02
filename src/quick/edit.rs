@@ -4,7 +4,7 @@ use super::{
     Content, HEADER, INSIDE, QuickView,
     crop::{Crop, Part},
     dark,
-    glass::glass,
+    plate::plate,
     playing::Playing,
     scrub, seek,
     trim::End,
@@ -611,7 +611,7 @@ impl QuickView {
                     .child("Edit"),
             )
             .child(self.holds(
-                glass(radius::BUTTON).h(px(44.)).flex().items_center(),
+                plate(radius::BUTTON).h(px(44.)).flex().items_center(),
                 cancel,
                 "quick-cancel",
                 cx,
@@ -884,7 +884,7 @@ impl QuickView {
         .absolute()
         .inset_0();
         Some(
-            glass(radius::BUTTON)
+            plate(radius::BUTTON)
                 .relative()
                 .w(px(across))
                 .h(px(seek::HEIGHT))

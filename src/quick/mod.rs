@@ -1,5 +1,5 @@
 //! The quick view: a file filling the window, over plain black, with its
-//! controls on glass. A swipe or the arrow keys go to the next one.
+//! controls on a plate. A swipe or the arrow keys go to the next one.
 //!
 //! It's a view of its own over the folder's, which it covers. A video's
 //! frames, and the seek bar's, are painted by themselves as they come, and
@@ -13,9 +13,9 @@ mod find;
 mod flight;
 mod float;
 mod foot;
-mod glass;
 mod leaves;
 mod listed;
+mod plate;
 mod playing;
 use skaera::widgets::scrub;
 mod seek;
@@ -79,7 +79,7 @@ const GAP: f32 = 24.;
 const LINKS: usize = 1 << 20;
 /// This near the top or the foot, text being chosen brings more into view.
 const EDGE: f32 = 28.;
-/// A glass button within its rim: what lights fills it.
+/// A button within its rim: what lights fills it.
 const INSIDE: f32 = 42.;
 /// What a song and who it's by take, under its cover.
 const NAMES: f32 = 72.;
@@ -2041,14 +2041,14 @@ impl QuickView {
             .into_any_element()
     }
 
-    /// A control's glass, over what's looked at. Over what's read there's none:
+    /// A control's plate, over what's looked at. Over what's read there's none:
     /// the header has its own black there. From one to the other as a swipe
     /// goes between them.
-    fn glass(&self, radius: f32) -> Div {
+    fn plate(&self, radius: f32) -> Div {
         let looked = |page: &Page| page.is_looked_at() as u8 as f32;
         let (here, there) = (looked(&self.page), self.next().map_or(0., looked));
         let gone = self.pager.offset().abs().min(1.);
-        glass::seen(radius, here + (there - here) * gone)
+        plate::seen(radius, here + (there - here) * gone)
     }
     /// The file a swipe is bringing.
     fn next(&self) -> Option<&Page> {
@@ -2485,7 +2485,7 @@ impl QuickView {
         )
     }
 
-    /// A round button on glass.
+    /// A round button on a plate.
     fn round(
         &self,
         id: &'static str,
@@ -2505,14 +2505,14 @@ impl QuickView {
             .build(&style)
             .size(px(INSIDE))
             .debug_selector(move || id.into());
-        let glass = self
-            .glass(radius::BUTTON)
+        let plate = self
+            .plate(radius::BUTTON)
             .size(px(44.))
             .flex_none()
             .flex()
             .items_center()
             .justify_center();
-        self.holds(glass, button, id, cx).into_any_element()
+        self.holds(plate, button, id, cx).into_any_element()
     }
     /// A flat button with nothing behind it.
     fn flat(
@@ -2538,22 +2538,22 @@ impl QuickView {
             .control(button, id.into(), radius::HIGHLIGHT, cx)
             .into_any_element()
     }
-    /// `glass` with a button filling it. The focus ring goes round the glass,
+    /// `plate` with a button filling it. The focus ring goes round the plate,
     /// which is what's seen, not round the button inside its rim.
-    fn holds(&self, glass: Div, button: skaera::Stateful<Div>, id: &'static str, cx: &App) -> Div {
-        self.holds_round(glass, button, id, radius::BUTTON, cx)
+    fn holds(&self, plate: Div, button: skaera::Stateful<Div>, id: &'static str, cx: &App) -> Div {
+        self.holds_round(plate, button, id, radius::BUTTON, cx)
     }
     /// The same, with corners of `radius`.
     fn holds_round(
         &self,
-        glass: Div,
+        plate: Div,
         button: skaera::Stateful<Div>,
         id: &'static str,
         radius: f32,
         cx: &App,
     ) -> Div {
         let handle = self.ring.handle(id.into(), cx);
-        glass.relative().child(button.track_focus(&handle)).child(
+        plate.relative().child(button.track_focus(&handle)).child(
             div().absolute().inset(-px(1.)).child(self.ring.marker(
                 id.into(),
                 radius,
@@ -2577,9 +2577,9 @@ impl QuickView {
         let suffix = crate::file_types::extension(&entry.name)
             .filter(|_| !self.phone)
             .map(|extension| format!(".{}", label(extension)));
-        glass::title(w, self.room.width, name, suffix.as_deref())
+        plate::title(w, self.room.width, name, suffix.as_deref())
     }
-    /// A file's name on glass: its menu's button, for the one that shows.
+    /// A file's name on a plate: its menu's button, for the one that shows.
     fn title_pill(&self, page: &Page, shows: bool, w: &Window, cx: &mut Context<Self>) -> Div {
         let id = if shows {
             "quick-name"
@@ -2602,13 +2602,13 @@ impl QuickView {
             .debug_selector(move || id.into());
         let browser = self.browser.clone();
         let looked = if page.is_looked_at() { 1. } else { 0. };
-        let glass = glass::seen(radius::BUTTON, looked)
+        let plate = plate::seen(radius::BUTTON, looked)
             .h(px(44.))
             .min_w_0()
             .flex()
             .items_center();
         if !shows {
-            return glass.child(named);
+            return plate.child(named);
         }
         let place = canvas(
             move |bounds, _, cx| {
@@ -2619,7 +2619,7 @@ impl QuickView {
             },
             |_, _, _, _| {},
         );
-        self.holds(glass.child(place.absolute().inset_0()), named, id, cx)
+        self.holds(plate.child(place.absolute().inset_0()), named, id, cx)
     }
     /// What there is to do with this file.
     fn header_start(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -3422,7 +3422,7 @@ fn whole(image: Arc<RenderImage>, frame: usize, placed: Placed) -> skaera::Div {
     div().size_full().child(picture.size_full())
 }
 
-use glass::dark;
+use plate::dark;
 
 impl Render for QuickView {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -3462,10 +3462,7 @@ impl Render for QuickView {
             }
         }
         let tall = self.room.height;
-        // From its first frame on, too faint to see: the glass takes a while to
-        // make, which would hold up the growing later.
-        let faint = if self.flight.is_opening() { 0.01 } else { 0. };
-        let clear = self.flight.controls(tall).max(faint);
+        let clear = self.flight.controls(tall);
         let clear = (1. - self.bare.sample().0) * clear;
         let seen = seen * clear;
         // It goes while a video is gone through, and stays over what's read.

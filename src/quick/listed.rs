@@ -524,7 +524,7 @@ impl QuickView {
             .max_w(px(self.room.width - 2. * MARGIN))
             .overflow_x_scroll()
             // Solid enough to read over the rows.
-            .child(super::glass::seen(20., 1.).p(px(2.)).child(group))
+            .child(super::plate::seen(20., 1.).p(px(2.)).child(group))
             .into_any_element()
     }
     /// The wheel or fingers go along a table that's wider than the window.

@@ -333,9 +333,8 @@ frame, and each part below is on a thread of its own.
   They come spread over all of it first and fade in, and once kept are there from the
   start. Quick look makes those of the videos on either side ahead, and no others.
   Opened up, the bar uses the frames `reel.rs` has.
-- The thumbnail grows with the preview as it opens, and fades into the first frame. The
-  controls' glass is drawn from the first of it, too faint to see, so its textures
-  aren't made half way.
+- The thumbnail grows with the preview as it opens, and fades into the first frame.
+  The controls follow the opening animation directly.
 - A video that's left closes its player but keeps its last frame (`Still`), for the file on
   either side only. It shows until the video is open again and has come to that frame.
 - How soon the exact frame comes depends on how far it is from its keyframe: a
