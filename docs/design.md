@@ -268,6 +268,10 @@ when another app needs the same interaction or when Skaera offers an equivalent.
   and edge in `src/quick/plate.rs` so they can fade independently of the controls
   when swiping from media to text. A focus marker can follow
   the plate while the interactive button sits one point inside it.
+- **Document previews** — Quick View indexes long text in blocks and measures
+  spreadsheet cells as they enter the viewport. Keep document zoom, column
+  widths and cell positioning in the file renderer. Use Skaera typography for
+  controls and `ToggleGroup` to switch sheets.
 - **Media** — The file renderer knows which thumbnail, PDF page or crop can
   receive a returning image. Preserve zoom about the fingers, held-key scrolling,
   the frame-accurate seek and trim limits, and the play glyph transition. The
