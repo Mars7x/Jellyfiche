@@ -155,8 +155,9 @@ named one, a dot between words, or an icon that doesn't ship.
 
 ## Menus and dialogs
 
-- Menus are Skaera's, drawn in the window. They grow out of the pointer or their
-  button, and go back into it.
+- Use Skaera's anchored popover at every window width. A context menu opens
+  at the pointer or keyboard target. A menu button stays visible while its
+  popover opens and closes.
 - Closed, a menu or dialog gives the keyboard back to what opened it.
 - Something that goes wrong while a dialog is open waits its turn, and is said
   once that dialog closes.
@@ -263,7 +264,9 @@ when another app needs the same interaction or when Skaera offers an equivalent.
   Its path consumes spare width and must stay usable when actions disappear.
 - **Quick View** — Neighbouring pages coexist during a swipe. Only the active
   title records a menu anchor. The browser routes the title and Save actions.
-  Skaera draws the plates, buttons and motion layers. A focus marker can follow
+  Skaera draws the buttons and motion layers. Jellyfiche draws the solid backing
+  and edge in `src/quick/plate.rs` so they can fade independently of the controls
+  when swiping from media to text. A focus marker can follow
   the plate while the interactive button sits one point inside it.
 - **Media** — The file renderer knows which thumbnail, PDF page or crop can
   receive a returning image. Preserve zoom about the fingers, held-key scrolling,
