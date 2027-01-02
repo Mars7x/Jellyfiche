@@ -287,7 +287,7 @@ impl Browser {
                     ButtonSize::Icon
                 })
                 .icon(name)
-                .chosen(selected)
+                .when(matches!(cmd, Cmd::ToggleSearch), |b| b.chosen(selected))
                 .touch(self.touch)
                 .map(|button| match label {
                     Some(label) => button.label(label),
@@ -298,30 +298,15 @@ impl Browser {
                         .when_some(icon_keys(id), Button::shortcut),
                 }),
         };
-        let radius = button.radius();
+        let button = if disabled {
+            button.build(style)
+        } else {
+            let el = button.build_with_ring(style, &self.ring, cx);
+            self.control_presses(el, keep_open, cmd, cx)
+        };
         button
-            .build(style)
-            // What a screen reader says: what the control is (a button, the
-            // search toggle), its state, and its text or, for an icon alone,
-            // what it does.
-            // (A button with a toggled state is a toggle button.)
-            .role(skaera::Role::Button)
-            .when(matches!(cmd, Cmd::ToggleSearch), |el| {
-                el.aria_toggled(if selected {
-                    skaera::Toggled::True
-                } else {
-                    skaera::Toggled::False
-                })
-            })
-            .aria_label(text.clone().unwrap_or_else(|| icon_label(id).to_owned()))
             .flex_none()
             .debug_selector(|| id.to_owned())
-            .map(|el| {
-                if disabled {
-                    return el;
-                }
-                self.control_presses(el, (id, radius), keep_open, cmd, cx)
-            })
             .into_any_element()
     }
 
@@ -345,14 +330,11 @@ impl Browser {
     fn control_presses(
         &self,
         el: Stateful<Div>,
-        (id, radius): (&'static str, f32),
         keep_open: bool,
         cmd: Cmd,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.ring
-            .control(el, id.into(), radius, cx)
-            .gap(px(SPACE_S))
+        el.gap(px(SPACE_S))
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 cx.stop_propagation();
                 if e.is_keyboard() || (e.standard_click() && !moved_click(e)) {

@@ -8,7 +8,7 @@
 use super::*;
 use crate::{places::STANDARD, preferences::SortOrder, sorting::Sort};
 use skaera::widgets::motion::{OpeningRows, Phase};
-use skaera::widgets::navigation::FloatingRoom;
+
 use skaera::widgets::preferences::GROUP_GAP;
 use skaera::widgets::{
     ActionRow, Button, ButtonRow, ButtonSize, ComboRow, Footnote, PreferencesDialog,
@@ -416,14 +416,9 @@ impl Browser {
             SettingsPage::Privacy => groups = self.privacy_groups(cx),
             _ => {}
         }
-        let scroll = self
-            .dialog_scroll
-            .attach(div().id("settings-content"))
-            .debug_selector(|| "settings-content".into())
+        let scroll = div()
             .flex()
             .flex_col()
-            .size_full()
-            .min_h_0()
             .px(px(SPACE_XL))
             .child(div().flex().flex_col().gap(px(GROUP_GAP)).children(groups))
             // The page's bottom spacing, inside the scroll, and room for a sheet's tabs.
@@ -432,9 +427,16 @@ impl Browser {
                     .flex_none()
                     .h(px(SPACE_XL))
                     .debug_selector(|| "settings-end".into()),
-            )
-            .child(FloatingRoom);
-        let content = self.dialog_page(scroll);
+            );
+        let content = skaera::widgets::ScrolledWindow::new(
+            "overlay",
+            &self.dialog_scroll.handle,
+            &self.dialog_scroll.bar,
+        )
+        .shadows(false, false)
+        .child(scroll)
+        .build(&style)
+        .debug_selector(|| "settings-content".into());
         let pages = self.settings_pages();
         let shown = pages.iter().position(|p| *p == page).unwrap_or(0);
         let tabs = pages.clone();
@@ -466,18 +468,6 @@ impl Browser {
             .child(dialog)
             .children(self.sort_popover(cx))
             .into_any_element()
-    }
-
-    /// A dialog page's scrolling content with its scrollbar beside it.
-    pub(super) fn dialog_page(&self, scroll: impl IntoElement) -> Div {
-        div()
-            .relative()
-            .size_full()
-            .min_h_0()
-            .child(scroll)
-            // Inside the dialog's edge as the file view's sits in the
-            // window's: the shared placement.
-            .children(self.dialog_scroll.scrollbar(0., "overlay-scrollbar"))
     }
 
     /// The default sort order menu: Skaera's `PopoverMenu`, under its button
@@ -646,7 +636,7 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id: SharedString = id.into();
-        let mut row = ButtonRow::new(id.clone(), title.to_string(), label).touch(self.touch);
+        let mut row = ButtonRow::new(id, title.to_string(), label).touch(self.touch);
         if let Some(description) = description {
             row = row.subtitle(description);
         }
@@ -655,14 +645,7 @@ impl Browser {
             cx.stop_propagation();
             s.dispatch(cmd.clone(), w, cx)
         }))
-        .build_with(&dialog_style(), |button| {
-            ring.control(
-                button,
-                id.into(),
-                skaera::widgets::style::radius::COMPACT,
-                cx,
-            )
-        })
+        .build_with_ring(&dialog_style(), &ring, cx)
         .into_any_element()
     }
 }

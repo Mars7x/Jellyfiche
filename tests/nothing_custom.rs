@@ -25,6 +25,7 @@ use std::{
 /// and why. Keep it short: anything that's a control belongs in Skaera.
 #[rustfmt::skip]
 const ALLOWED: &[(&str, &str, &str)] = &[
+    ("src/view/common.rs", "attach", "An explicit viewport shared by virtual lists and preview panes with custom scrollbar gutters"),
     ("src/design.rs", "paint_folder_shape", "A folder picture with its emblem: file content, drawn as a picture"),
     ("src/design.rs", "archive_drawing", "An archive picture, its zip opening as it extracts: file content"),
     ("src/design.rs", "icon_drawn", "A file-type glyph on a file picture, scaled with it as a press sinks it"),
@@ -94,6 +95,12 @@ fn drawn(line: &str, near: &[&str]) -> Option<&'static str> {
                 .is_some_and(|rest| !rest.is_empty())
     }) {
         Some("a fill of Skaera's own, used directly")
+    } else if method(&["overflow_y_scroll"]) {
+        Some("manual scrolling outside the shared viewport adapter")
+    } else if method(&["control"]) && method(&["build"]) {
+        Some("use the button's build_with_ring to keep its focus geometry")
+    } else if line.split("//").next().unwrap_or("").contains(".accent = ") {
+        Some("overwriting the active accent")
     } else if method(&[
         "paint_quad",
         "paint_path",
@@ -220,6 +227,9 @@ fn what_is_drawn_by_hand_is_found() {
     assert_eq!(found("fn a() {\n    style.press_fill(x)\n}"), [2]);
     assert_eq!(found("fn a() {\n    window.paint_quad (q)\n}"), [2]);
     assert_eq!(found("fn a() {\n    linear_gradient(0., a, b)\n}"), [2]);
+    assert_eq!(found("div().overflow_y_scroll()"), [1]);
+    assert_eq!(found("ring.control(btn.build(style), id, radius, cx)"), [1]);
+    assert_eq!(found("style.accent = rgb(BLUE);"), [1]);
     assert_eq!(found("div()\n    .rounded(px(9.))\n    .bg(red)"), [2]);
     // A page's corners, a comment, a rounding with no fill, and tests all pass.
     assert_eq!(

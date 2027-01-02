@@ -3,6 +3,11 @@ use super::*;
 use skaera::FocusDirection;
 use skaera::widgets::SelectionChange;
 
+/// Jellyfiche leaves function keys free. Ctrl+Shift+M separately targets the folder.
+fn item_menu_key(e: &KeyDownEvent) -> bool {
+    e.keystroke.key != "f10" && skaera::widgets::menu::context::is_menu_key(&e.keystroke)
+}
+
 impl Browser {
     pub(super) fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let k = e.keystroke.key.as_str();
@@ -343,6 +348,13 @@ impl Browser {
             } else {
                 return;
             }
+        } else if item_menu_key(e) {
+            cx.stop_propagation();
+            if !e.is_held {
+                let item = self.keyed_item().filter(|_| on_items);
+                self.key_menu(item, cx);
+            }
+            return;
         } else if m.control
             && !matches!(
                 k,
@@ -360,11 +372,10 @@ impl Browser {
                     let Some(e) = self.keyed_item() else { return };
                     Cmd::Rename(e)
                 }
-                "m" => {
+                "m" if m.shift && !m.alt && !m.platform => {
                     cx.stop_propagation();
                     if !e.is_held {
-                        let item = self.keyed_item().filter(|_| on_items && !m.shift);
-                        self.key_menu(item, cx);
+                        self.key_menu(None, cx);
                     }
                     return;
                 }
@@ -388,14 +399,6 @@ impl Browser {
             }
         } else {
             match k {
-                "menu" => {
-                    cx.stop_propagation();
-                    if !e.is_held {
-                        let item = self.keyed_item().filter(|_| on_items);
-                        self.key_menu(item, cx);
-                    }
-                    return;
-                }
                 "delete" => {
                     // Not an item nothing shows the keyboard is on: this
                     // press brings its ring back.
@@ -615,7 +618,7 @@ impl Browser {
                     }
                     (!items.is_empty()).then(|| Cmd::TrashPaths(items.into()))
                 }
-                "menu" | "m" if plain || m.control && !m.alt && !m.shift => {
+                _ if item_menu_key(e) => {
                     cx.stop_propagation();
                     if let (Some(at), Some(entry), false) = (self.result_index, entry, e.is_held) {
                         let point = self.item_point(&entry.name);

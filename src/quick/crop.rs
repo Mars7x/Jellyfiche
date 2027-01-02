@@ -1,6 +1,6 @@
 //! The part of a picture that's kept: a frame with a handle at each corner,
 //! over the picture as it's turned.
-use super::{Content, QuickView, dark, BLUE};
+use super::{Content, QuickView, dark};
 use skaera::widgets::{Toggle, ToggleGroup};
 use skaera::{
     AnyElement, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
@@ -404,8 +404,7 @@ impl QuickView {
             Some(1.) => 1,
             Some(_) => 2,
         };
-        let mut style = dark(cx);
-        style.accent = skaera::rgb(BLUE).into();
+        let style = dark(cx);
         let group = shapes.iter().enumerate();
         let group = group.fold(
             ToggleGroup::new("quick-shape").round(),

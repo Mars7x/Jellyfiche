@@ -106,21 +106,6 @@ themed!(
 themed!(PLAY_SURFACE, 0x000000a6, 0x000000a6);
 themed!(PLAY_INK, 0xffffff, 0xffffff);
 pub const WINDOW_RADIUS: f32 = skaera::widgets::style::radius::SURFACE;
-/// The window's outline: a faint edge (7% white, or 12% black in the light
-/// theme), enough to separate the window from what's behind it without
-/// drawing a frame around it.
-#[allow(non_snake_case)]
-pub fn WINDOW_EDGE() -> (u32, f32) {
-    skaera::widgets::style::Colours::edge(light())
-}
-/// The outline every floating surface shares with the window
-/// (`skaera::widgets::window::frame`): dialogs, menus and Settings, as
-/// `WINDOW_EDGE`.
-pub fn edge_colour() -> Hsla {
-    let (colour, alpha) = WINDOW_EDGE();
-    Hsla::from(rgb(colour)).opacity(alpha)
-}
-
 // The type, shape and spacing scale every surface draws from, the shared
 // widgets' (`skaera::widgets::style`), by Jellyfiche's names. Anything not on these scales
 // is a bug, not a variant.
@@ -135,8 +120,7 @@ pub const SECONDARY_LINE: f32 = text::SECONDARY.line;
 pub const CAPTION_LINE: f32 = text::CAPTION.line;
 /// Path and search controls share the same outline, including keyboard focus.
 pub const RADIUS_FIELD: f32 = radius::FIELD;
-/// Large filled actions.
-pub const RADIUS_BUTTON: f32 = radius::BUTTON;
+
 /// Small rounded rectangles that aren't controls: Settings rows, list rows,
 /// a picture's box.
 pub const RADIUS_CONTROL: f32 = radius::CONTROL;
@@ -1579,12 +1563,11 @@ mod window_edge_tests {
     fn the_window_outline_is_the_floating_edge() {
         let style =
             skaera::widgets::Style::for_scheme("Inter".into(), super::light(), super::accent());
-        let (colour, alpha) = super::WINDOW_EDGE();
+        let (colour, alpha) = skaera::widgets::style::Colours::edge(super::light());
         assert_eq!(
             style.edge,
             skaera::Hsla::from(skaera::rgb(colour)).opacity(alpha)
         );
-        assert_eq!(style.edge, super::edge_colour());
         assert!(style.edge.a < 1.);
     }
 }

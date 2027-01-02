@@ -536,9 +536,8 @@ impl Picker {
                     let folder = s.place.folder().map(Path::to_owned);
                     s.save_in(folder, window, cx)
                 }));
-            let radius = choose.radius();
-            self.ring
-                .control(choose.build(style), "choose".into(), radius, cx)
+            choose
+                .build_with_ring(style, &self.ring, cx)
                 .debug_selector(|| "choose".into())
                 .flex_none()
                 .ml(px(4.))

@@ -259,8 +259,10 @@ impl Browser {
     /// Escape, a press or the wheel outside it closes it.
     pub(super) fn menu_popover(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
-        // Header menus are mounted on their own controlled MenuButton.
-        if matches!(menu.of, MenuOf::Main | MenuOf::Sort) {
+        // Header and selection menus mount on their own controlled MenuButton.
+        if matches!(menu.of, MenuOf::Main | MenuOf::Sort)
+            || matches!(menu.at, crate::MenuAt::Button("select-more"))
+        {
             return None;
         }
         let popover =

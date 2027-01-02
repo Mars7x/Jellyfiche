@@ -906,7 +906,8 @@ fn screen_readers_get_named_controls_and_their_states(cx: &mut TestAppContext) {
     assert_eq!(unnamed(&nodes), []);
     find(&nodes, Role::Navigation, "Places");
     find(&nodes, Role::Heading, "Storage");
-    find(&nodes, Role::Button, "Back");
+    assert_eq!(find(&nodes, Role::Button, "Back").2, None);
+    assert_eq!(find(&nodes, Role::Button, "Forward").2, None);
     assert_eq!(find(&nodes, Role::Button, "Search").2, Some(Toggled::False));
     // Each place a list item, saying whether it's the one shown.
     assert_eq!(find(&nodes, Role::ListItem, "Home").3, Some(false));

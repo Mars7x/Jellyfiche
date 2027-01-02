@@ -426,10 +426,14 @@ impl Browser {
                     );
                 }
                 alert = alert.extra_child(
-                    self.dialog_scroll
-                        .attach(div().id("skipped-items"))
-                        .max_h(px(280.))
-                        .child(PreferencesGroup::new().rows(rows).build(&dialog_style())),
+                    skaera::widgets::ScrolledWindow::new(
+                        "skipped-items",
+                        &self.dialog_scroll.handle,
+                        &self.dialog_scroll.bar,
+                    )
+                    .max_height(280.)
+                    .child(PreferencesGroup::new().rows(rows).build(&dialog_style()))
+                    .build(&dialog_style()),
                 );
             }
             Surface::Question(uri, login, question, choices) => {
@@ -633,7 +637,7 @@ impl Browser {
         }
         match s {
             Surface::Inspect(e) => dialog
-                .child(self.properties_body(e, height))
+                .child(self.properties_scroll(self.properties_body(e, height), height))
                 .when(!e.directory, |dialog| {
                     dialog.child(self.file_actions(
                         Some(Cmd::Launch(e.clone(), true)),
@@ -643,7 +647,7 @@ impl Browser {
                 })
                 .into_any_element(),
             Surface::InspectMany(entries) => dialog
-                .child(self.properties_many_body(entries, height))
+                .child(self.properties_scroll(self.properties_many_body(entries), height))
                 .into_any_element(),
             _ => unreachable!(),
         }
@@ -654,14 +658,13 @@ impl Browser {
         let style = dialog_style();
         let mut button = |id: &'static str, label: &'static str, role: ButtonRole, cmd: Cmd| {
             let act = self.act(cmd, cx);
-            let element = Button::new(id)
+            Button::new(id)
                 .role(role)
                 .touch(self.touch)
                 .label(label)
                 .on_click(move |_, w, cx| act(w, cx))
-                .build(&style)
-                .debug_selector(move || id.into());
-            self.ring.control(element, id.into(), RADIUS_BUTTON, cx)
+                .build_with_ring(&style, &self.ring, cx)
+                .debug_selector(move || id.into())
         };
         let open_with =
             open_with.map(|cmd| button("open-with", "Open with", ButtonRole::Neutral, cmd));
@@ -675,32 +678,34 @@ impl Browser {
             .child(open)
     }
 
+    fn properties_scroll(&self, body: impl IntoElement, height: f32) -> Stateful<Div> {
+        skaera::widgets::ScrolledWindow::new(
+            "properties-content",
+            &self.dialog_scroll.handle,
+            &self.dialog_scroll.bar,
+        )
+        .max_height((height - 140.).max(60.))
+        .child(body)
+        .build(&dialog_style())
+    }
+
     /// One item's Properties: its icon and name, a preview, and its facts
     /// in rows, scrolling when they don't fit.
     fn properties_body(&self, e: &Entry, height: f32) -> impl IntoElement {
-        let mut body = self
-            .dialog_scroll
-            .attach(div().id("properties-content"))
-            .debug_selector(|| "properties-content".into())
-            .flex()
-            .flex_col()
-            .min_h_0()
-            .max_h(px((height - 140.).max(60.)))
-            .gap(px(12.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(icon(kind(e), 20.))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .text_size(skaera::widgets::text::BODY.px())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(properties_title(e)),
-                    ),
-            );
+        let mut body = div().flex().flex_col().gap(px(SPACE_M)).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(icon(kind(e), 20.))
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_size(skaera::widgets::text::BODY.px())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(properties_title(e)),
+                ),
+        );
         if let Some(Preview::Image(image)) = self.previews.get(&e.name) {
             body = body.child(
                 img(image.original.clone())
@@ -720,11 +725,11 @@ impl Browser {
         }
         match &self.details {
             None => body.child("Reading properties\u{2026}"),
-            Some(Err(err)) => body.child(
-                div()
-                    .text_color(skaera::widgets::Style::with_current(|s| s.error))
-                    .child(err.clone()),
-            ),
+            Some(Err(err)) => body.child(skaera::widgets::inline_error(
+                "properties-error",
+                err.clone(),
+                &dialog_style(),
+            )),
             Some(Ok(details)) => {
                 // At the top of a drive, what its files add up to is their
                 // contents, not the room they take: on btrfs and the like,
@@ -749,32 +754,23 @@ impl Browser {
 
     /// Several items' Properties: how many of each, where, and what they
     /// add up to, counted through every folder as it goes.
-    fn properties_many_body(&self, entries: &[Entry], height: f32) -> impl IntoElement {
+    fn properties_many_body(&self, entries: &[Entry]) -> impl IntoElement {
         let all_folders = entries.iter().all(|e| e.directory);
-        let mut body = self
-            .dialog_scroll
-            .attach(div().id("properties-content"))
-            .debug_selector(|| "properties-content".into())
-            .flex()
-            .flex_col()
-            .min_h_0()
-            .max_h(px((height - 140.).max(60.)))
-            .gap(px(12.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(icon(if all_folders { "folder" } else { "copy" }, 20.))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .text_size(skaera::widgets::text::BODY.px())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .debug_selector(|| "properties-title".into())
-                            .child(properties::items(entries.len())),
-                    ),
-            );
+        let mut body = div().flex().flex_col().gap(px(SPACE_M)).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(icon(if all_folders { "folder" } else { "copy" }, 20.))
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_size(skaera::widgets::text::BODY.px())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .debug_selector(|| "properties-title".into())
+                        .child(properties::items(entries.len())),
+                ),
+        );
         if let Some(Ok(details)) = &self.details {
             let mut rows: Vec<(&str, String)> = details.0.clone();
             if let Some(size) = &self.folder_size {

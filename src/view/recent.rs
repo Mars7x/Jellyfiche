@@ -441,16 +441,9 @@ impl Browser {
         let name = e.name.clone();
         let slot = div()
             .relative()
-            .child(
-                canvas(
-                    move |rect, _, _| {
-                        bounds.borrow_mut().insert(name.clone(), rect);
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(skaera::widgets::menu::measure_bounds(move |rect| {
+                bounds.borrow_mut().insert(name.clone(), rect);
+            }))
             .w(px(width))
             .h(px(height))
             .flex_none()
@@ -1160,17 +1153,10 @@ impl Browser {
             .left(offset.x)
             .top(offset.y)
             .opacity(alpha)
-            .child(
-                canvas(
-                    move |b, _, _| {
-                        // Its place as laid out, without the glide.
-                        drawn.borrow_mut().insert(place, b.origin - offset);
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(skaera::widgets::menu::measure_bounds(move |b| {
+                // Its place as laid out, without the glide.
+                drawn.borrow_mut().insert(place, b.origin - offset);
+            }))
     }
 
     /// An archive being extracted, as a card: its zip opening as it goes, and

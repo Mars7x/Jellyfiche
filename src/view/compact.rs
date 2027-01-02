@@ -5,7 +5,6 @@
 use super::*;
 use skaera::widgets::ActionBar;
 use skaera::widgets::navigation::PageTransition;
-use skaera::widgets::style::radius;
 
 /// The page a slide leaves: drawn from what it showed, as it was.
 pub(crate) enum OldPage {
@@ -341,9 +340,9 @@ impl Browser {
     /// window move, as on any header control.
     fn page_back_button(&self, cmd: Cmd, cx: &mut Context<Self>) -> Stateful<Div> {
         let style = cx.global::<skaera::widgets::Style>().clone();
-        let button = crate::phone::back(self.touch, &style);
-        let ring = &self.ring;
-        ring.control(button, "page-back".into(), radius::HIGHLIGHT, cx)
+        crate::phone::back(self.touch)
+            .build_with_ring(&style, &self.ring, cx)
+            .debug_selector(|| "page-back".into())
             .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
                 cx.stop_propagation();
                 if e.is_keyboard() || !super::moved_click(e) {
@@ -421,7 +420,7 @@ impl Browser {
                 cx.stop_propagation();
                 s.dispatch(Cmd::Close, w, cx)
             }))
-            .build(&style)
+            .build_with_ring(&style, &self.ring, cx)
             .debug_selector(|| "search-cancel".into());
         div()
             .flex_none()

@@ -2,7 +2,7 @@
 use skaera::widgets::{Button, ButtonSize, Style, ViewSwitcherBar, ViewSwitcherItem};
 use skaera::{App, Div, Stateful, Window, prelude::*};
 
-pub fn back(touch: bool, style: &Style) -> Stateful<Div> {
+pub fn back(touch: bool) -> Button {
     Button::new("page-back")
         .mobile_header()
         .size(ButtonSize::Icon)
@@ -10,8 +10,6 @@ pub fn back(touch: bool, style: &Style) -> Stateful<Div> {
         .label("Back")
         .shortcut("alt-left")
         .touch(touch)
-        .build(style)
-        .debug_selector(|| "page-back".into())
 }
 
 pub fn tabs(

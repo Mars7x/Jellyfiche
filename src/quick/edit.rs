@@ -258,7 +258,7 @@ impl QuickView {
         let mut moving = edit.opening.sample().1 || edit.turning.sample().1;
         if let Some(trim) = &mut edit.trim {
             moving |= trim.spread.sample().1 || trim.grown.iter().any(|grown| grown.sample().1);
-            if trim.along(self.strip_width, Instant::now()) {
+            if trim.along(self.strip_width, motion::now()) {
                 moving = true;
                 if let Some(x) = self.finger {
                     self.drag_end(x, cx);
@@ -412,7 +412,7 @@ impl QuickView {
         let Some(trim) = self.edit.as_mut().and_then(|edit| edit.trim.as_mut()) else {
             return;
         };
-        let end = trim.press(x, width, Instant::now());
+        let end = trim.press(x, width, motion::now());
         match end {
             End::From => trim.grown[0].head_for(1., animate),
             End::Until => trim.grown[1].head_for(1., animate),
@@ -436,7 +436,7 @@ impl QuickView {
                 let left = this.update(cx, |view, cx| {
                     let animate = motion::animate(cx);
                     let trim = view.edit.as_mut()?.trim.as_mut()?;
-                    let left = trim.rest(width, Instant::now(), animate);
+                    let left = trim.rest(width, motion::now(), animate);
                     if left.is_none() {
                         cx.notify();
                     }
@@ -455,7 +455,7 @@ impl QuickView {
             return;
         };
         let was = (trim.from, trim.until);
-        let to = trim.drag(x, width, Instant::now());
+        let to = trim.drag(x, width, motion::now());
         let exactly = trim.spread.to() > 0.;
         let changed = was != (trim.from, trim.until);
         self.finger = Some(x);
@@ -556,7 +556,7 @@ impl QuickView {
     }
 
     pub(super) fn edit_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut style = dark(cx);
+        let style = dark(cx);
         let saving = self.is_saving();
         let nothing = self.change().is_none();
         let cancel = Button::new("quick-cancel")
@@ -567,15 +567,14 @@ impl QuickView {
                 view.cancel_edit(cx);
                 view.focus.focus(w);
             }));
-        let cancel_radius = cancel.radius();
         let cancel = cancel
-            .build(&style)
+            .build_with_ring(&style, &self.ring, cx)
             .debug_selector(|| "quick-cancel".into());
         let place = self
             .browser
             .upgrade()
             .map(|b| b.read(cx).menu_place("quick-save"));
-        style.accent = skaera::rgb(BLUE).into();
+
         let save = Button::new("quick-save")
             .form_action()
             .touch(self.touch)
@@ -589,8 +588,12 @@ impl QuickView {
                     let _ = browser.update(cx, |browser, cx| browser.quick_save_menu(cx));
                 });
             }));
-        let save_radius = save.radius();
-        let save = save.build(&style).debug_selector(|| "quick-save".into());
+        let save = save
+            .build_with_ring(&style, &self.ring, cx)
+            .debug_selector(|| "quick-save".into());
+        // This is an overlay on the picture. A window HeaderBar adds
+        // a drag region that competes with the viewer's pointer handling.
+        let title = skaera::widgets::navigation::page_title("quick-edit-title", "Edit", &style);
         div()
             .absolute()
             .top_0()
@@ -608,23 +611,10 @@ impl QuickView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(16.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(white())
-                    .child("Edit"),
+                    .child(title),
             )
-            .child(
-                self.ring
-                    .control(cancel, "quick-cancel".into(), cancel_radius, cx),
-            )
-            .child(
-                div().relative().children(place).child(self.ring.control(
-                    save,
-                    "quick-save".into(),
-                    save_radius,
-                    cx,
-                )),
-            )
+            .child(cancel)
+            .child(div().relative().children(place).child(save))
             .into_any_element()
     }
 
@@ -650,7 +640,7 @@ impl QuickView {
             .label("Reset")
             .disabled(self.change().is_none() || self.is_saving())
             .on_click(cx.listener(|view, _, _, cx| view.reset_edit(cx)))
-            .build(&style)
+            .build_with_ring(&style, &self.ring, cx)
             .h(px(INSIDE))
             .debug_selector(|| "quick-reset".into());
         let shapes = self.crop_shapes(cx);
@@ -683,16 +673,13 @@ impl QuickView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_size(px(15.))
+                            .text_size(skaera::widgets::text::BODY.px())
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(white())
                             .children(long)
                             .children(shapes),
                     )
-                    .child(
-                        self.ring
-                            .control(reset, "quick-reset".into(), radius::HIGHLIGHT, cx),
-                    )
+                    .child(reset)
                     .child(turn),
             )
             .into_any_element()
@@ -780,7 +767,7 @@ impl QuickView {
                         .flex()
                         .items_end()
                         .justify_center()
-                        .text_size(px(11.5))
+                        .text_size(skaera::widgets::text::CAPTION.px())
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(white())
                         .child(trim.said(end)),
@@ -1008,14 +995,14 @@ impl QuickView {
                 moving: bar.moving(),
                 ..skaera::Float::REST
             });
+            let accent = dark(cx).accent;
             w.paint_floating(line.center(), now, cx, move |w, _| {
-                w.paint_quad(fill(line, skaera::rgb(BLUE)).corner_radii(px(1.75)));
+                w.paint_quad(fill(line, accent).corner_radii(px(1.75)));
             });
         }
     }
 }
 /// The blue of what's saved and where it plays, over any picture.
-use super::BLUE;
 
 #[cfg(test)]
 mod tests {

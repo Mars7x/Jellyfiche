@@ -205,7 +205,7 @@ impl Playing {
         let (bar, place) = (self.bar.clone(), self.scrub.place() as f32);
         let (glides, scrub) = (self.glides(), self.scrub.clone());
         move || {
-            let (off, back) = scrub.astray(Instant::now());
+            let (off, back) = scrub.astray(motion::now());
             let (at, moving) = match glides {
                 true => (scrub.share(bar.now()) as f32 * width, bar.moving()),
                 false => (place, false),
@@ -363,7 +363,7 @@ impl Playing {
     /// far.
     pub(super) fn press(&mut self, (x, up): (f32, f32), reach: f64) {
         self.hold();
-        self.scrub.press(x.into(), up.into(), reach, Instant::now());
+        self.scrub.press(x.into(), up.into(), reach, motion::now());
         self.moved();
     }
     /// It's dragged to `x` along the bar, and `up` from it.
@@ -377,7 +377,7 @@ impl Playing {
     /// Pushed past the bar's end, it runs on. Whether it still does.
     pub(super) fn run(&mut self) -> bool {
         let (was, runs) = (self.scrub.at(), self.scrub.runs());
-        self.scrub.run(Instant::now());
+        self.scrub.run(motion::now());
         if self.scrub.at() != was {
             self.moved();
         }
@@ -386,14 +386,14 @@ impl Playing {
     /// Two fingers on a touchpad take hold of it, in a view this wide.
     pub(super) fn take(&mut self, room: f32) {
         self.hold();
-        self.scrub.take(room.into(), Instant::now());
+        self.scrub.take(room.into(), motion::now());
         // The frames round here are made before it's moved.
         self.moved();
     }
     /// They've moved it so many points on.
     pub(super) fn slide(&mut self, by: f32) {
         let was = self.scrub.at();
-        self.scrub.slide(by.into(), Instant::now());
+        self.scrub.slide(by.into(), motion::now());
         if self.scrub.at() != was {
             self.moved();
         }
@@ -408,7 +408,7 @@ impl Playing {
     }
     pub(super) fn release(&mut self) {
         let within = self.within();
-        self.scrub.release(Instant::now());
+        self.scrub.release(motion::now());
         self.bar.set(self.scrub.at(), 0.);
         let to = ((self.scrub.at() + self.frame() / 4.) * SECOND) as i64;
         let plays = std::mem::take(&mut self.resumes);

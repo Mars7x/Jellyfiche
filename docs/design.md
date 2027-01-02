@@ -176,7 +176,10 @@ The palette is Skaera's, in light and dark. Jellyfiche adds two things:
 - Each file type has a colour, listed in `data/file_type_colours.csv` and shown
   in its label. The test that compares it with the code says how to update that.
 
-Everything else stays neutral, including hover, selection and the current place.
+Quick View uses Skaera's dark palette over media. Carry the desktop accent
+and contrast settings through to the controls, the crop selector and the
+trim playhead. Hover, file selection and the current location stay neutral.
+Document colours, captions and crop guides belong to the preview content.
 
 ## Type and words
 
@@ -246,9 +249,11 @@ in the code is in [Engineering](engineering.md#screen-readers).
 ## Shared widgets and exceptions
 
 Prefer the same Skaera controls at every window width. The narrow header uses
-`HeaderBar`, and `Tuck` measures the search action. Main, Sort and Playback use
-`MenuButton`. The browser still owns the commands and the open state. Browse
-uses `ScrolledWindow`. Settings use `OpeningRows` for insertion and removal.
+`HeaderBar`, and `Tuck` measures the search action. Main, Sort, Playback and
+the selection bar's More action use `MenuButton`. The browser resolves file
+targets and commands. Browse, Settings, the Save form, Properties and the
+skipped items list use `ScrolledWindow`. Settings use `OpeningRows` for
+insertion and removal.
 The toolkit supplies the field palette, separators, interaction feedback,
 focus geometry and live form errors.
 
@@ -259,6 +264,10 @@ when another app needs the same interaction or when Skaera offers an equivalent.
   The browser restores the exact viewport and follows stationary pointers after
   a directory refresh. Virtual lists and external scrollbar gutters keep explicit
   scroll handles. Only file thumbnails, badges and drag stacks use image colours.
+  A file press waits 250 ms for drag recognition. A quick tap still compresses
+  and releases the file image. Keep this arbitration in the file model.
+  Menu and Ctrl+M open the target's menu in folders and results. Ctrl+Shift+M
+  opens the folder menu. Jellyfiche leaves function keys free.
 - **Picker** — Keep folder policy, accepted names, and selection summaries local.
   The main picker header combines Skaera's `Fitting` with split window controls.
   Its path consumes spare width and must stay usable when actions disappear.
@@ -268,6 +277,8 @@ when another app needs the same interaction or when Skaera offers an equivalent.
   and edge in `src/quick/plate.rs` so they can fade independently of the controls
   when swiping from media to text. A focus marker can follow
   the plate while the interactive button sits one point inside it.
+  The Edit overlay composes `page_title` and the standard form buttons within
+  the media insets. It must not add another window drag area over the picture.
 - **Document previews** — Quick View indexes long text in blocks and measures
   spreadsheet cells as they enter the viewport. Keep document zoom, column
   widths and cell positioning in the file renderer. Use Skaera typography for
@@ -276,6 +287,9 @@ when another app needs the same interaction or when Skaera offers an equivalent.
   receive a returning image. Preserve zoom about the fingers, held-key scrolling,
   the frame-accurate seek and trim limits, and the play glyph transition. The
   player supplies timing and frames to Skaera's scrubber and buttons.
+  Use the motion clock for trim and scrub gestures. The decoder keeps its own
+  playback time. Make room for larger time labels by hiding the remaining time
+  when the seek track would become too short.
 - **Timing** — Keep the scroll edge's immediate ease-out and different entry and
   exit durations for selection and path editing. A symmetric fade changes how
   these respond to a reversal.

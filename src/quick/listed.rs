@@ -1,6 +1,6 @@
 //! What's in an archive or a folder, row by row, and a spreadsheet, cell by
 //! cell. However long, only the rows in view are drawn.
-use super::{BLUE, Content, HEADER, Lines, MARGIN, QuickView, Room, dark, down};
+use super::{Content, HEADER, Lines, MARGIN, QuickView, Room, dark, down};
 use crate::{Cmd, design::icon, view::Scroll};
 use jellyfiche_core::{
     inside::{self, Inside},
@@ -11,11 +11,10 @@ use jellyfiche_core::{
     names::volume_size,
     values::{self as sheets, Sheet},
 };
-use skaera::widgets::style::radius;
+
 use skaera::widgets::{Button, ButtonSize, Style, Toggle, ToggleGroup};
 use skaera::{
     AnyElement, Context, FontWeight, RenderImage, SharedString, StyledText, div, prelude::*, px,
-    white,
 };
 use std::{ops::Range, path::Path, sync::Arc};
 
@@ -300,15 +299,13 @@ impl QuickView {
         shows: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let button = Button::new("quick-does")
+        Button::new("quick-does")
             .label(label)
             .size(ButtonSize::Large)
             .touch(self.touch)
             .on_click(cx.listener(move |view, _, w, cx| view.send(cmd.clone(), w, cx)))
-            .build(&dark(cx))
-            .debug_selector(|| "quick-does".into());
-        self.ring_for(shows)
-            .control(button, "quick-does".into(), radius::BUTTON, cx)
+            .build_with_ring(&dark(cx), &self.ring_for(shows), cx)
+            .debug_selector(|| "quick-does".into())
             .into_any_element()
     }
     pub(super) fn rows_shown(
@@ -346,7 +343,7 @@ impl QuickView {
                     .gap(px(12.))
                     .text_size(px(14. * scale))
                     .border_b_1()
-                    .border_color(white().opacity(0.07))
+                    .border_color(style.separator())
                     .child(icon(row.icon, (16. * scale).round()))
                     .child(div().flex_1().min_w_0().truncate().child(name))
                     .children(row.size.clone().map(|size| {
@@ -473,7 +470,7 @@ impl QuickView {
                     .h(px(tall))
                     .text_size(px(13. * scale))
                     .border_b_1()
-                    .border_color(white().opacity(if heads { 0.2 } else { 0.07 }))
+                    .border_color(if heads { style.edge } else { style.separator() })
                     .when(heads, |row| row.font_weight(FontWeight::SEMIBOLD))
                     .children(cells)
                     .into_any_element()
@@ -489,8 +486,7 @@ impl QuickView {
     }
     /// The names of its sheets, to go from one to another.
     fn sheets(&self, table: &Table, shows: bool, cx: &mut Context<Self>) -> AnyElement {
-        let mut style = dark(cx);
-        style.accent = skaera::rgb(BLUE).into();
+        let style = dark(cx);
         let group = table.sheets.iter().enumerate();
         let group = group.fold(
             ToggleGroup::new("quick-sheets").round(),

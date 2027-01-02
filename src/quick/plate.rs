@@ -1,10 +1,5 @@
 //! Solid backing for Quick View controls over media.
-use skaera::{
-    Div, Hsla, div,
-    prelude::*,
-    px, rgb,
-    widgets::{Style, style::Colours},
-};
+use skaera::{Div, div, prelude::*, px, widgets::Style};
 
 pub(super) fn plate(radius: f32) -> Div {
     seen(radius, 1.)
@@ -12,22 +7,13 @@ pub(super) fn plate(radius: f32) -> Div {
 
 /// Fade the backing independently of the controls when swiping to text.
 pub(super) fn seen(radius: f32, seen: f32) -> Div {
-    let surface: Hsla = rgb(Colours::DARK.surface).into();
-    let edge = Style::with_current(|s| {
-        if s.light {
-            Style::for_scheme(s.font.clone(), false, s.accent_rgb())
-                .with_high_contrast(s.high_contrast)
-                .edge
-        } else {
-            s.edge
-        }
-    });
+    let palette = Style::with_current(media_palette);
     div()
         .occlude()
         .rounded(px(radius))
-        .bg(surface.opacity(seen))
+        .bg(palette.surface.opacity(seen))
         .border_1()
-        .border_color(edge.opacity(seen))
+        .border_color(palette.edge.opacity(seen))
 }
 
 #[test]
@@ -37,15 +23,19 @@ fn media_controls_only_fade_with_the_transition() {
         let style = pane.style();
         assert!(style.backdrop_blur.is_none());
         assert!(style.backdrop_filter.is_none());
-        let surface: Hsla = rgb(Colours::DARK.surface).into();
+        let surface: skaera::Hsla =
+            skaera::rgb(skaera::widgets::style::Colours::DARK.surface).into();
         assert_eq!(style.background, Some(surface.opacity(shown).into()));
     }
 }
 
 /// The palette over black, whatever the window's own.
 pub(super) fn dark(cx: &skaera::App) -> skaera::widgets::Style {
+    media_palette(cx.global::<Style>())
+}
+
+fn media_palette(style: &Style) -> Style {
     use skaera::white;
-    let style = cx.global::<Style>();
 
     let mut dark = Style::for_scheme(style.font.clone(), false, style.accent_rgb())
         .with_high_contrast(style.high_contrast)
@@ -53,6 +43,21 @@ pub(super) fn dark(cx: &skaera::App) -> skaera::widgets::Style {
 
     dark.text = white();
     dark
+}
+
+#[test]
+fn preview_uses_the_window_accent_and_contrast_on_dark_surfaces() {
+    for contrast in [false, true] {
+        let source = Style::for_scheme("Inter".into(), true, 0xb34261).with_high_contrast(contrast);
+        let expected = Style::for_scheme("Inter".into(), false, source.accent_rgb())
+            .with_high_contrast(contrast);
+        let actual = media_palette(&source);
+        assert!(!actual.light);
+        assert_eq!(actual.high_contrast, contrast);
+        assert_eq!(actual.accent, expected.accent);
+        assert_eq!(actual.edge, expected.edge);
+        assert_eq!(actual.surface, expected.surface);
+    }
 }
 
 /// Keep the title centred even when only the close button is present.

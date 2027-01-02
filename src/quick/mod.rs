@@ -26,7 +26,7 @@ mod zoom;
 use crate::{Browser, Cmd, design::icon, label, media, view, view::Scroll};
 
 use jellyfiche_core::edited;
-const BLUE: u32 = 0x4687d7;
+
 use drive::Drive;
 use edit::Editing;
 use find::Find;
@@ -1812,7 +1812,7 @@ impl QuickView {
             body = self.carried(body, w);
         }
         if page.is_read() {
-            body = self.under_header(page, at == 0, body);
+            body = self.under_header(page, at == 0, body, &dark(cx));
         }
         let gap = (at as f32 - self.pager.offset()) * GAP;
         match gap == 0. {
@@ -1826,7 +1826,13 @@ impl QuickView {
         }
     }
     /// What's read goes under a header that's as black as what's behind it.
-    fn under_header(&self, page: &Page, shows: bool, body: AnyElement) -> AnyElement {
+    fn under_header(
+        &self,
+        page: &Page,
+        shows: bool,
+        body: AnyElement,
+        style: &Style,
+    ) -> AnyElement {
         let gone = self
             .bare
             .sample()
@@ -1845,7 +1851,7 @@ impl QuickView {
             .opacity(seen)
             .bg(skaera::black())
             .when(over, |strip| {
-                strip.border_b_1().border_color(white().opacity(0.1))
+                strip.border_b_1().border_color(style.separator())
             });
         div()
             .relative()
@@ -1940,13 +1946,13 @@ impl QuickView {
             }
             Content::Playing(playing) => {
                 let song = playing.player.about.song.clone();
-                let line = |words: Option<String>, size: f32, colour: Hsla| {
+                let line = |words: Option<String>, size: Pixels, colour: Hsla| {
                     words.map(|words| {
                         div()
                             .max_w(px(480.))
                             .px(px(20.))
                             .truncate()
-                            .text_size(px(size))
+                            .text_size(size)
                             .line_height(skaera::relative(1.35))
                             .text_color(colour)
                             .child(words)
@@ -1990,8 +1996,16 @@ impl QuickView {
                             .flex_col()
                             .items_center()
                             .gap(px(4.))
-                            .children(line(song.title, 20., style.text))
-                            .children(line(song.artist, 15., style.muted))
+                            .children(line(
+                                song.title,
+                                skaera::widgets::text::TITLE_3.px(),
+                                style.text,
+                            ))
+                            .children(line(
+                                song.artist,
+                                skaera::widgets::text::BODY.px(),
+                                style.muted,
+                            ))
                     }))
                     .into_any_element()
             }
@@ -2235,9 +2249,8 @@ impl QuickView {
             .disabled(empty || lock.trying)
             .touch(self.touch)
             .on_click(cx.listener(|view, _, _, cx| view.unlock(cx)))
-            .build(style)
+            .build_with_ring(style, &ring, cx)
             .debug_selector(|| "quick-unlock".into());
-        let open = ring.control(open, "quick-unlock".into(), 10., cx);
         let button = ring.handle("quick-unlock".into(), cx);
         let typed = lock.field.read(cx).focus_handle(cx);
         if shows {
@@ -2362,14 +2375,11 @@ impl QuickView {
         let shows =
             matches!(&self.page.content, Content::Leaves(on) if std::ptr::eq(&**on, leaves));
         let find = self.find.as_ref().filter(|_| shows);
-        let origin = canvas(
-            move |bounds, _, _| {
-                if shows {
-                    origin.set(bounds.origin + skaera::point(px(0.), px(over)));
-                }
-            },
-            |_, _, _, _| {},
-        );
+        let origin = skaera::widgets::menu::measure_bounds(move |bounds| {
+            if shows {
+                origin.set(bounds.origin + skaera::point(px(0.), px(over)));
+            }
+        });
         let pages = near.map(|page| {
             let strips = leaves.drawn.get(&page).map(|(_, strips)| strips.clone());
             let (width, height) = (places.width(page), places.tall(page));
@@ -2442,7 +2452,7 @@ impl QuickView {
                         .relative()
                         .w_full()
                         .h(px(places.height() + 2. * over))
-                        .child(origin.absolute().size_full())
+                        .child(origin)
                         .children(pages),
                 ),
             )
@@ -2528,7 +2538,7 @@ impl QuickView {
         cx: &mut Context<Self>,
         on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> AnyElement {
-        let button = Button::new(id)
+        Button::new(id)
             .flat()
             .circular()
             .size(skaera::widgets::ButtonSize::Large)
@@ -2536,12 +2546,10 @@ impl QuickView {
             .label(label)
             .when_some(keys, |button, keys| button.shortcut(keys))
             .on_click(cx.listener(move |view, _, w, cx| on_click(view, w, cx)))
-            .build(&dark(cx))
+            .build_with_ring(&dark(cx), &self.ring, cx)
             .size(px(44.))
             .flex_none()
-            .debug_selector(move || id.into());
-        self.ring
-            .control(button, id.into(), radius::BUTTON, cx)
+            .debug_selector(move || id.into())
             .into_any_element()
     }
     /// `plate` with a button filling it. The focus ring goes round the plate,

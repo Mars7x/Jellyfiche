@@ -508,7 +508,7 @@ impl Browser {
                         .inset_0()
                         .rounded(px(crate::design::RADIUS_FILE * scale))
                         .border_1()
-                        .border_color(edge_colour()),
+                        .border_color(skaera::widgets::Style::with_current(|s| s.edge)),
                 )
             })
             .when(shown < 1. && !shaped, |el| {

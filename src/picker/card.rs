@@ -5,7 +5,7 @@ use skaera::widgets::{
     ActionRow, Button, HeaderBar, MenuButton, PreferencesGroup, Style, SwitchRow,
     icons::icon,
     navigation::{NavigationPage, page_title},
-    style::{size, text},
+    style::size,
 };
 use skaera::{prelude::*, *};
 use std::path::{Path, PathBuf};
@@ -81,30 +81,16 @@ impl Picker {
             .form_cancel()
             .label("Cancel")
             .on_click(cx.listener(|s, _, window, cx| s.cancel(window, cx)));
-        let cancel_radius = cancel.radius();
-        let cancel = self
-            .ring
-            .control(
-                cancel.build(style),
-                "save-card-cancel".into(),
-                cancel_radius,
-                cx,
-            )
+        let cancel = cancel
+            .build_with_ring(style, &self.ring, cx)
             .debug_selector(|| "cancel".into());
         let save = Button::new("save-card-accept")
             .form_action()
             .label(self.ask.accept.clone())
             .disabled(!self.can_finish(cx))
             .on_click(cx.listener(|s, _, window, cx| s.finish(window, cx)));
-        let save_radius = save.radius();
-        let save = self
-            .ring
-            .control(
-                save.build(style),
-                "save-card-accept".into(),
-                save_radius,
-                cx,
-            )
+        let save = save
+            .build_with_ring(style, &self.ring, cx)
             .debug_selector(|| "accept".into());
         // Cancel closes it, so there's no Close beside Save.
         let header = HeaderBar::new("form-header")
@@ -133,21 +119,10 @@ impl Picker {
             .flex()
             .flex_col()
             .gap(px(8.))
-            .child(
-                div()
-                    // Over the field as a group's heading is over its rows.
-                    .px(px(4.))
-                    .text_size(text::SECONDARY.px())
-                    .text_color(style.muted)
-                    .child("Name"),
-            )
+            .child(skaera::widgets::input::label_above("Name".into(), style).px(px(4.)))
             .children(self.name_field(style, window, cx));
         // In a window too short for it all, this scrolls and Save stays.
         let mut content = div()
-            .id("save-content")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
             .px(px(PADDING))
             .pt(px(TOP))
             .pb(px(PADDING))
@@ -161,7 +136,16 @@ impl Picker {
         }
         NavigationPage::new("form", self.ask.title.clone())
             .header(header)
-            .content(content)
+            .scroll(&self.save_scroll)
+            .content(
+                skaera::widgets::ScrolledWindow::new(
+                    "save-content",
+                    &self.save_scroll,
+                    &self.save_bar,
+                )
+                .shadows(false, false)
+                .child(content),
+            )
     }
 
     fn folder_row(

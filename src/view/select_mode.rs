@@ -253,14 +253,11 @@ impl Browser {
         id: &'static str,
         name: &'static str,
         text: Option<&'static str>,
-        cmd: Option<Cmd>,
+        cmd: Cmd,
         style: &skaera::widgets::Style,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let label = text.unwrap_or(match id {
-            "select-done" => "Done",
-            _ => "More",
-        });
+        let label = text.unwrap_or("Done");
         let button = skaera::widgets::Button::new(id)
             .size(if text.is_some() {
                 skaera::widgets::ButtonSize::Medium
@@ -270,13 +267,11 @@ impl Browser {
             .icon(name)
             .touch(self.touch)
             .label(label)
-            .when_some(cmd, |button, cmd| {
-                button.on_click(cx.listener(move |s, _: &ClickEvent, w, cx| {
-                    cx.stop_propagation();
-                    s.dispatch(cmd.clone(), w, cx);
-                    cx.notify();
-                }))
-            });
+            .on_click(cx.listener(move |s, _: &ClickEvent, w, cx| {
+                cx.stop_propagation();
+                s.dispatch(cmd.clone(), w, cx);
+                cx.notify();
+            }));
         button
             .build_with_ring(style, &self.ring, cx)
             .debug_selector(move || id.into())
@@ -303,14 +298,7 @@ impl Browser {
             .opacity(shown)
             // Settling down into place as it fades in.
             .mt(px(-6. * (1. - shown)))
-            .child(self.select_pill(
-                "select-done",
-                "x",
-                None,
-                Some(Cmd::FinishSelection),
-                &style,
-                cx,
-            ))
+            .child(self.select_pill("select-done", "x", None, Cmd::FinishSelection, &style, cx))
             .child(
                 div()
                     .id("selection-count")
@@ -328,7 +316,7 @@ impl Browser {
                 "select-all",
                 "check",
                 Some("Select all"),
-                Some(Cmd::SelectAll),
+                Cmd::SelectAll,
                 &style,
                 cx,
             ))
@@ -386,7 +374,7 @@ impl Browser {
         &self,
         docked: bool,
         cx: &mut Context<Self>,
-    ) -> Vec<Stateful<Div>> {
+    ) -> Vec<AnyElement> {
         let trash = if self.showing_results() || self.here().recent {
             Cmd::TrashPaths(self.picked_paths().into())
         } else {
@@ -406,7 +394,7 @@ impl Browser {
             }
         };
         let mut pill = |id, icon, name, cmd| {
-            grow(self.select_pill(id, icon, Some(name), Some(cmd), style, cx))
+            grow(self.select_pill(id, icon, Some(name), cmd, style, cx)).into_any_element()
         };
         // In the Trash, what's there can only go back, and only whole: what's
         // inside a folder there goes with it.
@@ -418,16 +406,36 @@ impl Browser {
             pills.push(pill("select-cut", "scissors", "Cut", Cmd::Cut(None)));
             pills.push(pill("select-trash", "trash-2", "Trash", trash));
         }
+        let menu = self
+            .menu
+            .as_ref()
+            .filter(|m| matches!(m.at, crate::MenuAt::Button("select-more")));
+        let rows = menu.map_or_else(Vec::new, |m| m.rows.clone());
         pills.push(
-            self.select_pill("select-more", "ellipsis", None, None, style, cx)
-                .when(docked, |el| el.opacity(shown))
-                .aria_has_popup(skaera::HasPopup::Menu)
-                .aria_expanded(self.menu_button_open("select-more"))
-                .child(self.menu_place("select-more"))
-                .on_click(cx.listener(move |s, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    s.picks_menu(cx);
-                })),
+            skaera::widgets::MenuButton::new("select-more")
+                .icon("ellipsis")
+                .label("More")
+                .role(skaera::widgets::ButtonRole::Neutral)
+                .touch(self.touch)
+                .palette(style)
+                .focus_ring(&self.ring)
+                .menu(self.menu_of(rows, cx))
+                .open(menu.is_some_and(|m| m.open))
+                .on_toggle(cx.listener(move |s, open: &bool, _, cx| {
+                    if *open {
+                        s.picks_menu(cx)
+                    } else if s.menu_button_open("select-more") {
+                        s.close_menu();
+                        cx.notify();
+                    }
+                }))
+                .wrap(move |button| {
+                    button
+                        .flex_none()
+                        .when(docked, |el| el.opacity(shown))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                })
+                .into_any_element(),
         );
         pills
     }

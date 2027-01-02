@@ -259,16 +259,9 @@ impl Browser {
                 self.paint_frame(e, list, scale, fade)
                     .when(self.in_quick_view(&e.name, cx), |frame| frame.opacity(0.)),
             )
-            .child(
-                canvas(
-                    move |rect, _, _| {
-                        bounds.borrow_mut().insert(name.clone(), rect);
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            );
+            .child(skaera::widgets::menu::measure_bounds(move |rect| {
+                bounds.borrow_mut().insert(name.clone(), rect);
+            }));
         div().flex_none().child(snapped(slot))
     }
 
@@ -384,14 +377,9 @@ impl Browser {
         // and ended.
         let measured = |el: Div| {
             let measure = centre.clone();
-            el.child(
-                canvas(
-                    move |b, _, _| measure.set(Some(b.center())),
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            )
+            el.child(skaera::widgets::menu::measure_bounds(move |b| {
+                measure.set(Some(b.center()))
+            }))
         };
         let mut frame = measured(
             div()

@@ -7,10 +7,17 @@ year, month, day.
 
 ### Changed
 
+- The selection bar's More menu uses the same controls as the toolbar, including in narrow windows.
+- Properties, skipped files, Settings and the Save form share scrolling and scrollbar behaviour.
+- Quick View follows the desktop accent, contrast and text size when editing and playing media.
+
 - Search now fits the width of Cancel. Shared menus, scrolling, folder transitions and previews follow Skaera’s interaction settings.
 - Menus and floating actions use solid backgrounds. Floating view tabs keep their blur.
 
 ### Fixed
+
+- Screen readers announce incomplete folder listings and errors reading file properties. Back and Forward no longer announce a toggle state.
+- Keyboard focus follows the outline of file actions, Save, Cancel and PDF password controls.
 
 - The highlight on a notification’s close button now follows the circular countdown.
 

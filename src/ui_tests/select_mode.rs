@@ -324,6 +324,18 @@ fn at_phone_width_the_mode_takes_the_header_and_the_tab_bar(cx: &mut TestAppCont
     let copy = w.debug_bounds("select-copy").expect("the actions");
     assert!(tabs.contains(&copy.center()), "{copy:?} in {tabs:?}");
     assert!(w.debug_bounds("selection-bar").is_none());
+    let more = w
+        .debug_bounds("select-more")
+        .expect("the selection menu")
+        .center();
+    assert!(tabs.contains(&more));
+    let before = picked(&browser, w);
+    w.simulate_click(more, Modifiers::default());
+    w.run_until_parked();
+    assert!(w.update(|_, c| browser.read(c).menu_shown().is_some()));
+    w.simulate_keystrokes("escape");
+    assert!(w.update(|_, c| browser.read(c).menu_shown().is_none()));
+    assert_eq!(picked(&browser, w), before);
     // Leaving, the tabs come back.
     w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::FinishSelection, win, c)));
     w.run_until_parked();

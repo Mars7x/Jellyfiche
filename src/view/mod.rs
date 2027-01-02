@@ -929,6 +929,10 @@ impl Render for Browser {
         if n > 0 && self.status.starts_with("Listing incomplete") {
             main = main.child(
                 div()
+                    .id("listing-warning")
+                    .role(skaera::Role::Status)
+                    .aria_live(skaera::Live::Polite)
+                    .aria_label(self.status.clone())
                     .text_color(skaera::widgets::Style::with_current(|s| s.error))
                     .child(self.status.clone()),
             )

@@ -137,12 +137,13 @@ impl QuickView {
         let held = playing.scrub.held();
         // As wide as the longest it says, so the bar stays where it is.
         let digits = scrub::clock(length, frame, false).len() as f32;
+        let time_width = |more: f32| (digits + more) * 7.9 * skaera::widgets::text::scale() + 6.;
         let time = |words: String, more: f32| {
             div()
-                .w(px((digits + more) * 7.9 + 6.))
+                .w(px(time_width(more)))
                 .flex_none()
                 .flex()
-                .text_size(px(13.))
+                .text_size(skaera::widgets::text::SECONDARY.px())
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(white())
                 .child(words)
@@ -181,7 +182,7 @@ impl QuickView {
                         .bg(skaera::black().opacity(0.6))
                         .flex()
                         .items_center()
-                        .text_size(px(24.))
+                        .text_size(skaera::widgets::text::TITLE_2.px())
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(white())
                         .child(scrub::clock(at, frame, true)),
@@ -200,12 +201,15 @@ impl QuickView {
                 .opacity(clear)
                 .children((clear > 0.).then(|| self.video_button(reveal, w, cx)))
         });
-        // An hour and more, there’s no room for both times on a phone.
-        let both = !self.phone || length < 3600.;
+        // Reserve a usable scrubber between the two clocks. On narrow
+        // windows the play control moves out of this row.
+        let leading = if self.phone { 20. } else { 4. + BUTTON + SIDE };
+        let fixed = 2. * SIDE + leading + 3. * SIDE + BUTTON + 4.;
+        let both = width >= fixed + time_width(0.) + time_width(0.7) + 2. * BUTTON;
         let row = div()
             .relative()
             .h(px(BAR))
-            .pl(px(if self.phone { 20. } else { 4. }))
+            .pl(px(if self.phone { leading } else { 4. }))
             .pr(px(4.))
             .flex()
             .items_center()
@@ -710,7 +714,10 @@ impl QuickView {
                 .items_center()
                 .justify_between()
                 .child(div().font_weight(FontWeight::SEMIBOLD).child("Sound"))
-                .child(self.ring.control(switch, "quick-sound".into(), 12., cx))
+                .child(
+                    self.ring
+                        .control(switch, "quick-sound".into(), Switch::RADIUS, cx),
+                )
         });
         let popover = Popover::new("quick-playback")
             .palette(&dark(cx))

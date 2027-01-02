@@ -32,7 +32,7 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let style = dialog_style();
-        let button = skaera::widgets::Button::new(id)
+        skaera::widgets::Button::new(id)
             .size(skaera::widgets::ButtonSize::Small)
             .icon("plus")
             .label(label)
@@ -41,14 +41,8 @@ impl Browser {
                 cx.stop_propagation();
                 s.dispatch(Cmd::BatchInsert(piece), w, cx)
             }))
-            .build(&style)
-            .debug_selector(move || id.into());
-        self.ring.control(
-            button,
-            id.into(),
-            skaera::widgets::style::radius::COMPACT,
-            cx,
-        )
+            .build_with_ring(&style, &self.ring, cx)
+            .debug_selector(move || id.into())
     }
 
     fn batch_line(label: &'static str, content: impl IntoElement) -> Div {

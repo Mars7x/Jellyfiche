@@ -203,11 +203,9 @@ impl Browser {
                     .capture_key_up(
                         cx.listener(|s, _: &KeyUpEvent, _, cx| s.set_pane_active(true, cx)),
                     )
-                    .child(
-                        canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
-                            .absolute()
-                            .size_full(),
-                    )
+                    .child(skaera::widgets::menu::measure_bounds(move |b| {
+                        bounds.set(b)
+                    }))
                     .child(pane);
                 // On its way out, it takes no keys or clicks.
                 skaera::widgets::motion::layer(pane).inert(leaving)
