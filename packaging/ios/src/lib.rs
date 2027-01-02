@@ -74,7 +74,35 @@ pub struct Library {
     #[serde(with = "order")]
     pub sort: jellyfiche_core::sorting::Sort,
 }
+/// Suggestions prompt for a folder. Only an accepted bookmark is a location.
+pub const SUGGESTED: [&str; 2] = ["Downloads", "Documents"];
+
+pub fn location_icon(name: &str) -> &'static str {
+    match name.to_ascii_lowercase().as_str() {
+        "icloud drive" => "cloud",
+        "minecraft" => "cube",
+        "kde connect" => "link",
+        "photos" => "image",
+        "public" => "system-users",
+        _ => jellyfiche_core::file_types::STANDARD_FOLDERS.iter()
+            .find(|(title, _)| name.eq_ignore_ascii_case(title))
+            .map_or("folder", |(_, icon)| *icon),
+    }
+}
+
+pub fn check_selection(expected: &str, name: &str) -> Result<()> {
+    ensure!(name.eq_ignore_ascii_case(expected),
+        "You chose {name}. Select {expected} or use Add Locations for another folder.");
+    Ok(())
+}
+
 impl Library {
+    pub fn suggestions(&self) -> impl Iterator<Item = &'static str> + '_ {
+        SUGGESTED.into_iter().filter(|name| {
+            !self.grants.iter().any(|g| g.name.eq_ignore_ascii_case(name))
+        })
+    }
+
     pub fn load(path: &Path) -> Result<Self> {
         match fs::read(path) {
             Ok(data) => Ok(serde_json::from_slice(&data)?),
@@ -172,6 +200,22 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_suggestion_becomes_a_location_only_after_the_matching_choice() {
+        let mut library = Library::default();
+        assert_eq!(library.suggestions().collect::<Vec<_>>(), SUGGESTED);
+        assert!(check_selection("Downloads", "Photos").is_err());
+        assert!(check_selection("Downloads", "downloads").is_ok());
+        let destination = library.add("downloads".into(), vec![1]);
+        assert_eq!(library.suggestions().collect::<Vec<_>>(), ["Documents"]);
+        library.forget(destination.root);
+        assert_eq!(library.suggestions().collect::<Vec<_>>(), SUGGESTED);
+        for (name, icon) in [("downloads", "download"), ("Documents", "file-text"),
+            ("Minecraft", "cube"), ("KDE Connect", "link"), ("Other", "folder")] {
+            assert_eq!(location_icon(name), icon);
+        }
+    }
+
     #[test]
     fn recent_moves_and_removals_stay_with_the_grant() {
         let mut l = Library::default();

@@ -58,7 +58,7 @@ struct Browser {
     tab_turns: u32,
     rest_search: Entity<TextInput>,
     panels: panels::Panels,
-    browse_scroll: skaera::ScrollHandle,
+    browse_scroll: view::Scroll,
     other_scroll: UniformListScrollHandle,
     listing: Option<Rc<Listing>>,
     recent: bool,
@@ -447,12 +447,16 @@ impl Browser {
         cx.notify()
     }
 
-    fn add(&mut self, cx: &mut Context<Self>) {
+    fn add(&mut self, expected: Option<&'static str>, cx: &mut Context<Self>) {
         let executor = cx.background_executor().clone();
         self.run(
             cx,
             async move {
-                let folders = files::choose_folders().await?;
+                let folders = if expected.is_some() {
+                    files::choose_folder().await?.into_iter().collect()
+                } else {
+                    files::choose_folders().await?
+                };
                 executor
                     .spawn(async move {
                         folders
@@ -462,6 +466,9 @@ impl Browser {
                                 let name = names::label(
                                     path.file_name().context("Choose a named folder")?,
                                 );
+                                if let Some(expected) = expected {
+                                    jellyfiche_ios::check_selection(expected, &name)?;
+                                }
                                 Ok((name, grant.bookmark()?))
                             })
                             .collect::<Result<Vec<_>>>()

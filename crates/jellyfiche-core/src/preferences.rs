@@ -6,17 +6,7 @@ use std::{
     path::{Path, PathBuf},
     sync::LazyLock,
 };
-pub const STANDARD: [(&str, &str); 9] = [
-    ("Desktop", "monitor"),
-    ("Documents", "file-text"),
-    ("Downloads", "download"),
-    ("Pictures", "image"),
-    ("Music", "music"),
-    ("Videos", "video"),
-    ("Public", "users"),
-    ("Templates", "layout-template"),
-    ("Projects", "code"),
-];
+pub use crate::file_types::STANDARD_FOLDERS as STANDARD;
 /// Standard folders the sidebar leaves out until turned on in Settings:
 /// Desktop, Public and Templates, which few people browse.
 pub const HIDDEN_BY_DEFAULT: u16 = 1 << 0 | 1 << 6 | 1 << 7;

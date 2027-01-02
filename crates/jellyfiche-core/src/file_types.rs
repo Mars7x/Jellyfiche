@@ -1,5 +1,20 @@
 //! One extension policy for captions, pills, archive icons and type sorting.
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
+
+/// Folder names and symbols shared by the desktop and phone places lists.
+/// Keep the order stable because desktop settings store a bit per entry.
+pub const STANDARD_FOLDERS: [(&str, &str); 9] = [
+    ("Desktop", "monitor"),
+    ("Documents", "file-text"),
+    ("Downloads", "download"),
+    ("Pictures", "image"),
+    ("Music", "music"),
+    ("Videos", "video"),
+    ("Public", "users"),
+    ("Templates", "layout-template"),
+    ("Projects", "code"),
+];
+
 const COMPOUND: &[&str] = &[
     "tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tar.lz", "tar.lzma", "tar.lzo", "tar.z", "tar.br",
     "tar.lz4",

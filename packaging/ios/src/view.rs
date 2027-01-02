@@ -8,7 +8,7 @@ use jellyfiche_core::file_types;
 use skaera::widgets::{
     self, AlertDialog, Button, Entry, Menu, MenuButton, MenuItem, ResponseAppearance,
 };
-use skaera::{Div, MouseButton, Stateful, WeakEntity, Window, div, px, uniform_list};
+use skaera::{Div, MouseButton, WeakEntity, Window, div, px, uniform_list};
 
 pub(super) use common::MenuAt;
 pub(super) struct FileMenu {
@@ -16,6 +16,8 @@ pub(super) struct FileMenu {
     at: MenuAt,
     open: bool,
 }
+
+const FOOT_ROOM: f32 = 94.;
 
 type Owner = WeakEntity<Browser>;
 use jellyfiche_core::catalog::Entry as FileEntry;
@@ -115,7 +117,13 @@ impl Browser {
         } else {
             "list"
         });
-        let mut m = Menu::new().item(layout);
+        let mut m = if self.recent || self.folder.is_some() {
+            Menu::new().item(layout)
+        } else {
+            Menu::new().item(action(owner, "browse-files", "Add Locations", |s, cx| {
+                s.add(None, cx)
+            }).icon("list-add"))
+        };
         if self.recent {
             if self.library.recent.is_empty() {
                 return m;
@@ -231,46 +239,32 @@ impl Browser {
                     ),
                 )
             }
-            // Import and folder access already have rows on Browse.
             if !remove.is_empty() {
                 m = m.submenu(
                     MenuItem::new("locations", "Remove from Browse").icon("folder"),
                     remove,
                 );
             }
-            return m;
         }
         m.item(action(owner, "import", "Import Files", |s, cx| {
             s.import(false, cx)
-        }))
+        }).icon("file"))
         .item(action(owner, "photos", "Import from Photos", |s, cx| {
             s.import(true, cx)
-        }))
+        }).icon("image"))
     }
 
-    fn places(
-        &self,
-        query: &str,
-        width: f32,
-        style: &Style,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let mut page =
-            widgets::PreferencesPage::new("browse-page", width).track_scroll(&self.browse_scroll);
+    fn places(&self, query: &str, style: &Style, cx: &mut Context<Self>) -> Div {
+        use widgets::{SidebarItem, SidebarSection};
         let locations = std::iter::once(Place::default())
             .chain(self.library.grants.iter().map(|g| Place {
                 root: g.id,
                 ..Default::default()
             }))
             .collect::<Vec<_>>();
-        let mut n = 0usize;
-        for (title, places) in [
-            ("Favourites", &self.library.favorites),
-            ("Locations", &locations),
-        ] {
-            let mut group = widgets::PreferencesGroup::new().heading(title);
-            let mut matches = 0;
-            for place in places {
+        let destinations = |places: &[Place], title: &'static str| {
+            let mut section = SidebarSection::titled(title);
+            for (index, place) in places.iter().enumerate() {
                 let name = self.library.title(place);
                 if !name.to_lowercase().contains(query) {
                     continue;
@@ -278,65 +272,40 @@ impl Browser {
                 let icon = if place == &Place::default() {
                     "phone"
                 } else {
-                    "folder"
+                    jellyfiche_ios::location_icon(&name)
                 };
-                let p = place.clone();
-                group = group.row(
-                    widgets::ActionRow::new(name)
-                        .id(format!("place-{n}"))
-                        .prefix(widgets::icon(icon, 21.).text_color(style.accent))
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            s.navigate(p.clone(), Navigation::Open, cx)
-                        }))
-                        .build(style),
+                let place = place.clone();
+                section = section.item(
+                    SidebarItem::new((title, index), name)
+                        .icon(icon)
+                        .on_activate(cx.listener(move |s, _, _, cx| {
+                            s.navigate(place.clone(), Navigation::Open, cx)
+                        })),
                 );
-                n += 1;
-                matches += 1;
             }
-            if title == "Locations" && query.is_empty() {
-                group = group.row(
-                    widgets::ActionRow::new("Add Locations")
-                        .id("browse-files")
-                        .prefix(widgets::icon("folder", 21.).text_color(style.accent))
-                        .on_click(cx.listener(|s, _, _, cx| s.add(cx)))
-                        .build(style),
-                );
-                matches += 1;
-            }
-            if matches > 0 {
-                page = page.group(group)
-            }
-        }
-        if !query.is_empty() {
-            if n == 0 {
-                page = page.child(div().child("No matching locations"));
-            }
-            return page.build(style);
-        }
-        let row = |id: &'static str,
-                   label: &'static str,
-                   symbol: &'static str,
-                   do_it: fn(&mut Browser, &mut Context<Self>)| {
-            widgets::ActionRow::new(label)
-                .id(id)
-                .prefix(widgets::icon(symbol, 21.).text_color(style.accent))
-                .on_click(cx.listener(move |s, _, _, cx| do_it(s, cx)))
-                .build(style)
+            section
         };
-        page.group(
-            widgets::PreferencesGroup::new()
-                .heading("Actions")
-                .row(row(
-                    "import-photos",
-                    "Import from Photos",
-                    "image",
-                    |s, cx| s.import(true, cx),
-                ))
-                .row(row("import-files", "Import Files", "file", |s, cx| {
-                    s.import(false, cx)
-                })),
-        )
-        .build(style)
+        let favourites = destinations(&self.library.favorites, "Favourites");
+        let mut locations = destinations(&locations, "Locations");
+        for name in self.library.suggestions() {
+            if name.to_lowercase().contains(query) {
+                locations = locations.item(
+                    SidebarItem::new(name, name)
+                        .icon(jellyfiche_ios::location_icon(name))
+                        .dimmed(true)
+                        .suffix("Choose folder")
+                        .on_activate(cx.listener(move |s, _, _, cx| s.add(Some(name), cx))),
+                );
+            }
+        }
+        if favourites.is_empty() && locations.is_empty() {
+            return self.browse_scroll.browse_page(
+                div().text_color(style.muted).child("No matching locations"),
+                FOOT_ROOM,
+            );
+        }
+        let sections = common::places([favourites, locations], true).build(style);
+        self.browse_scroll.browse_page(sections, FOOT_ROOM)
     }
 
     #[cfg(target_abi = "sim")]
@@ -403,9 +372,7 @@ impl Browser {
             if page.folder.is_some() {
                 return div().flex_1().into_any_element();
             }
-            return self
-                .places(&query, f32::from(w.viewport_size().width), style, cx)
-                .into_any_element();
+            return self.places(&query, style, cx).into_any_element();
         };
         let order = &files.order;
         if order.is_empty() {
@@ -449,7 +416,7 @@ impl Browser {
             range
                 .map(|r| {
                     if r == rows {
-                        return div().h(px(94.));
+                        return div().h(px(FOOT_ROOM));
                     }
                     let mut row = div().flex().gap(px(GAP)).px(px(MARGIN)).h(px(if list {
                         58.

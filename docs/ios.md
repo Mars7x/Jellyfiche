@@ -1,12 +1,13 @@
 # Jellyfiche on iOS
 
-The preview is for iOS 15 and later. In [iOS builds](https://github.com/Mars7x/Jellyfiche/actions/workflows/ios.yml), the **jellyfiche-ios** artifact contains an unsigned IPA. Sign it with an Apple development identity and a provisioning profile for your device before installing. **iphone-preview** contains screenshots from the simulator, including Browse in light and dark mode. Browse uses Skaera’s shared action rows and neutral group fill. The accent colours the icons.
+The preview is for iOS 15 and later. In [iOS builds](https://github.com/Mars7x/Jellyfiche/actions/workflows/ios.yml), the **jellyfiche-ios** artifact contains an unsigned IPA. Sign it with an Apple development identity and a provisioning profile for your device before installing. **iphone-preview** contains screenshots from the simulator, including Browse in light and dark mode. Browse uses Skaera’s sidebar rows and muted folder symbols. Recognised folders such as Downloads, Minecraft and KDE Connect have distinct icons.
 
 ## Browsing
 
 - Open **Browse → Jellyfiche** to see this app’s Documents folder. Files can also show this folder under On My iPhone. Private app settings stay outside it.
-- **Add Locations** opens the system folder picker. Select one or more available folders, such as Downloads or a shared app folder. One selection opens immediately. Multiple selections stay in Browse. Jellyfiche saves a bookmark for each folder across launches. Providers control which folders can be selected together. Sideloading does not grant access to the entire Files hierarchy or system Recently Deleted list. Use **Remove from Browse** in the menu to forget a folder without deleting it. If a provider revokes access, reconnect it and add the folder again.
-- **Import Files** and **Import from Photos** copy selected items into the current folder, or into Jellyfiche from Browse. The Photos picker lets you choose individual photos and videos. Jellyfiche does not index the photo library.
+- **Browse** uses the same places list, row highlights and scrolling as the narrow Linux window. Favourites and Locations list destinations. Muted Downloads and Documents rows are suggestions. Tap **Choose folder** and select a folder with that name. The name check cannot verify which provider owns the folder.
+- **Browse menu → Add Locations** opens the system folder picker. Select one or more available folders, such as Downloads or a shared app folder. One selection opens immediately. Multiple selections stay in Browse. Jellyfiche saves a bookmark for each folder across launches. Providers control which folders can be selected together. Sideloading does not grant access to the entire Files hierarchy or system Recently Deleted list. Use **Remove from Browse** in the menu to forget a folder without deleting it. If a provider revokes access, reconnect it and add the folder again.
+- **Import Files** and **Import from Photos** in the menu copy selected items into the current folder, or into Jellyfiche from Browse. The Photos picker lets you choose individual photos and videos. Jellyfiche does not index the photo library.
 - **Recent** remembers the last 80 distinct files opened or imported in Jellyfiche. Clearing Recent leaves the files alone. Search filters the current folder, recent files or locations by name.
 - Swipe right to go back or left to go forward. The Recent and Browse tabs retain separate scroll positions. Tap Browse again from a folder to return to Locations.
 - **Settings** controls list view, hidden files and file history. Disabling history stops new additions. **Clear Recent** removes the existing history. **About Jellyfiche** shows the version, release notes, credits and system details.
@@ -23,7 +24,7 @@ For a consistent read, the viewer works on a temporary copy obtained through the
 
 ## Building
 
-Check out [Skaera 0.3.9](https://github.com/Mars7x/Skaera/tree/0ac50db48084efa02e37e06f924a41957c3b479b) next to this checkout as `../skaera`. Use a Mac with Xcode and the Rust toolchain in this repository. From the Jellyfiche root run
+Check out [Skaera 0.3.10](https://github.com/Mars7x/Skaera/tree/758a1c5bb16441686d0662dc9350ced8727b92c2) next to this checkout as `../skaera`. Use a Mac with Xcode and the Rust toolchain in this repository. From the Jellyfiche root run
 
 ```sh
 export IPHONEOS_DEPLOYMENT_TARGET=15.0

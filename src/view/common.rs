@@ -49,7 +49,45 @@ pub(crate) struct Scroll {
     pub bar: ScrollBar,
 }
 
+/// Linux and iOS supply their own destinations and actions. Both use the
+/// same section layout, row interactions, accessibility and tab motion.
+pub(crate) fn places(
+    sections: impl IntoIterator<Item = skaera::widgets::SidebarSection>,
+    touch: bool,
+) -> skaera::widgets::Sidebar {
+    use skaera::widgets::Sidebar;
+    sections.into_iter().filter(|section| !section.is_empty()).fold(
+        Sidebar::new("places").label("Places").touch(touch),
+        Sidebar::section,
+    )
+}
+
 impl Scroll {
+    /// Browse spans the viewport, with the scrollbar at its edge and room
+    /// for the last destination to clear the floating tab bar.
+    pub(crate) fn browse_page(&self, sections: impl IntoElement, foot_room: f32) -> Div {
+        use crate::design::{MARGIN, SPACE_L};
+        use skaera::div;
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(
+                self.attach(div().id("browse-page"))
+                    .debug_selector(|| "browse-page".into())
+                    .flex_1()
+                    .min_h_0()
+                    .px(px(MARGIN))
+                    .pb(px(SPACE_L.max(foot_room)))
+                    .child(sections),
+            )
+            // In the margin at the window's edge, as Recent's is.
+            .children(self.scrollbar(0., "browse-scrollbar"))
+    }
+
+
     /// Makes `area` scroll vertically through this handle.
     pub fn attach<E: 'static>(&self, area: Stateful<E>) -> Stateful<E>
     where

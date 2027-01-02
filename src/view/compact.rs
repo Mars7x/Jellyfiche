@@ -453,25 +453,9 @@ impl Browser {
     /// same rows in the same sections; Recent has its own tab. Scrolled, it
     /// passes under the header with the edge every header has (`page_view`).
     pub(super) fn browse_page(&self, cx: &mut Context<Self>) -> Div {
-        div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
+        self.browse_scroll
+            .browse_page(self.browse_sections(cx), self.foot_room)
             .mx(px(-MARGIN))
-            .child(
-                self.browse_scroll
-                    .attach(div().id("browse-page"))
-                    .debug_selector(|| "browse-page".into())
-                    .flex_1()
-                    .min_h_0()
-                    .px(px(MARGIN))
-                    .pb(px(SPACE_L.max(self.foot_room)))
-                    .child(self.browse_sections(cx)),
-            )
-            // In the margin at the window's edge, as Recent's is.
-            .children(self.browse_scroll.scrollbar(0., "browse-scrollbar"))
     }
 
     /// Browse's places, as the sidebar lists them, the same rows in the same

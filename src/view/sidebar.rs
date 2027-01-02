@@ -2,7 +2,7 @@
 use super::*;
 use skaera::FocusDirection;
 use skaera::widgets::collections::{drop_highlight_at, spring_fill};
-use skaera::widgets::{Sidebar, SidebarItem, SidebarSection};
+use skaera::widgets::{SidebarItem, SidebarSection};
 
 /// A place's row, and what Jellyfiche puts on it once the sidebar has built it:
 /// its drag springs, menu, focus ring and keys.
@@ -273,13 +273,10 @@ impl Browser {
             )));
         }
         let style = cx.global::<skaera::widgets::Style>().clone();
-        let sidebar = [start, folders, bookmarks, storage, drives, network]
-            .into_iter()
-            .filter(|section| !section.is_empty())
-            .fold(
-                Sidebar::new("places").label("Places").touch(self.touch),
-                Sidebar::section,
-            );
+        let sidebar = super::common::places(
+            [start, folders, bookmarks, storage, drives, network],
+            self.touch,
+        );
         let mut decorations = rows.decorations;
         sidebar.build_with(&style, |id, row| match decorations.remove(id) {
             Some(decorate) => decorate(row),
