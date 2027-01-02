@@ -151,7 +151,11 @@ fn quick_view_highlights_fill_their_backing(cx: &mut TestAppContext) {
         assert_eq!(at.size.height, px(42.), "{id}");
     }
     click(w, "quick-edit");
-    for id in ["quick-cancel", "quick-reset", "quick-turn"] {
+    for id in ["quick-cancel", "quick-save"] {
+        until(w, |w| w.debug_bounds(id).is_some());
+        assert_eq!(w.debug_bounds(id).unwrap().size.height, px(34.), "{id}");
+    }
+    for id in ["quick-reset", "quick-turn"] {
         until(w, |w| w.debug_bounds(id).is_some());
         let at = w.debug_bounds(id).unwrap();
         assert_eq!(at.size.height, px(42.), "{id}");

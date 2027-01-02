@@ -530,15 +530,17 @@ impl Picker {
             row = row.item("search", 6, search);
         }
         let choose = saving.then(|| {
-            Button::new("choose")
-                .primary()
+            let choose = Button::new("choose")
+                .form_action()
                 .label("Choose")
                 .disabled(self.place.folder().is_none())
                 .on_click(cx.listener(|s, _, window, cx| {
                     let folder = s.place.folder().map(Path::to_owned);
                     s.save_in(folder, window, cx)
-                }))
-                .build(style)
+                }));
+            let radius = choose.radius();
+            self.ring
+                .control(choose.build(style), "choose".into(), radius, cx)
                 .debug_selector(|| "choose".into())
                 .flex_none()
                 .ml(px(4.))

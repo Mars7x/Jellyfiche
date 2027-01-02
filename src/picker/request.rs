@@ -267,8 +267,23 @@ impl Ask {
             Kind::Open { folders: true, .. } => ("Choose a folder", "Choose"),
             Kind::Open { several: true, .. } => ("Open files", "Open"),
             Kind::Open { .. } => ("Open a file", "Open"),
-            Kind::Save { .. } => ("Save file", "Save"),
+            Kind::Save { .. } => ("Save As", "Save"),
             Kind::SaveInto { .. } => ("Save files", "Save"),
+        };
+        // Keep a caller's action but leave the filename in the editable field.
+        let title = match &kind {
+            Kind::Save { name } if !name.is_empty() => {
+                let title = title.trim();
+                match title.strip_suffix(name.as_str()) {
+                    Some("") => own_title,
+                    Some(prefix) => [" - ", " – ", " — "]
+                        .into_iter()
+                        .find_map(|separator| prefix.strip_suffix(separator))
+                        .unwrap_or(title),
+                    None => title,
+                }
+            }
+            _ => title,
         };
         let said = |text: String, own: &str| {
             if text.trim().is_empty() {
@@ -479,6 +494,24 @@ mod tests {
         assert_eq!(ask.title, "Open a file");
         assert!(ask.parent.is_none() && ask.filters.is_empty() && ask.folder.is_none());
         assert!(!ask.several());
+    }
+
+    #[test]
+    fn the_save_title_keeps_the_action_without_repeating_the_name() {
+        let name = "omni - YouTube.mp4";
+        for (title, expected) in [
+            ("", "Save As"),
+            (name, "Save As"),
+            ("Save As - omni - YouTube.mp4", "Save As"),
+            ("Export – omni - YouTube.mp4", "Export"),
+            ("Export - Original", "Export - Original"),
+            ("Download omni - YouTube.mp4", "Download omni - YouTube.mp4"),
+        ] {
+            let options = Options::from([("current_name".into(), owned(Value::new(name)))]);
+            let ask = Ask::read(Call::Save, "", title, options);
+            assert_eq!(ask.title, expected);
+            assert_eq!(ask.kind, Kind::Save { name: name.into() });
+        }
     }
 
     #[test]

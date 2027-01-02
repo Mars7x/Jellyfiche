@@ -77,17 +77,24 @@ impl Picker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> NavigationPage {
-        let cancel = Button::new("cancel")
+        let cancel = Button::new("save-card-cancel")
+            .form_cancel()
             .label("Cancel")
-            .on_click(cx.listener(|s, _, window, cx| s.cancel(window, cx)))
-            .build(style)
+            .on_click(cx.listener(|s, _, window, cx| s.cancel(window, cx)));
+        let cancel_radius = cancel.radius();
+        let cancel = self
+            .ring
+            .control(cancel.build(style), "save-card-cancel".into(), cancel_radius, cx)
             .debug_selector(|| "cancel".into());
-        let save = Button::new("accept")
-            .primary()
+        let save = Button::new("save-card-accept")
+            .form_action()
             .label(self.ask.accept.clone())
             .disabled(!self.can_finish(cx))
-            .on_click(cx.listener(|s, _, window, cx| s.finish(window, cx)))
-            .build(style)
+            .on_click(cx.listener(|s, _, window, cx| s.finish(window, cx)));
+        let save_radius = save.radius();
+        let save = self
+            .ring
+            .control(save.build(style), "save-card-accept".into(), save_radius, cx)
             .debug_selector(|| "accept".into());
         // Cancel closes it, so there's no Close beside Save.
         let header = HeaderBar::new("form-header")

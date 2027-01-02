@@ -749,11 +749,15 @@ fn the_save_form_and_its_folders_fit_its_window(cx: &mut TestAppContext) {
         }
     };
     fits(w, &["cancel", "accept", "another-folder"]);
+    for id in ["cancel", "accept"] {
+        assert_eq!(w.debug_bounds(id).unwrap().size.height, px(34.), "{id}");
+    }
     click(w, "another-folder");
     fits(
         w,
         &["back", "path", "new-folder", "choose", "file-Pictures"],
     );
+    assert_eq!(w.debug_bounds("choose").unwrap().size.height, px(34.));
 }
 
 #[skaera::test]
