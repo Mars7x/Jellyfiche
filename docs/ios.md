@@ -1,6 +1,6 @@
 # Jellyfiche on iOS
 
-The preview is for iOS 15 and later. In [iOS builds](https://github.com/Mars7x/Jellyfiche/actions/workflows/ios.yml), the **jellyfiche-ios** artifact contains an unsigned IPA. Sign it with an Apple development identity and a provisioning profile for your device before installing. **iphone-preview** contains screenshots from the simulator.
+The preview is for iOS 15 and later. In [iOS builds](https://github.com/Mars7x/Jellyfiche/actions/workflows/ios.yml), the **jellyfiche-ios** artifact contains an unsigned IPA. Sign it with an Apple development identity and a provisioning profile for your device before installing. **iphone-preview** contains screenshots from the simulator, including Browse in light and dark mode. Browse uses Skaera’s shared action rows and neutral group fill. The accent colours the icons.
 
 ## Browsing
 
@@ -23,7 +23,7 @@ For a consistent read, the viewer works on a temporary copy obtained through the
 
 ## Building
 
-Check out [Skaera 0.3.7](https://github.com/Mars7x/Skaera/tree/d319f79c122ef930ab69e1739742b9840a0becfd) next to this checkout as `../skaera`. Use a Mac with Xcode and the Rust toolchain in this repository. From the Jellyfiche root run
+Check out [Skaera 0.3.8](https://github.com/Mars7x/Skaera/tree/54afbe9e20b360874360f2634dd45b7736031242) next to this checkout as `../skaera`. Use a Mac with Xcode and the Rust toolchain in this repository. From the Jellyfiche root run
 
 ```sh
 export IPHONEOS_DEPLOYMENT_TARGET=15.0

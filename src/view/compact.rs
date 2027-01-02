@@ -408,7 +408,7 @@ impl Browser {
                 .aria_label(format!("Search {title}"))
                 .map(|el| {
                     self.ring
-                        .control(el, "page-search".into(), RADIUS_CONTROL, cx)
+                        .control(el, "page-search".into(), RADIUS_FIELD, cx)
                 })
                 .flex_none()
                 .child(self.search_look(&title, false, cx))

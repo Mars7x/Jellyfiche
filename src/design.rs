@@ -143,7 +143,9 @@ pub const BODY_LINE: f32 = text::BODY.line;
 pub const SECONDARY_LINE: f32 = text::SECONDARY.line;
 /// Footnotes and descriptions.
 pub const CAPTION_LINE: f32 = text::CAPTION.line;
-/// Every button, field and bar: Skaera's rounded rectangle.
+/// Path and search controls share the same outline, including keyboard focus.
+pub const RADIUS_FIELD: f32 = radius::FIELD;
+/// Large filled actions.
 pub const RADIUS_BUTTON: f32 = radius::BUTTON;
 /// Small rounded rectangles that aren't controls: Settings rows, list rows,
 /// a picture's box.

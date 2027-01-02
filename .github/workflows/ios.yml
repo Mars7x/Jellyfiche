@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           repository: Mars7x/Skaera
-          ref: d319f79c122ef930ab69e1739742b9840a0becfd
+          ref: 54afbe9e20b360874360f2634dd45b7736031242
           path: skaera
           persist-credentials: false
       - name: Build and package
@@ -73,9 +73,9 @@ jobs:
           cp -R ../skaera/examples/ios/Taps.xcodeproj out/
           cp packaging/ios/Taps.swift out/
           TEST_RUNNER_PICTURES="$PWD/out/pictures" xcodebuild test -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -project out/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath out/xcode || taps_failed=1
-          for view in browse about settings privacy documents navigation flight preview=Preview.pdf preview=Jellyfiche.png preview=Notes.txt preview=Photo.heic preview=Clip.mp4 preview=Cities.csv preview=Secured.pdf recent; do
-            if [[ "$view" == documents ]]; then xcrun simctl ui "$phone" appearance dark; fi
-            xcrun simctl launch --terminate-running-process --stderr="$PWD/out/$view.log" "$phone" "$app" "--$view"
+          for view in browse about settings privacy browse-dark documents navigation flight preview=Preview.pdf preview=Jellyfiche.png preview=Notes.txt preview=Photo.heic preview=Clip.mp4 preview=Cities.csv preview=Secured.pdf recent; do
+            if [[ "$view" == browse-dark ]]; then xcrun simctl ui "$phone" appearance dark; fi
+            xcrun simctl launch --terminate-running-process --stderr="$PWD/out/$view.log" "$phone" "$app" "--${view%-dark}"
             sleep 8
             xcrun simctl io "$phone" screenshot "out/pictures/$view.png"
             cat "out/$view.log"

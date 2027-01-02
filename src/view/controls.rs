@@ -135,7 +135,7 @@ impl Browser {
             });
         bar.cursor(CursorStyle::Arrow)
             .debug_selector(move || id.to_owned())
-            .map(|el| self.ring.control(el, id.into(), RADIUS_BUTTON, cx))
+            .map(|el| self.ring.control(el, id.into(), RADIUS_FIELD, cx))
             // A folder on the way with the focus answers its own.
             .on_key_down(cx.listener(move |s, e: &KeyDownEvent, w, cx| {
                 if matches!(e.keystroke.key.as_str(), "enter" | "space")

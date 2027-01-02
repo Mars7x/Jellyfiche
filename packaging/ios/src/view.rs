@@ -282,40 +282,24 @@ impl Browser {
                 };
                 let p = place.clone();
                 group = group.row(
-                    div()
-                        .id(("place", n))
-                        .flex()
-                        .items_center()
-                        .gap(px(12.))
-                        .h(px(52.))
-                        .active(|a| a.bg(style.inset))
-                        .role(skaera::Role::Button)
-                        .aria_label(name.clone())
-                        .child(widgets::icon(icon, 21.).text_color(style.accent))
-                        .child(filename_caption(name, true, None, 0.))
-                        .child(design::icon("go-next", 16.))
+                    widgets::ActionRow::new(name)
+                        .id(format!("place-{n}"))
+                        .prefix(widgets::icon(icon, 21.).text_color(style.accent))
                         .on_click(cx.listener(move |s, _, _, cx| {
                             s.navigate(p.clone(), Navigation::Open, cx)
-                        })),
+                        }))
+                        .build(style),
                 );
                 n += 1;
                 matches += 1;
             }
             if title == "Locations" && query.is_empty() {
                 group = group.row(
-                    div()
+                    widgets::ActionRow::new("Add Locations")
                         .id("browse-files")
-                        .flex()
-                        .items_center()
-                        .gap(px(12.))
-                        .h(px(52.))
-                        .active(|a| a.bg(style.inset))
-                        .role(skaera::Role::Button)
-                        .aria_label("Add Locations")
-                        .child(widgets::icon("folder", 21.).text_color(style.accent))
-                        .child(div().flex_1().child("Add Locations"))
-                        .child(design::icon("go-next", 16.))
-                        .on_click(cx.listener(|s, _, _, cx| s.add(cx))),
+                        .prefix(widgets::icon("folder", 21.).text_color(style.accent))
+                        .on_click(cx.listener(|s, _, _, cx| s.add(cx)))
+                        .build(style),
                 );
                 matches += 1;
             }
@@ -333,18 +317,11 @@ impl Browser {
                    label: &'static str,
                    symbol: &'static str,
                    do_it: fn(&mut Browser, &mut Context<Self>)| {
-            div()
+            widgets::ActionRow::new(label)
                 .id(id)
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .h(px(52.))
-                .active(|a| a.bg(style.inset))
-                .role(skaera::Role::Button)
-                .aria_label(label)
-                .child(widgets::icon(symbol, 21.).text_color(style.accent))
-                .child(label)
+                .prefix(widgets::icon(symbol, 21.).text_color(style.accent))
                 .on_click(cx.listener(move |s, _, _, cx| do_it(s, cx)))
+                .build(style)
         };
         page.group(
             widgets::PreferencesGroup::new()

@@ -643,7 +643,7 @@ impl Browser {
             .inset_0()
             // The files under it don't light up as the tab goes over them.
             .occlude()
-            .rounded(px(RADIUS_BUTTON))
+            .rounded(px(skaera::widgets::style::radius::TAB))
             .can_drop(move |dragged, _, _| {
                 dragged
                     .downcast_ref::<DraggedTab>()
@@ -706,7 +706,7 @@ impl TabRoom {
                 .items_center()
                 .justify_center()
                 .overflow_hidden()
-                .rounded(px(RADIUS_BUTTON))
+                .rounded(px(skaera::widgets::style::radius::TAB))
                 .bg(accent.opacity(0.16))
                 .border_1()
                 .border_color(accent)
