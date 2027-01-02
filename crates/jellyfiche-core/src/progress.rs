@@ -19,16 +19,14 @@ pub struct Item {
     pub total: u64,
     pub done: u64,
     pub finished: bool,
-    /// The archive this item is being zipped into, or unzipped from: its
-    /// tile shows the zip closing or opening as it goes.
+    /// The archive this item is being compressed into or extracted from.
     pub zip: Option<Zip>,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Zip {
-    /// An archive being made: its zip closes, left to right.
     Closing,
-    /// An archive being extracted into a folder: its zip opens, right to left.
-    Opening,
+    /// Source type, including compound suffixes. The output folder has no suffix.
+    Opening(String),
 }
 impl Item {
     pub fn fraction(&self) -> f32 {

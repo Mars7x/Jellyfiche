@@ -1009,6 +1009,13 @@ impl Browser {
         let Some(item) = self.recent_items.get(index).cloned() else {
             return Item::new("", div());
         };
+        if let Some(finishing) = self.archive_flights.release_at(&item.path).cloned() {
+            let card = self.recent_incoming_card(finishing, w);
+            return Item::new(
+                label(item.path.as_os_str()),
+                self.recent_glide(card, item.path, place, true, w),
+            );
+        }
         let keyed = self.recent_keyed(w);
         let el = self.recent_card(index, &item, now(), keyed == Some(index), cx);
         self.recent_view_item(index, &item, el, lead + index, true, keyed, w)
@@ -1057,7 +1064,7 @@ impl Browser {
             .flatten()
     }
     /// Archives being extracted: each shows at the front of Recent as its
-    /// folder will, its zip opening as it goes, where the folder then
+    /// folder will, its handle draining as it goes, where the folder then
     /// appears.
     pub(crate) fn recent_incoming(&self) -> Vec<crate::progress::Item> {
         let mut items = Vec::new();
@@ -1070,7 +1077,7 @@ impl Browser {
                         .iter()
                         .take_while(|i| i.zip.is_some())
                         .filter(|i| {
-                            i.zip == Some(crate::progress::Zip::Opening)
+                            matches!(i.zip, Some(crate::progress::Zip::Opening(_)))
                                 && !i.finished
                                 && !i.name.is_empty()
                                 && !self
@@ -1082,6 +1089,18 @@ impl Browser {
                 );
             }
         }
+        items.extend(
+            self.archive_flights
+                .releasing()
+                .filter(|item| {
+                    matches!(item.zip, Some(crate::progress::Zip::Opening(_)))
+                        && !self
+                            .recent_items
+                            .iter()
+                            .any(|r| r.path == item.dir.join(&item.name))
+                })
+                .cloned(),
+        );
         items
     }
 
@@ -1159,26 +1178,24 @@ impl Browser {
             }))
     }
 
-    /// An archive being extracted, as a card: its zip opening as it goes, and
+    /// An archive being extracted, as a card: its handle draining as it goes, and
     /// the folder's name.
     fn recent_incoming_card(
         &mut self,
         item: crate::progress::Item,
         w: &mut Window,
     ) -> Stateful<Div> {
-        let key = (item.dir.clone(), item.name.clone());
-        let (shown, moving) = self
-            .job_items
-            .entry(key)
-            .or_default()
-            .step(item.fraction(), self.animations);
-        if moving {
-            w.request_animation_frame();
-        }
+        let shown = self.incoming_progress(&item, w);
         let zoom = self.zoom();
         let (width, height, _) = frame_size(false, zoom);
         let name = item.name.to_string_lossy().into_owned();
         let selector = format!("recent-incoming-{name}");
+        let pose = self
+            .archive_flights
+            .sample(&item, shown, self.animations, w);
+        let Some(crate::progress::Zip::Opening(source)) = item.zip else {
+            unreachable!("only extractions enter Recent")
+        };
         div()
             .id(ElementId::Name(selector.clone().into()))
             .debug_selector(move || selector.clone())
@@ -1201,7 +1218,7 @@ impl Browser {
                             .w(px(width))
                             .h(px(height))
                             .debug_selector(|| "recent-zipping".into())
-                            .child(zipping_art(accent_palette(), Some(zoom), shown, true)),
+                            .child(archive_art(source, width, height, pose)),
                     ),
             )
             .child(

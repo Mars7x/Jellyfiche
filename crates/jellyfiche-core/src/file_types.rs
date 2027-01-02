@@ -39,7 +39,7 @@ pub fn disk_image(name: &std::ffi::OsStr) -> bool {
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("img"))
 }
-/// Whether a file is drawn as an archive, a closed folder with a zip: the
+/// Whether a file is drawn as an archive box: the
 /// compressed archives, not the packages, disk images and comic books that
 /// share their formats and keep their own type tiles.
 pub fn archive_art(name: &OsStr) -> bool {

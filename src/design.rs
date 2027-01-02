@@ -83,7 +83,6 @@ macro_rules! shared {
 }
 shared!(MAIN, main);
 shared!(SURFACE, surface);
-shared!(INSET, inset);
 // File highlights follow the preview curvature.
 pub const CUT_PREVIEW_OPACITY: f32 = 0.5;
 // A file's fill is Skaera's grid and list's (`style.hover` under the pointer,
@@ -92,6 +91,7 @@ shared!(FILE_HOVER, hover);
 shared!(FILE_SELECTED, selected);
 shared!(FILE_SELECTED_HOVER, pressed);
 
+#[cfg(not(test))]
 shared!(TEXT, text);
 
 themed!(
@@ -198,37 +198,6 @@ pub fn cols(width: f32, sidebar: bool, tile: f32) -> usize {
     ((width - if sidebar { SIDEBAR_W } else { 0. } - 2. * MARGIN + GAP) / (tile + GAP))
         .floor()
         .max(1.) as usize
-}
-// Match placeholder and pill hues without painting over decoded media.
-pub fn fallback_colours(ext: &str) -> (Rgba, Rgba) {
-    let hue = rgb(jellyfiche_core::file_types::type_color(ext));
-    let mix = |base: Rgba, weight: f32| Rgba {
-        r: base.r + (hue.r - base.r) * weight,
-        g: base.g + (hue.g - base.g) * weight,
-        b: base.b + (hue.b - base.b) * weight,
-        a: 1.,
-    };
-    (mix(rgb(INSET()), 0.28), mix(rgb(TEXT()), 0.43))
-}
-/// How much of the tile behind shows through a file's placeholder fill.
-const FALLBACK_SHOW_THROUGH: f32 = 0.6;
-/// A file's placeholder fill as a tint over its tile: the same colour as
-/// `fallback_colours` on the window's background, but following the tile's
-/// own highlight, lighter than a dark theme's selection and darker than a
-/// light one's. Opaque, it matched the dark selection's grey and vanished.
-pub fn fallback_tint(ext: &str) -> Rgba {
-    tint_over(fallback_colours(ext).0, rgb(MAIN()))
-}
-/// The tint that, laid over `under`, gives `fill`.
-fn tint_over(fill: Rgba, under: Rgba) -> Rgba {
-    let through = FALLBACK_SHOW_THROUGH;
-    let channel = |want: f32, under: f32| ((want - under * through) / (1. - through)).clamp(0., 1.);
-    Rgba {
-        r: channel(fill.r, under.r),
-        g: channel(fill.g, under.g),
-        b: channel(fill.b, under.b),
-        a: 1. - through,
-    }
 }
 pub const PILL_INSET: f32 = 8.;
 pub const FOLDER_GLYPH_EDGE: f32 = 16.;
@@ -705,24 +674,10 @@ mod archive_tests {
         ] {
             assert!(!archive_art(OsStr::new(name)), "{name}");
         }
-        // Zipping, the pull closes left to right; unzipping, it opens right
-        // to left. Teeth to its left are closed either way, as on a real zip.
-        // A closed archive parks the pull where zipping ends and unzipping
-        // starts, so it never jumps as a job begins or finishes.
-        assert_eq!(super::pull_at(None), 113.);
-        assert_eq!(super::pull_at(None) + 5., super::ZIP_END - 2.);
-        assert_eq!(super::pull_at(Some((0., false))), 16.);
-        assert_eq!(super::pull_at(Some((1., false))), super::pull_at(None));
-        assert_eq!(super::pull_at(Some((0., true))), super::pull_at(None));
-        assert_eq!(super::pull_at(Some((1., true))), 16.);
-        assert_eq!(super::pull_at(Some((0.5, true))), 64.5);
-        // In the folders' colours, whichever they are.
-        for accent in super::DESKTOP_ACCENTS {
-            for palette in [false, true].map(|light| super::palette_for(accent, light)) {
-                let svg = super::archive_svg(palette);
-                assert!(svg.contains(&format!("#{:06x}", palette.front)));
-                assert!(resvg::usvg::Tree::from_data(svg.as_bytes(), &Default::default()).is_ok());
-            }
+        for label in ["ZIP", "TAR.GZ", "TAR.ZST"] {
+            let svg = super::archive_svg(label);
+            assert!(svg.contains(label));
+            assert!(resvg::usvg::Tree::from_data(svg.as_bytes(), &Default::default()).is_ok());
         }
     }
 }
@@ -789,45 +744,16 @@ mod accent_tests {
         };
         assert_eq!(pixels.get_pixel(0, 15).0, opaque(palette.back));
         assert_eq!(pixels.get_pixel(2, 17).0, opaque(palette.back));
-        assert_eq!(pixels.get_pixel(20, 17).0, opaque(palette.front));
-        assert_eq!(pixels.get_pixel(2, 30).0, opaque(palette.front));
-        assert_eq!(pixels.get_pixel(58, 15).0[3], 0);
-    }
-    #[test]
-    fn file_placeholders_stand_apart_from_the_selection() {
-        use skaera::rgb;
-        let over = |tint: skaera::Rgba, under: u32| {
-            let under = rgb(under);
-            let mix = |t: f32, u: f32| ((t * tint.a + u * (1. - tint.a)) * 255.).round() as u32;
-            mix(tint.r, under.r) << 16 | mix(tint.g, under.g) << 8 | mix(tint.b, under.b)
-        };
-        // An unknown file's placeholder, in the dark and the light theme.
-        for (inset, main, selected) in [
-            (0x1c1c1c, 0x101010, 0x3a3a3a),
-            (0xf0f0f0, 0xfafafa, 0xdadada),
-        ] {
-            let fill = rgb(inset);
-            let hue = rgb(0x8592a3);
-            let fill = skaera::Rgba {
-                r: fill.r + (hue.r - fill.r) * 0.28,
-                g: fill.g + (hue.g - fill.g) * 0.28,
-                b: fill.b + (hue.b - fill.b) * 0.28,
-                a: 1.,
-            };
-            let tint = super::tint_over(fill, rgb(main));
-            let plain = over(tint, main);
-            let opaque = over(fill, main);
-            // Unchanged on the window's background...
-            for shift in [16, 8, 0] {
-                assert!((plain >> shift & 255).abs_diff(opaque >> shift & 255) <= 1);
-            }
-            // ...and clear of the selection, which the opaque fill matched.
-            assert!(contrast(opaque, selected) < 1.1);
-            assert!(
-                contrast(over(tint, selected), selected) >= 1.25,
-                "{:06x}",
-                over(tint, selected)
-            );
+        // The same horizontal slice sees the tab on the left, flap on the right.
+        assert_eq!(pixels.get_pixel(20, 19).0, opaque(palette.back));
+        assert_eq!(pixels.get_pixel(95, 19).0, opaque(palette.front));
+        assert_eq!(pixels.get_pixel(20, 24).0, opaque(palette.front));
+        assert_eq!(pixels.get_pixel(2, 38).0, opaque(palette.front));
+        assert_eq!(pixels.get_pixel(75, 15).0[3], 0);
+        assert_eq!(pixels.get_pixel(72, 113).0, opaque(palette.front));
+        assert_eq!(pixels.get_pixel(72, 115).0, opaque(palette.back));
+        for (x, y) in [(0, 2), (143, 16), (0, 116), (143, 116)] {
+            assert_eq!(pixels.get_pixel(x, y).0[3], 0);
         }
     }
     #[test]
@@ -835,11 +761,14 @@ mod accent_tests {
         for accent in super::DESKTOP_ACCENTS {
             for light in [false, true] {
                 let palette = super::palette_for(accent, light);
-                // The same accent as the controls beside them, made once.
-                assert_eq!(
-                    palette.front,
-                    skaera::widgets::style::muted_accent(accent, light)
-                );
+                let tint = skaera::widgets::style::muted_accent(accent, light);
+                if light {
+                    assert_eq!(palette.front, tint);
+                    assert_eq!(palette.back, super::folder_tone(tint, 0, 32));
+                } else {
+                    assert_eq!(palette.back, tint);
+                    assert_eq!(palette.front, super::folder_tone(tint, 255, 32));
+                }
                 assert!(std::ptr::eq(palette, super::palette_for(accent, light)));
                 let colours = skaera::widgets::style::Colours::of(light);
                 for behind in [colours.main, colours.selected] {
@@ -980,9 +909,15 @@ pub struct FolderPalette {
     pub pictures: f32,
 }
 impl FolderPalette {
-    /// The folder whose body is `front`, on the `light` or dark page.
-    fn of(front: u32, light: bool) -> Self {
-        let cell = folder_tone(front, 255, 12);
+    /// Keep the accent against the page on the side with the stronger contrast.
+    /// On light pages a white wash would lose the face against selected rows.
+    fn of(accent: u32, light: bool) -> Self {
+        let (back, front) = if light {
+            (folder_tone(accent, 0, 32), accent)
+        } else {
+            (accent, folder_tone(accent, 255, 32))
+        };
+        let cell = folder_tone(front, 255, 20);
         let mut emblem = folder_tone(front, 0, if light { 75 } else { 53 });
         // An accent can be too dark for a darker ink to show: then it's pale.
         if light && skaera::widgets::style::wcag(cell, emblem) < 3. {
@@ -996,7 +931,7 @@ impl FolderPalette {
             (folder_tone(front, 0, 7), folder_tone(front, 0, 72))
         };
         Self {
-            back: folder_tone(front, 0, 14),
+            back,
             front,
             cell,
             band,
@@ -1033,8 +968,8 @@ fn palette_for(accent: u32, light: bool) -> &'static FolderPalette {
     if let Some((_, palette)) = made.iter().find(|(key, _)| *key == (accent, light)) {
         return palette;
     }
-    let front = skaera::widgets::style::muted_accent(accent, light);
-    let palette = Box::leak(Box::new(FolderPalette::of(front, light)));
+    let tint = skaera::widgets::style::muted_accent(accent, light);
+    let palette = Box::leak(Box::new(FolderPalette::of(tint, light)));
     made.push(((accent, light), palette));
     palette
 }
@@ -1079,9 +1014,11 @@ pub fn faded_palette(
     made.push((key, faded));
     faded
 }
-/// The body's top edge, where the tab rises from it, in the 144 x 117
-/// folder's units.
-pub const FOLDER_BODY_TOP: f32 = 16.;
+/// The usable face starts below the curved shoulder and ends above the lip.
+/// Its contents and native drag image share these coordinates.
+pub const FOLDER_BODY_TOP: f32 = 23.;
+pub const FOLDER_FACE_BOTTOM: f32 = 114.;
+const FOLDER_BACK_TOP: f32 = 16.;
 /// The folder's shape, its tab and its body, as a drag card's
 /// ([`skaera::widgets::CardPart`]), at `scale` times the 144 x 117 folder:
 /// its shadow follows them, not the box around them. Matches
@@ -1095,16 +1032,17 @@ pub fn folder_parts(scale: f32) -> [skaera::widgets::CardPart; 2] {
         radius: radius * scale,
     };
     [
-        part(0., 2., 58., 31., 10.),
-        part(0., FOLDER_BODY_TOP, 144., 117. - FOLDER_BODY_TOP, 16.),
+        part(0., 2., 62., 31., 10.),
+        part(0., FOLDER_BACK_TOP, 144., 117. - FOLDER_BACK_TOP, 16.),
     ]
 }
-/// The tab shares the body's left edge and extends behind its upper-left
-/// curve. The grid and native drag image use the same artwork.
+/// A continuous back from the tab to the bottom lip. The face curves up
+/// into the shoulder on the right. Both layers have the same outer radius.
 pub fn folder_silhouette_svg(palette: &FolderPalette) -> String {
     let FolderPalette { back, front, .. } = palette;
     format!(
-        r##"<path d="M0 33V12A10 10 0 0 1 10 2H48A10 10 0 0 1 58 12V33Z" fill="#{back:06x}"/><rect y="{FOLDER_BODY_TOP}" width="144" height="101" rx="16" fill="#{front:06x}"/>"##
+        r##"<path d="M0 12A10 10 0 0 1 10 2H47C60 2 55 16 69 {FOLDER_BACK_TOP}H128A16 16 0 0 1 144 32V101A16 16 0 0 1 128 117H16A16 16 0 0 1 0 101Z" fill="#{back:06x}"/>
+<path d="M0 39A16 16 0 0 1 16 {FOLDER_BODY_TOP}H50C63 23 62 16 75 {FOLDER_BACK_TOP}H128A16 16 0 0 1 144 32V98A16 16 0 0 1 128 {FOLDER_FACE_BOTTOM}H16A16 16 0 0 1 0 98Z" fill="#{front:06x}"/>"##
     )
 }
 
@@ -1211,143 +1149,8 @@ pub fn scaled_frame(list: bool, zoom: f32) -> (f32, f32, f32) {
     (144. * scale, 117. * scale, RADIUS_FILE * scale)
 }
 
-/// The zip's track, teeth, pull and the pull's hole: shades of the front.
-fn archive_zip(front: u32) -> (u32, u32, u32, u32) {
-    // On a dark folder (the dark theme's grey), a pull darker still all but
-    // disappeared: there it is lighter than the body, its hole darker.
-    let level = ((front >> 16 & 255) + (front >> 8 & 255) + (front & 255)) / 3;
-    let (pull, hole) = if level < 0x50 {
-        (blend(front, 0xffffff, 0.2), blend(front, 0, 0.35))
-    } else {
-        (blend(front, 0, 0.32), blend(front, 0xffffff, 0.3))
-    };
-    (
-        blend(front, 0, 0.22),
-        blend(front, 0xffffff, 0.25),
-        pull,
-        hole,
-    )
-}
-/// An archive, drawn in the 144 x 117 frame it fills, in the folders'
-/// colours and shape, with a fine zip across the top of its body and its pull
-/// hanging down. Laid out on whole points at the resting scale, as folders
-/// are.
-pub fn archive_art(palette: &'static FolderPalette, rest: Option<f32>) -> impl IntoElement {
-    archive_drawing(palette, rest, None)
-}
-/// An archive being made or extracted, its zip at `progress` (0 to 1): the
-/// pull travels left to right closing the teeth behind it, or right to left
-/// opening them. Teeth left of the pull are always closed, as on a real zip.
-pub fn zipping_art(
-    palette: &'static FolderPalette,
-    rest: Option<f32>,
-    progress: f32,
-    opening: bool,
-) -> impl IntoElement {
-    archive_drawing(palette, rest, Some((progress.clamp(0., 1.), opening)))
-}
-/// The zip runs from 14 to here, a little in from the folder's right edge.
-const ZIP_END: f32 = 120.;
-/// Where the pull sits along the zip, from 16 to 113, its right edge then at
-/// the zip's end. A closed archive rests it there, where zipping ends and
-/// unzipping starts: at rest and in motion the zip looks the same, and the
-/// pull never jumps as a job begins or finishes.
-fn pull_at(zip: Option<(f32, bool)>) -> f32 {
-    const REST: f32 = ZIP_END - 7.;
-    match zip {
-        None => REST,
-        Some((progress, false)) => 16. + progress * (REST - 16.),
-        Some((progress, true)) => REST - progress * (REST - 16.),
-    }
-}
-fn archive_drawing(
-    palette: &'static FolderPalette,
-    rest: Option<f32>,
-    zip: Option<(f32, bool)>,
-) -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        move |bounds, _, w, cx| {
-            let scale = f32::from(bounds.size.width) / 144.;
-            let q = move |v: f32| folder_point(v, scale, rest);
-            let at = |x: f32, y: f32| bounds.origin + point(px(q(x)), px(q(y)));
-            let rect = |x: f32, y: f32, width: f32, height: f32| {
-                Bounds::new(
-                    at(x, y),
-                    size(px(q(x + width) - q(x)), px(q(y + height) - q(y))),
-                )
-            };
-            let fill = |w: &mut Window, b: Bounds<Pixels>, radius: f32, colour: u32| {
-                w.paint_quad(quad(
-                    b,
-                    px(radius * scale),
-                    rgb(colour),
-                    px(0.),
-                    transparent_black(),
-                    BorderStyle::default(),
-                ))
-            };
-            paint_folder_shape(palette, bounds, w, cx);
-            // The zip: a thin track with fine teeth, and its pull.
-            let (track, teeth, pull, hole) = archive_zip(palette.front);
-            fill(w, rect(14., 27., ZIP_END - 14., 6.), 3., track);
-            // Closed, the teeth are one interlocked strip down the middle of
-            // the track; open, two thin rails along its edges. Clean at any
-            // size, where single teeth came out as uneven dots.
-            let at_pull = pull_at(zip);
-            // The pull glides exactly with the work, one rigid shape: each
-            // part's width is fixed to whole device pixels and centred on
-            // the same point, so the parts never shift against each other.
-            // Heights stay on whole points.
-            let device = w.scale_factor();
-            let snap = |v: f32| (v * device).round() / device;
-            let centre = at_pull * scale;
-            let exact = |width: f32, y: f32, height: f32| {
-                let width = snap(width * scale);
-                Bounds::new(
-                    bounds.origin + point(px(centre - width / 2.), px(q(y))),
-                    size(px(width), px(q(y + height) - q(y))),
-                )
-            };
-            // The teeth, each on whole points: interlocked behind the pull,
-            // parted to the track's edges ahead of it.
-            let mut x = 16.;
-            while x + 4. <= ZIP_END - 2. {
-                if x + 4. <= at_pull {
-                    fill(w, rect(x, 28., 2., 2.), 0.6, teeth);
-                    fill(w, rect(x + 2., 30., 2., 2.), 0.6, teeth);
-                } else {
-                    fill(w, rect(x, 27., 2., 1.5), 0.6, teeth);
-                    fill(w, rect(x + 2., 31.5, 2., 1.5), 0.6, teeth);
-                }
-                x += 4.;
-            }
-            fill(w, exact(10., 26., 8.), 2.5, pull);
-            fill(w, exact(7., 32., 13.), 3.5, pull);
-            fill(w, exact(3., 38., 4.), 1.5, hole);
-        },
-    )
-    .absolute()
-    .inset_0()
-}
-/// The archive as an SVG, for its drag image.
-pub fn archive_svg(palette: &FolderPalette) -> String {
-    let front = palette.front;
-    let silhouette = folder_silhouette_svg(palette);
-    let (track, teeth, pull, hole) = archive_zip(front);
-    let mut teeth_svg = String::new();
-    let mut x = 16.;
-    while x + 4. <= ZIP_END - 2. {
-        teeth_svg += &format!(
-            r##"<rect x="{x}" y="28" width="2" height="2" rx="0.6" fill="#{teeth:06x}"/><rect x="{}" y="30" width="2" height="2" rx="0.6" fill="#{teeth:06x}"/>"##,
-            x + 2.
-        );
-        x += 4.;
-    }
-    format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="144" height="117">{silhouette}<rect x="14" y="27" width="106" height="6" rx="3" fill="#{track:06x}"/>{teeth_svg}<rect x="108" y="26" width="10" height="8" rx="2.5" fill="#{pull:06x}"/><rect x="109.5" y="32" width="7" height="13" rx="3.5" fill="#{pull:06x}"/><rect x="111.5" y="38" width="3" height="4" rx="1.5" fill="#{hole:06x}"/></svg>"##
-    )
-}
+mod archive;
+pub(crate) use archive::{Flights as ArchiveFlights, Pose as ArchivePose, archive_art, archive_svg};
 
 /// A point `v` of the 144 x 117 folder drawn at `scale`: on a whole point at
 /// the resting scale, when there is one, and scaled from there with a press.

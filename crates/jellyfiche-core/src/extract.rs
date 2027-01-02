@@ -904,7 +904,9 @@ pub fn extract_with(
             total: input.length,
             done: 0,
             finished: false,
-            zip: Some(crate::progress::Zip::Opening),
+            zip: Some(crate::progress::Zip::Opening(crate::file_types::type_key(
+                &plan.name,
+            ))),
         }]);
         crate::progress::enter(0);
     }
@@ -1080,7 +1082,17 @@ mod tests {
                 )
             });
             crate::archive::create(dir.path(), &items, name.as_ref(), format, || false).unwrap();
-            run(&dir.path().join(name)).unwrap();
+            let progress = crate::progress::Shared::default();
+            crate::progress::run(&progress, || run(&dir.path().join(name))).unwrap();
+            let label = if name.ends_with(".zip") {
+                "ZIP"
+            } else {
+                "TAR.ZST"
+            };
+            assert_eq!(
+                progress.lock().unwrap().items[0].zip,
+                Some(crate::progress::Zip::Opening(label.into()))
+            );
         }
         for name in ["bundle", "bundle (2)"] {
             assert_eq!(

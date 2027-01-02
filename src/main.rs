@@ -1,5 +1,7 @@
 mod app_info;
 mod commands;
+mod paper;
+mod paper_kind;
 mod design;
 mod fields;
 mod file_clipboard;
@@ -1242,6 +1244,7 @@ struct Browser {
     job_host: std::rc::Rc<std::cell::RefCell<Option<WeakEntity<Browser>>>>,
     /// Eased fractions drawn for items arriving in folders.
     job_items: HashMap<(PathBuf, OsString), progress::Smooth>,
+    archive_flights: design::ArchiveFlights,
     /// Where Recent's items were, to glide them to where they're going.
     recent_motion: view::RecentMotion,
     /// The message at the window's foot (the shared toast), and the job
@@ -1712,6 +1715,7 @@ impl Browser {
             operations: Vec::new(),
             job_host: Default::default(),
             job_items: HashMap::new(),
+            archive_flights: Default::default(),
             recent_motion: Default::default(),
             toasts: cx.new(|_| skaera::widgets::Toasts::new(NOTICE_STAY)),
             notice: Default::default(),
@@ -3765,6 +3769,12 @@ impl Browser {
                 .collect();
             undo::remember(&history, steps);
             let _ = target_c(&this).update(cx, |s, cx| {
+                if let Ok(progress) = planned.lock() {
+                    for item in progress.items.iter().take_while(|i| i.zip.is_some()) {
+                        s.archive_flights.finish(item, result.is_ok() && s.animations);
+                        s.job_items.remove(&(item.dir.clone(), item.name.clone()));
+                    }
+                }
                 s.operations.retain(|j| j.id != id);
                 s.busy = !s.operations.is_empty();
                 if !s.busy {

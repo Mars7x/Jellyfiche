@@ -7,6 +7,9 @@ year, month, day.
 
 ### Changed
 
+- Folders have a curved tab and lighter face. File icons use folded paper and clearer type labels when there is no preview.
+- Archive boxes show compression and extraction progress in the handle.
+
 - The selection bar's More menu uses the same controls as the toolbar, including in narrow windows.
 - Properties, skipped files, Settings and the Save form share scrolling and scrollbar behaviour.
 - Quick View follows the desktop accent, contrast and text size when editing and playing media.

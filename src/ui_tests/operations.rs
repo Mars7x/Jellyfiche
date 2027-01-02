@@ -385,7 +385,7 @@ fn closing_dialog_retains_properties_and_compression_layout(cx: &mut TestAppCont
     assert!(w.debug_bounds("archive-zst").is_some());
 }
 #[skaera::test]
-fn archives_draw_as_closed_folders_with_their_pill(cx: &mut TestAppContext) {
+fn archive_box_has_a_centered_type_and_the_standard_frame(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("photos.zip"), b"PK").unwrap();
     let (_browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
@@ -394,6 +394,9 @@ fn archives_draw_as_closed_folders_with_their_pill(cx: &mut TestAppContext) {
     let art = w.debug_bounds("archive-art").expect("drawn as an archive");
     let tile = w.debug_bounds("entry-photos.zip").unwrap();
     assert!(tile.contains(&art.center()));
+    let label = w.debug_bounds("archive-type").unwrap();
+    assert_eq!(label.center().x, art.center().x);
+    assert!(label.center().y > art.center().y && label.bottom() < art.bottom());
     // A folder's 144 x 117, at the default zoom (design::BASE_ZOOM).
     let zoom = crate::design::BASE_ZOOM;
     assert_eq!(
@@ -531,11 +534,11 @@ fn a_finished_job_reports_with_its_item_and_undo(cx: &mut TestAppContext) {
         assert!(s.notice.error.is_none());
     });
     w.run_until_parked();
-    // Its icon has room round it in the small picture.
+    // The folded sheet includes its own transparent side margins.
     let picture = w.debug_bounds("toast-picture").unwrap();
-    let icon = w.debug_bounds("file-icon").unwrap();
-    assert!(icon.size.height < picture.size.height * 0.6, "{icon:?}");
-    assert!(icon.top() > picture.top() && icon.bottom() < picture.bottom());
+    let sheet = w.debug_bounds("paper-sheet").unwrap();
+    assert!(picture.contains(&sheet.center()));
+    assert!(sheet.size.height <= picture.size.height && sheet.size.width <= picture.size.width);
     assert!(w.debug_bounds("notice-undo").is_some());
     assert!(w.debug_bounds("toast-dismiss").is_some());
     // Undo puts it back, its card naming no item: what's chosen now isn't
@@ -596,7 +599,7 @@ fn delete_scope_and_restore_from_trash(cx: &mut TestAppContext) {
     w.update(|_, c| assert!(!matches!(browser.read(c).surface, Some(Surface::Notice(_)))));
 }
 #[skaera::test]
-fn compressing_and_extracting_show_a_zip(cx: &mut TestAppContext) {
+fn compressing_shows_the_archive_handle(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     w.run_until_parked();
@@ -610,8 +613,8 @@ fn compressing_and_extracting_show_a_zip(cx: &mut TestAppContext) {
         })
     });
     w.run_until_parked();
-    // In the grid the archive's zip shows the progress, in place of the bar.
-    let zip = w.debug_bounds("zipping").expect("the zip shows");
+    // In the grid the archive's handle shows the progress, in place of the bar.
+    let zip = w.debug_bounds("zipping").expect("the archive shows");
     let tile = w.debug_bounds("incoming-backup.zip").unwrap();
     assert!(tile.contains(&zip.center()));
 }

@@ -304,6 +304,7 @@ impl Browser {
             let folder_scale = w * scale / zoom / 144.;
             let side = (56. * folder_scale).round();
             let top = folder_point(FOLDER_BODY_TOP, folder_scale, Some(zoom));
+            let lip = folder_point(117. - FOLDER_FACE_BOTTOM, folder_scale, Some(zoom));
             return Self::paint_cached_frame(
                 e,
                 list,
@@ -319,6 +320,7 @@ impl Browser {
                     .absolute()
                     .inset_0()
                     .pt(px(top))
+                    .pb(px(lip))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -438,6 +440,7 @@ impl Browser {
                             .absolute()
                             .inset_0()
                             .pt(px(q(FOLDER_BODY_TOP)))
+                            .pb(px(q(117.) - q(FOLDER_FACE_BOTTOM)))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -478,14 +481,15 @@ impl Browser {
                 radius: cell_radius,
             } = tray;
             let frame = frame.when_some(emblem, |f, symbol| {
+                let band_top = q(FOLDER_FACE_BOTTOM - FOLDER_BAND_HEIGHT);
                 f.child(
                     div()
                         .debug_selector(|| "folder-emblem".into())
                         .absolute()
                         .left_0()
                         .right_0()
-                        .top(px(q(117. - FOLDER_BAND_HEIGHT)))
-                        .h(px(q(117.) - q(117. - FOLDER_BAND_HEIGHT)))
+                        .top(px(band_top))
+                        .h(px(q(FOLDER_FACE_BOTTOM) - band_top))
                         .rounded_b(px(16. * scale))
                         .opacity(fill)
                         .bg(rgb(palette.band))
@@ -606,26 +610,16 @@ impl Browser {
         } else {
             let extension = type_label(e);
 
-            let fill = fallback_tint(&extension);
-            // An archive without a picture is drawn as one, as folders are,
-            // with its type pill.
+            // The archive already names its type on the box.
             let pictured = matches!(preview, Some(Preview::Image(_)));
             if !pictured && crate::file_types::archive_art(&e.name) {
-                frame = frame
-                    .relative()
-                    .debug_selector(|| "archive-art".into())
-                    .child(archive_art(palette, rest));
-                return frame.when(!list && show_badge, |el| {
-                    el.child(common::badge(extension).opacity(palette.pictures))
-                });
+                return measured(
+                    archive_art(extension, w, h, design::ArchivePose::REST)
+                        .opacity(palette.pictures)
+                        .debug_selector(|| "archive-art".into()),
+                );
             }
-            // A small frame of its own, a message's picture or a row
-            // dragged, has the list's icon: the grid's filled it.
-            let icon = common::file_icon(e, list, w, centre.clone());
-            // Its type's fill and icon: alone, or fading out over its picture
-            // as that comes. Left under one that's there, the fill showed as
-            // a thin line around the picture's antialiased rounded edge.
-            let bare = |frame: Div| frame.bg(fill).child(icon);
+            let bare = |frame: Div| frame.child(crate::paper::artwork(&extension, e.link, h));
             let mut fading = None;
             if let Some(Preview::Image(p)) = preview {
                 let artwork = if crate::file_types::centred_art(&extension) {
@@ -688,7 +682,9 @@ impl Browser {
                     )
                 })
                 .children(fading)
-                .when(!list && show_badge, |el| el.child(common::badge(extension)))
+                .when(pictured && !list && show_badge, |el| {
+                    el.child(common::badge(extension))
+                })
                 // A file fades with the folders' palette, as one piece: its
                 // picture is a single layer.
                 .when(palette.pictures < 1., |el| el.opacity(palette.pictures))
@@ -854,29 +850,36 @@ impl Browser {
         let here = &self.here().path;
         let (mut new, mut replacing) = (Vec::new(), Replacing::new());
         let mut there = None;
+        let mut add = |item: &crate::progress::Item| {
+            // The same bytes, as they nearly always are, are quicker
+            // told than the same path.
+            let into_here = || item.dir.as_os_str() == here.as_os_str() || &item.dir == here;
+            if item.name.is_empty() || !into_here() {
+                return;
+            }
+            let there = there.get_or_insert_with(|| {
+                let names = self.entries.iter().map(|e| &e.name);
+                names.collect::<std::collections::HashSet<_>>()
+            });
+            if !there.contains(&item.name) {
+                new.push(item.clone());
+            } else if item.done > 0 || item.zip.is_some() {
+                replacing
+                    .entry(item.name.clone())
+                    .or_insert_with(|| item.clone());
+            }
+        };
         for job in self.visible_jobs() {
-            let Ok(p) = job.progress.lock() else {
-                continue;
-            };
-            for item in &p.items {
-                // The same bytes, as they nearly always are, are quicker
-                // told than the same path.
-                let into_here = || item.dir.as_os_str() == here.as_os_str() || &item.dir == here;
-                if item.finished || item.name.is_empty() || !into_here() {
-                    continue;
-                }
-                let there = there.get_or_insert_with(|| {
-                    let names = self.entries.iter().map(|e| &e.name);
-                    names.collect::<std::collections::HashSet<_>>()
-                });
-                if !there.contains(&item.name) {
-                    new.push(item.clone());
-                } else if item.done > 0 {
-                    replacing
-                        .entry(item.name.clone())
-                        .or_insert_with(|| item.clone());
+            if let Ok(p) = job.progress.lock() {
+                for item in &p.items {
+                    if !item.finished {
+                        add(item);
+                    }
                 }
             }
+        }
+        for item in self.archive_flights.releasing() {
+            add(item);
         }
         (new, replacing)
     }
@@ -884,6 +887,22 @@ impl Browser {
     /// Whether the item at `path` has been cut, to be moved.
     fn is_cut(&self, path: &Path) -> bool {
         self.copy.as_ref().is_some_and(|files| files.cut) && self.cut_paths.contains(path)
+    }
+
+    /// Grid and Recent use the same progress sample for the same job.
+    pub(super) fn incoming_progress(&mut self, item: &crate::progress::Item, w: &Window) -> f32 {
+        if item.finished {
+            return 1.;
+        }
+        let (shown, moving) = self
+            .job_items
+            .entry((item.dir.clone(), item.name.clone()))
+            .or_default()
+            .step(item.fraction(), self.animations);
+        if moving {
+            w.request_animation_frame();
+        }
+        shown
     }
 
     /// A tile for an item on its way in: the type frame dimmed, a bar over it
@@ -901,18 +920,10 @@ impl Browser {
             link: false,
             version: None,
         };
-        let key = (item.dir.clone(), item.name.clone());
-        let (shown, moving) = self
-            .job_items
-            .entry(key)
-            .or_default()
-            .step(item.fraction(), self.animations);
-        if moving {
-            w.request_animation_frame();
-        }
+        let shown = self.incoming_progress(&item, w);
         let name = caption(&entry, self.show_extensions);
         let full_name = item.name.to_string_lossy().into_owned();
-        let frame = self.paint_frame(&entry, list, 1., Some((MAIN(), 0.45)));
+        let frame = || self.paint_frame(&entry, list, 1., Some((MAIN(), 0.45)));
         let waiting = item.done == 0 && item.total > 0;
         let tile = div()
             .id(ElementId::Name(format!("incoming-{full_name}").into()))
@@ -937,7 +948,7 @@ impl Browser {
             tile.w_full()
                 .h(px(self.list_row()))
                 .px(px(8.))
-                .child(frame)
+                .child(frame())
                 .child(
                     div()
                         .flex_1()
@@ -979,20 +990,17 @@ impl Browser {
         } else {
             let zoom = self.zoom();
             let (width, height, _) = frame_size(false, zoom);
-            // An archive being made or extracted shows its zip closing or
-            // opening as it goes, in place of the dimmed tile and bar.
-            let body = match item.zip {
-                Some(zip) => div()
-                    .relative()
-                    .w(px(width))
-                    .h(px(height))
-                    .debug_selector(|| "zipping".into())
-                    .child(zipping_art(
-                        accent_palette(),
-                        Some(zoom),
-                        shown,
-                        zip == crate::progress::Zip::Opening,
-                    )),
+            let body = match &item.zip {
+                Some(zip) => {
+                    let pose = self
+                        .archive_flights
+                        .sample(&item, shown, self.animations, w);
+                    let label = match zip {
+                        crate::progress::Zip::Opening(source) => source.clone(),
+                        crate::progress::Zip::Closing => type_label(&entry),
+                    };
+                    archive_art(label, width, height, pose).debug_selector(|| "zipping".into())
+                }
                 None => div()
                     .relative()
                     .w(px(width))
@@ -1000,7 +1008,7 @@ impl Browser {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(frame)
+                    .child(frame())
                     .child(
                         div()
                             .absolute()

@@ -1200,7 +1200,9 @@ fn items_changing_between_card_and_row_fade_in_place(cx: &mut TestAppContext) {
 }
 
 #[skaera::test]
-fn recent_items_glide_to_their_new_places_and_extractions_show_their_zip(cx: &mut TestAppContext) {
+fn recent_items_glide_to_their_new_places_and_extractions_show_their_archive(
+    cx: &mut TestAppContext,
+) {
     use super::browser::{TestClock, arriving, fake_job};
     use skaera::px;
     let root = tempfile::tempdir().unwrap();
@@ -1260,10 +1262,10 @@ fn recent_items_glide_to_their_new_places_and_extractions_show_their_zip(cx: &mu
         w.debug_bounds("recent-card-1").unwrap().left(),
         second.left()
     );
-    // An archive being extracted shows at the front, its zip opening.
+    // An archive being extracted shows at the front, its handle draining.
     let mut unzipping = arriving(elsewhere.path(), "bundle", 500_000);
     unzipping.directory = true;
-    unzipping.zip = Some(crate::progress::Zip::Opening);
+    unzipping.zip = Some(crate::progress::Zip::Opening("ZIP".into()));
     w.update(|_, c| {
         browser.update(c, |s, c| {
             s.operations = vec![fake_job(1, "Extracting bundle.zip", vec![unzipping])];

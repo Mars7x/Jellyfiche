@@ -160,14 +160,6 @@ fn native_drag_icon(
         let bytes = design::Assets.load(name).ok()??;
         Some(std::str::from_utf8(&bytes).ok()?.to_owned())
     };
-    let hex = |c: Rgba| {
-        format!(
-            "#{:02x}{:02x}{:02x}",
-            (c.r * 255.).round() as u8,
-            (c.g * 255.).round() as u8,
-            (c.b * 255.).round() as u8
-        )
-    };
     // A 24-point symbol drawn `edge` points wide, centred on (x, y).
     let glyph = |name: &str, colour: u32, x: f32, y: f32, edge: f32| -> String {
         asset(name).map_or(String::new(), |symbol| {
@@ -195,15 +187,15 @@ fn native_drag_icon(
                     symbol,
                     palette.emblem,
                     72.,
-                    (FOLDER_BODY_TOP + 117.) / 2.,
+                    (FOLDER_BODY_TOP + FOLDER_FACE_BOTTOM) / 2.,
                     40.,
                 );
             }
         } else {
             if let Some(symbol) = emblem {
-                let band_top = 117. - FOLDER_BAND_HEIGHT;
+                let band_top = FOLDER_FACE_BOTTOM - FOLDER_BAND_HEIGHT;
                 body += &format!(
-                    r##"<path d="M0 {band_top}H144V101A16 16 0 0 1 128 117H16A16 16 0 0 1 0 101Z" fill="#{:06x}"/>"##,
+                    r##"<path d="M0 {band_top}H144V98A16 16 0 0 1 128 {FOLDER_FACE_BOTTOM}H16A16 16 0 0 1 0 98Z" fill="#{:06x}"/>"##,
                     palette.band
                 );
                 body += &glyph(
@@ -242,14 +234,9 @@ fn native_drag_icon(
             r##"<svg xmlns="http://www.w3.org/2000/svg" width="144" height="117">{body}</svg>"##
         )
     } else if crate::file_types::archive_art(&entry.name) {
-        archive_svg(palette)
+        archive_svg(&type_label(entry))
     } else {
-        let (fill, ink) = fallback_colours(&type_label(entry));
-        let symbol = asset(kind(entry))?.replace("currentColor", &hex(ink));
-        format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" width="144" height="117"><rect width="144" height="117" rx="18" fill="{}"/><g transform="translate(56 42.5) scale(1.333333)">{symbol}</g></svg>"##,
-            hex(fill)
-        )
+        crate::paper::drag_svg(&type_label(entry), entry.link)
     };
     let mut image = raster_svg_bgra(&svg, DRAG_PICTURE_SCALE, cx)?;
     // Thumbnails are stored in the same channel order as `image` now is.
@@ -414,7 +401,7 @@ impl Tray {
         let width = cols * cell + (cols - 1.) * gap + 2. * pad;
         let height = rows * cell + (rows - 1.) * gap + 2. * pad;
         let flap_top = whole(FOLDER_BODY_TOP);
-        let flap_bottom = whole(117. - if band { FOLDER_BAND_HEIGHT } else { 0. });
+        let flap_bottom = whole(FOLDER_FACE_BOTTOM - if band { FOLDER_BAND_HEIGHT } else { 0. });
         let press = scale / unit;
         Self {
             cell: cell * press,
@@ -446,17 +433,17 @@ mod tray_tests {
         let edge = target.get_pixel(11, 12).0;
         assert!(edge[0] > 10 && edge[0] < 200, "{edge:?}");
     }
-    use crate::design::folder_point;
+    use crate::design::{FOLDER_BAND_HEIGHT, FOLDER_BODY_TOP, FOLDER_FACE_BOTTOM, folder_point};
     #[test]
     fn folder_corners_fall_on_whole_points_and_scale_with_a_press() {
-        // Every coordinate the folder art uses, at every zoom.
+        // Edges and control points of the tab, shoulder, face and lip.
         let points = [
-            0., 2., 4., 7., 9., 12., 14., 24., 27., 36., 52., 58., 63., 93., 104., 105.,
+            0., 2., 10., 12., 16., 23., 32., 39., 47., 50., 55., 60., 62., 63., 69., 75., 98., 101.,
         ];
         for zoom in [0.75, 1., 1.25, 1.5, 2.] {
             for v in points
                 .into_iter()
-                .chain([114., 117., 132., 135., 142., 144.])
+                .chain([114., 117., 128., 144.])
             {
                 let rest = folder_point(v, zoom, Some(zoom));
                 assert_eq!(rest.fract(), 0., "{v} at {zoom}");
@@ -483,6 +470,9 @@ mod tray_tests {
             for count in 1..=6 {
                 for band in [false, true] {
                     let rest = Tray::fit(count, band, zoom, Some(zoom));
+                    let bottom = FOLDER_FACE_BOTTOM - if band { FOLDER_BAND_HEIGHT } else { 0. };
+                    assert!(rest.top >= (FOLDER_BODY_TOP * zoom).round());
+                    assert!(rest.top + rest.height <= (bottom * zoom).round());
                     // Whole points at rest.
                     for v in [rest.cell, rest.gap, rest.pad, rest.left, rest.top] {
                         assert_eq!(v.fract(), 0., "{rest:?}");
@@ -556,6 +546,7 @@ impl Render for Browser {
         {
             self.drawn += 1;
         }
+        self.archive_flights.advance(w, self.animations, self.busy);
         let is_pane = self.is_pane();
         if !is_pane {
             self.window_drag(w, cx);

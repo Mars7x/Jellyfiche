@@ -172,9 +172,27 @@ named one, a dot between words, or an icon that doesn't ship.
 
 The palette is Skaera's, in light and dark. Jellyfiche adds two things:
 
-- Folders are in the accent, which keeps the hue chosen on the desktop.
-- Each file type has a colour, listed in `data/file_type_colours.csv` and shown
-  in its label. The test that compares it with the code says how to update that.
+- Folders retain their chosen colour, the curved tab, special-location glyphs
+  and content previews. Keep a thin lip visible below the lighter face.
+- Real thumbnails and embedded artwork take priority. While waiting for a
+  thumbnail, draw one folded sheet with transparent margins. Fade it away
+  when the thumbnail arrives. Keep the type tag on the thumbnail itself.
+- Use the type key from the core. `data/file_type_colours.csv` records core
+  colours. `src/paper_kind.rs` assigns sheet tints and symbols, including the
+  connected Flatpak cube. Generic and game formats use lettering alone.
+  Unrecognized extensions get a stable colour. A missing extension gets no
+  invented lettering. Preserve the full file name in the file model.
+- At small sizes keep the symbol and leave the extension to the list's type
+  column when present. Selection, focus and hover stay on the file item.
+  Native drag images use the compact silhouette.
+- Archive boxes have an amber lid, recessed handle and centred extension.
+  A real compression job fills the handle. Extraction drains it. Keep the
+  lettering and body stationary. A successful job settles back to rest.
+  Cancellation clears the motion without signalling completion. Respect
+  reduced motion and keep file operations independent of animation timing.
+- Artwork does not determine whether a format can open. Folder navigation
+  remains immediate on desktop and uses the existing swipe transition in
+  narrow layouts.
 
 Quick View uses Skaera's dark palette over media. Carry the desktop accent
 and contrast settings through to the controls, the crop selector and the

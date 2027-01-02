@@ -26,8 +26,9 @@ use std::{
 #[rustfmt::skip]
 const ALLOWED: &[(&str, &str, &str)] = &[
     ("src/view/common.rs", "attach", "An explicit viewport shared by virtual lists and preview panes with custom scrollbar gutters"),
+    ("src/paper.rs", "paint_sheet", "The folded sheet and glyph in a file thumbnail"),
     ("src/design.rs", "paint_folder_shape", "A folder picture with its emblem: file content, drawn as a picture"),
-    ("src/design.rs", "archive_drawing", "An archive picture, its zip opening as it extracts: file content"),
+    ("src/design/archive.rs", "archive_art", "An amber archive and its moving lid and handle"),
     ("src/design.rs", "icon_drawn", "A file-type glyph on a file picture, scaled with it as a press sinks it"),
     ("src/design.rs", "video_marker", "The play mark on a video thumbnail: part of the picture"),
     ("src/design.rs", "play_glyph", "The play mark on a video thumbnail: part of the picture"),

@@ -123,14 +123,7 @@ impl Scroll {
     }
 }
 
-use crate::design::{FrameCentre, PILL_INSET, fallback_colours, frame_icon, frame_tag};
-pub(crate) fn file_icon(e: &Entry, list: bool, width: f32, centre: FrameCentre) -> Div {
-    let (_, ink) = fallback_colours(&type_label(e));
-    let edge = if list || width < 72. { 16. } else { 32. };
-    frame_icon(kind(e), edge, 1., centre)
-        .debug_selector(|| "file-icon".into())
-        .text_color(ink)
-}
+use crate::design::{PILL_INSET, frame_tag};
 pub(crate) fn badge(extension: String) -> Div {
     frame_tag(extension)
         .absolute()
