@@ -147,7 +147,7 @@ impl Browser {
             let row = div()
                 .w_full()
                 .border_t_1()
-                .border_color(style.rule.opacity(above))
+                .border_color(style.card_rule().opacity(above))
                 .child(self.folder_row(kind, staying, path, cx));
             above = above.max(folding.shown());
             parts.push(folding.draw(row));
