@@ -247,19 +247,13 @@ impl Browser {
         };
         let keep_open = matches!(cmd, Cmd::ToggleSearch | Cmd::Apply);
         let mobile_header = self.phone && role.is_none();
-        let radius = if role.is_some() {
-            RADIUS_BUTTON
-        } else {
-            skaera::widgets::style::radius::HIGHLIGHT
-        };
         let style = cx.global::<skaera::widgets::Style>();
         let label = text.clone();
-        match role {
+        let button = match role {
             Some(role) => Button::new(id)
                 .role(role)
                 .touch(self.touch)
-                .when_some(label, |button, label| button.label(label))
-                .build(style),
+                .when_some(label, |button, label| button.label(label)),
             None => Button::new(id)
                 .map(|button| match mobile_header {
                     true => button.mobile_header(),
@@ -284,9 +278,10 @@ impl Browser {
                     None => button
                         .label(icon_label(id))
                         .when_some(icon_keys(id), Button::shortcut),
-                })
-                .build(style),
-        }
+                }),
+        };
+        let radius = button.radius();
+        button.build(style)
         // What a screen reader says: what the control is (a button, the
         // search toggle), its state, and its text or, for an icon alone,
         // what it does.

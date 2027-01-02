@@ -213,7 +213,7 @@ impl Browser {
             button,
             id.into(),
             if small {
-                skaera::widgets::style::radius::HIGHLIGHT
+                skaera::widgets::style::radius::control_highlight(self.touch)
             } else {
                 RADIUS_BUTTON
             },
@@ -266,7 +266,7 @@ impl Browser {
             self.ring.control(
                 remove,
                 id.into(),
-                skaera::widgets::style::radius::HIGHLIGHT,
+                skaera::widgets::style::radius::control_highlight(self.touch),
                 cx,
             )
         } else {
