@@ -708,7 +708,7 @@ impl Browser {
             s.dispatch(cmd.clone(), w, cx)
         }))
         .build_with(&dialog_style(), |button| {
-            ring.control(button, id.into(), RADIUS_BUTTON, cx)
+            ring.control(button, id.into(), skaera::widgets::style::radius::COMPACT, cx)
         })
         .into_any_element()
     }

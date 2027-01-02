@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           repository: Mars7x/Skaera
-          ref: a248cd8e229638e126abf1db3003facc9a69be0a
+          ref: d319f79c122ef930ab69e1739742b9840a0becfd
           path: skaera
           persist-credentials: false
       - name: Build and package

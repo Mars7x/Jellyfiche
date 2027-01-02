@@ -12,6 +12,7 @@ use jellyfiche_core::{
     names::volume_size,
     values::{self as sheets, Sheet},
 };
+use skaera::widgets::style::radius;
 use skaera::widgets::{Button, ButtonSize, Style, Toggle, ToggleGroup};
 use skaera::{
     AnyElement, Context, FontWeight, RenderImage, SharedString, StyledText, div, prelude::*, px,
@@ -313,14 +314,13 @@ impl QuickView {
     ) -> AnyElement {
         let button = Button::new("quick-does")
             .label(label)
-            .pill()
             .size(ButtonSize::Large)
             .touch(self.touch)
             .on_click(cx.listener(move |view, _, w, cx| view.send(cmd.clone(), w, cx)))
             .build(&dark(cx))
             .debug_selector(|| "quick-does".into());
         self.ring_for(shows)
-            .control(button, "quick-does".into(), 22., cx)
+            .control(button, "quick-does".into(), radius::BUTTON, cx)
             .into_any_element()
     }
     #[cfg_attr(target_os = "ios", allow(unused_variables))]

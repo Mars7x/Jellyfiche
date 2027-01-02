@@ -12,6 +12,7 @@ use super::{
     trim::Trim,
 };
 use jellyfiche_player::trim::Edit;
+use skaera::widgets::style::radius;
 use skaera::widgets::{
     Button, ButtonSize,
     motion::{self, Fade},
@@ -560,7 +561,6 @@ impl QuickView {
         let nothing = self.change().is_none();
         let cancel = Button::new("quick-cancel")
             .flat()
-            .pill()
             .size(ButtonSize::Large)
             .label("Cancel")
             .on_click(cx.listener(|view, _, w, cx| {
@@ -574,7 +574,6 @@ impl QuickView {
         style.accent = skaera::rgb(BLUE).into();
         let save = Button::new("quick-save")
             .primary()
-            .pill()
             .size(ButtonSize::Large)
             .label(if saving { "Saving" } else { "Save" })
             .chevron(!saving)
@@ -612,7 +611,7 @@ impl QuickView {
                     .child("Edit"),
             )
             .child(self.holds(
-                glass(22.).h(px(44.)).flex().items_center(),
+                glass(radius::BUTTON).h(px(44.)).flex().items_center(),
                 cancel,
                 "quick-cancel",
                 cx,
@@ -633,7 +632,7 @@ impl QuickView {
                         .absolute()
                         .inset_0(),
                     )
-                    .child(self.ring.control(save, "quick-save".into(), 22., cx)),
+                    .child(self.ring.control(save, "quick-save".into(), radius::BUTTON, cx)),
             )
             .into_any_element()
     }
@@ -656,7 +655,6 @@ impl QuickView {
         });
         let reset = Button::new("quick-reset")
             .flat()
-            .pill()
             .size(ButtonSize::Large)
             .label("Reset")
             .disabled(self.change().is_none() || self.is_saving())
@@ -700,7 +698,7 @@ impl QuickView {
                             .children(long)
                             .children(shapes),
                     )
-                    .child(self.ring.control(reset, "quick-reset".into(), 22., cx))
+                    .child(self.ring.control(reset, "quick-reset".into(), radius::HIGHLIGHT, cx))
                     .child(turn),
             )
             .into_any_element()
@@ -886,7 +884,7 @@ impl QuickView {
         .absolute()
         .inset_0();
         Some(
-            glass(22.)
+            glass(radius::BUTTON)
                 .relative()
                 .w(px(across))
                 .h(px(seek::HEIGHT))

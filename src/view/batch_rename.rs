@@ -43,7 +43,7 @@ impl Browser {
             }))
             .build(&style)
             .debug_selector(move || id.into());
-        self.ring.control(button, id.into(), RADIUS_BUTTON, cx)
+        self.ring.control(button, id.into(), skaera::widgets::style::radius::COMPACT, cx)
     }
 
     fn batch_line(label: &'static str, content: impl IntoElement) -> Div {

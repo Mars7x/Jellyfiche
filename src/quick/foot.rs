@@ -4,6 +4,7 @@ use super::{Content, HEADER, QuickView, dark, playing::Playing, scrub, white};
 #[cfg(not(target_os = "ios"))]
 use super::{edit, seek};
 use crate::design::icon;
+use skaera::widgets::style::radius;
 use skaera::widgets::{
     Button, ButtonSize, Popover, Switch, Toggle, ToggleGroup,
     motion::{self, Fade},
@@ -422,12 +423,13 @@ impl QuickView {
         cx: &mut Context<Self>,
         on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Div {
-        let button = Button::new(id).circular().pill().size(ButtonSize::Large);
+        let button = Button::new(id).circular().size(ButtonSize::Large);
         let button = if id == "quick-play" {
-            button
+            button.pill()
         } else {
             button.flat()
         };
+        let corners = if id == "quick-play" { edge / 2. } else { radius::HIGHLIGHT };
         let button = button
             .label(label)
             .shortcut(keys)
@@ -442,7 +444,7 @@ impl QuickView {
             .flex()
             .items_center()
             .justify_center();
-        self.holds_round(behind, button, id, edge / 2., cx)
+        self.holds_round(behind, button, id, corners, cx)
     }
     fn toggle_play(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         #[cfg(not(target_os = "ios"))]
@@ -673,7 +675,6 @@ impl QuickView {
                 if names.len() > TOGGLES {
                     let next = (now + 1) % names.len();
                     let button = skaera::widgets::Button::new(id)
-                        .pill()
                         .label(names[now.min(names.len() - 1)].clone())
                         .on_click(cx.listener(move |view, _, _, cx| {
                             if let Some(playing) = view.playing() {
@@ -686,7 +687,7 @@ impl QuickView {
                         .w_full();
                     return self
                         .ring
-                        .control(button, id.into(), 18., cx)
+                        .control(button, id.into(), radius::BUTTON, cx)
                         .into_any_element();
                 }
                 group(id, label, names, now, cx, choose)

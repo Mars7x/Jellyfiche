@@ -6,7 +6,6 @@
 use super::*;
 use crate::motion;
 use skaera::widgets::navigation::floating_palette;
-use skaera::widgets::style::radius;
 
 /// The circle on a grid item, and on a list row's picture.
 const CIRCLE: f32 = 22.;
@@ -262,8 +261,6 @@ impl Browser {
             "select-done" => "Done",
             _ => "More",
         });
-        // The actions at phone width have the ends of the pill they're in.
-        let round = self.phone && !matches!(id, "select-done" | "select-all");
         let button = skaera::widgets::Button::new(id)
             .size(if text.is_some() {
                 skaera::widgets::ButtonSize::Medium
@@ -272,7 +269,6 @@ impl Browser {
             })
             .icon(name)
             .touch(self.touch)
-            .when(round, |button| button.pill())
             .map(|button| match text {
                 Some(text) => button.label(text),
                 None => button.label(label),
@@ -283,14 +279,15 @@ impl Browser {
                     s.dispatch(cmd.clone(), w, cx);
                     cx.notify();
                 }))
-            })
+            });
+        let corners = button.radius();
+        let button = button
             .build(style)
             .debug_selector(move || id.into())
             .flex_none()
             // A press on it is its own: the header behind doesn't move the
             // window, nor the page let go of what's picked.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        let corners = if round { radius::PILL } else { RADIUS_BUTTON };
         self.ring.control(button, id.into(), corners, cx)
     }
 

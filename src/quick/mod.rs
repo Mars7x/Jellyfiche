@@ -47,6 +47,7 @@ use jellyfiche_core::{
 };
 use leaves::{By, Leaves, Room};
 use playing::{Playing, Still};
+use skaera::widgets::style::radius;
 use skaera::widgets::{
     Button, ButtonRole, Pager, PagerState, PasswordEntry, StatusPage, Style, TextInput, Tooltip,
     motion::{self, Fade},
@@ -2581,7 +2582,6 @@ impl QuickView {
         let button = Button::new(id)
             .flat()
             .circular()
-            .pill()
             .size(skaera::widgets::ButtonSize::Large)
             .icon(symbol)
             .label(label)
@@ -2590,7 +2590,7 @@ impl QuickView {
             .size(px(INSIDE))
             .debug_selector(move || id.into());
         let glass = self
-            .glass(22.)
+            .glass(radius::BUTTON)
             .size(px(44.))
             .flex_none()
             .flex()
@@ -2598,7 +2598,7 @@ impl QuickView {
             .justify_center();
         self.holds(glass, button, id, cx).into_any_element()
     }
-    /// A round button with nothing behind it.
+    /// A flat button with nothing behind it.
     fn flat(
         &self,
         (id, symbol): (&'static str, &'static str),
@@ -2609,7 +2609,6 @@ impl QuickView {
         let button = Button::new(id)
             .flat()
             .circular()
-            .pill()
             .size(skaera::widgets::ButtonSize::Large)
             .icon(symbol)
             .label(label)
@@ -2620,13 +2619,13 @@ impl QuickView {
             .flex_none()
             .debug_selector(move || id.into());
         self.ring
-            .control(button, id.into(), 22., cx)
+            .control(button, id.into(), radius::HIGHLIGHT, cx)
             .into_any_element()
     }
     /// `glass` with a button filling it. The focus ring goes round the glass,
     /// which is what's seen, not round the button inside its rim.
     fn holds(&self, glass: Div, button: skaera::Stateful<Div>, id: &'static str, cx: &App) -> Div {
-        self.holds_round(glass, button, id, 22., cx)
+        self.holds_round(glass, button, id, radius::BUTTON, cx)
     }
     /// The same, with corners of `radius`.
     fn holds_round(
@@ -2673,7 +2672,6 @@ impl QuickView {
         };
         let named = Button::new(id)
             .flat()
-            .pill()
             .size(skaera::widgets::ButtonSize::Large)
             .label(self.title_of(page, w))
             .chevron(true)
@@ -2688,7 +2686,7 @@ impl QuickView {
             .debug_selector(move || id.into());
         let browser = self.browser.clone();
         let looked = if page.is_looked_at() { 1. } else { 0. };
-        let glass = glass::seen(22., looked)
+        let glass = glass::seen(radius::BUTTON, looked)
             .h(px(44.))
             .min_w_0()
             .flex()
