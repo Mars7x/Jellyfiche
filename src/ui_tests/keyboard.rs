@@ -488,6 +488,67 @@ fn trash_reselects_next_item_without_enabling_focus_outline(cx: &mut TestAppCont
     });
 }
 #[skaera::test]
+fn rename_ring_follows_the_field_while_typing_during_open(cx: &mut TestAppContext) {
+    cx.disable_accessibility();
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("original.txt"), b"hello").unwrap();
+    let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
+    until(w, |w| w.debug_bounds("entry-original.txt").is_some());
+    w.update(|_, c| {
+        c.set_animations_enabled(true);
+        browser.update(c, |s, _| s.animations = true);
+    });
+    let mut clock = TestClock::freeze();
+    w.simulate_keystrokes("right ctrl-r");
+    w.run_until_parked();
+    w.simulate_input("renamed");
+
+    // Layout already has the final bounds. Compare the actual painted edges
+    // while the card grows and the ring opens its own small gap.
+    let layout = w.debug_bounds("editor-field").expect("rename field");
+    let aspect = f32::from(layout.size.width) / f32::from(layout.size.height);
+    let mut widths = Vec::new();
+    for step in [20, 25, 35, 100, 220] {
+        clock.advance(step);
+        w.update(|window, c| window.run_next_frame(c));
+        w.run_until_parked();
+        w.update(|window, c| {
+            let scene = window.rendered_scene();
+            let accent = c.global::<skaera::widgets::Style>().accent;
+            let fill = crate::design::dialog_style().fill;
+            let ring = scene
+                .quads()
+                .iter()
+                .find(|q| {
+                    q.border_widths.top.0 > 0. && q.border_color.a > 0. && q.border_color.h == accent.h
+                })
+                .expect("visible keyboard focus")
+                .bounds;
+            let (field, _) = scene
+                .fills()
+                .find(|(bounds, color)| {
+                    color.a > 0. && color.l == fill.l && color.s == fill.s
+                        && (bounds.size.width.0 - aspect * bounds.size.height.0).abs() < 1.
+                })
+                .expect("rename field fill");
+            widths.push(field.size.width.0);
+            let reach = skaera::widgets::focus::REACH * window.scale_factor() + 1.;
+            for gap in [
+                field.left().0 - ring.left().0,
+                ring.right().0 - field.right().0,
+                field.top().0 - ring.top().0,
+                ring.bottom().0 - field.bottom().0,
+            ] {
+                assert!((0.0..=reach).contains(&gap), "field {field:?}, ring {ring:?}");
+            }
+        });
+    }
+    assert!(widths[0] < *widths.last().unwrap(), "exercise the opening motion");
+    w.simulate_keystrokes("tab tab enter");
+    until(w, |_| root.path().join("renamed.txt").exists());
+}
+
+#[skaera::test]
 fn naming_forms_keep_suffix_and_allow_keyboard_retry(cx: &mut TestAppContext) {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("original.txt"), b"hello").unwrap();

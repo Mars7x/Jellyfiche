@@ -1808,7 +1808,7 @@ dependencies = [
  "ruzstd",
  "seccompiler",
  "sevenz-rust2",
- "skaera-decode 0.3.8 (git+https://github.com/Mars7x/Skaera?tag=v0.3.8)",
+ "skaera-decode 0.3.9 (git+https://github.com/Mars7x/Skaera?tag=v0.3.9)",
  "tar",
  "tempfile",
  "time",
@@ -3226,7 +3226,7 @@ checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
 
 [[package]]
 name = "skaera"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "skaera-core",
  "skaera-ios",
@@ -3237,7 +3237,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-core"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -3261,7 +3261,7 @@ dependencies = [
  "rustc-hash 2.1.5",
  "serde",
  "serde_json",
- "skaera-decode 0.3.8",
+ "skaera-decode 0.3.9",
  "skaera-macros",
  "slotmap",
  "smallvec",
@@ -3275,7 +3275,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-decode"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "bytemuck",
  "half",
@@ -3297,8 +3297,8 @@ dependencies = [
 
 [[package]]
 name = "skaera-decode"
-version = "0.3.8"
-source = "git+https://github.com/Mars7x/Skaera?tag=v0.3.8#54afbe9e20b360874360f2634dd45b7736031242"
+version = "0.3.9"
+source = "git+https://github.com/Mars7x/Skaera?tag=v0.3.9#0ac50db48084efa02e37e06f924a41957c3b479b"
 dependencies = [
  "bytemuck",
  "half",
@@ -3319,7 +3319,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-ios"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anyhow",
  "async-task",
@@ -3337,7 +3337,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-macros"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3346,7 +3346,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-portal"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "futures-lite",
  "zbus",
@@ -3354,7 +3354,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-render"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anyhow",
  "blade-graphics",
@@ -3371,7 +3371,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-wayland"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -3401,7 +3401,7 @@ dependencies = [
 
 [[package]]
 name = "skaera-widgets"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "futures-lite",
  "jiff",
