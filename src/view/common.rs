@@ -49,8 +49,7 @@ pub(crate) struct Scroll {
     pub bar: ScrollBar,
 }
 
-/// Linux and iOS supply their own destinations and actions. Both use the
-/// same section layout, row interactions, accessibility and tab motion.
+/// Browse and the sidebar use the same places list, with empty sections omitted.
 pub(crate) fn places(
     sections: impl IntoIterator<Item = skaera::widgets::SidebarSection>,
     touch: bool,
@@ -194,8 +193,7 @@ pub(crate) fn lift_item(id: ElementId, item: impl IntoElement, list: bool, open:
         .open(open)
 }
 
-/// Both platforms supply their available commands. Rows, sections and
-/// positioning come from one presentation.
+/// Group available commands into menu sections at the marked separators.
 pub(crate) fn choice_menu<C>(
     rows: Vec<(ChoiceLabel, C)>,
     bind: impl Fn(MenuItem, &ChoiceLabel, C) -> MenuItem,

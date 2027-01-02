@@ -10,14 +10,12 @@ const PROJECT_CREDITS: &[(&str, &str)] = &[
         "Icons and typography",
         "Lucide icons and the Inter typeface",
     ),
-    #[cfg(not(target_os = "ios"))]
     ("Linux desktop integration", "zbus, ashpd and rustix"),
     (
         "Pictures and video",
         "image, png, resvg, heic-rs, rav1d, rust_h264 and rusty_vp9",
     ),
     ("Archives", "zip, tar, sevenz-rust2 and unrar-rs"),
-    #[cfg(not(target_os = "ios"))]
     ("Preview sandbox", "seccompiler"),
 ];
 
@@ -27,11 +25,7 @@ pub fn dialog(title: &'static str) -> AboutDialog {
         .icon("jellyfiche.svg")
         .name("Jellyfiche")
         .version(env!("CARGO_PKG_VERSION"))
-        .tagline(if cfg!(target_os = "ios") {
-            "A file browser for iOS"
-        } else {
-            "A file browser for Linux"
-        })
+        .tagline("A file browser for Linux")
         .developer("Mars7x (Andrew Slaiman)")
         .report_problems_at("https://github.com/Mars7x/Jellyfiche/issues")
         .legal("Jellyfiche is free software under the MIT or Apache 2.0 licence, at your choice.")

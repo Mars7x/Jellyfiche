@@ -1,4 +1,4 @@
-//! Phone controls shared by the Linux compact layout and iOS.
+//! Controls for narrow windows.
 use skaera::widgets::{Button, ButtonSize, Style, ViewSwitcherBar, ViewSwitcherItem};
 use skaera::{App, Div, Stateful, Window, prelude::*};
 

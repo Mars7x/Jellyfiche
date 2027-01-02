@@ -1,8 +1,3 @@
-#[cfg(any(test, target_os = "ios"))]
-#[path = "catalog_ios.rs"]
-mod ios;
-#[cfg(target_os = "ios")]
-use ios::scan;
 use std::{
     cmp::Ordering,
     ffi::{OsStr, OsString},
@@ -58,7 +53,6 @@ impl Version {
         use std::os::unix::fs::MetadataExt;
         Self(m.dev(), m.ino(), m.ctime(), m.ctime_nsec())
     }
-    #[cfg(not(target_os = "ios"))]
     /// The version of the file at `path`, whose metadata is `m`. On a
     /// phone, camera or share (GVfs), by its size and modified time: GVfs
     /// numbers files afresh as it likes, so a version from its numbers
@@ -71,7 +65,6 @@ impl Version {
             Self::of(m)
         }
     }
-    #[cfg(not(target_os = "ios"))]
     pub fn readable(path: &Path) -> Option<Self> {
         let m = fs::symlink_metadata(path).ok()?;
         rustix::fs::accessat(
@@ -85,7 +78,6 @@ impl Version {
     }
 }
 
-#[cfg(not(target_os = "ios"))]
 /// The inode an item listed in `dir` as `name` is known by. On a phone,
 /// camera or share (GVfs), a number from its name: GVfs numbers files
 /// afresh as it likes, so its numbers made an item seem replaced (a rescan
@@ -103,7 +95,6 @@ pub fn listed_inode(dir: &Path, name: &OsStr, inode: u64) -> u64 {
 /// Whether the item at `path`, now numbered `actual`, is the one listed as
 /// `listed`: the same number, or on GVfs, whose numbers mean nothing
 /// ([`listed_inode`]), the same name.
-#[cfg(not(target_os = "ios"))]
 pub fn listed_inode_matches(path: &Path, listed: u64, actual: u64) -> bool {
     listed == actual || crate::watch::gvfs(path)
 }
@@ -175,7 +166,6 @@ fn list_sorted(
     Ok(entries)
 }
 
-#[cfg(not(target_os = "ios"))]
 fn scan(
     path: &Path,
     hidden: bool,
@@ -355,7 +345,7 @@ pub fn natural(mut a: &[u8], mut b: &[u8]) -> std::cmp::Ordering {
         .then_with(|| original.0.cmp(original.1))
 }
 
-#[cfg(all(test, not(target_os = "ios")))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::names::{label, matches_query};
@@ -488,7 +478,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, not(target_os = "ios")))]
+#[cfg(test)]
 mod listed_inode_tests {
     use super::{listed_inode, listed_inode_matches};
     use std::{ffi::OsStr, path::Path};

@@ -1,7 +1,6 @@
 //! What's at the foot of a video or a sound: play, how far it is, the bar and
 //! how it's played. And the hands that go through it.
 use super::{Content, HEADER, QuickView, dark, playing::Playing, scrub, white};
-#[cfg(not(target_os = "ios"))]
 use super::{edit, seek};
 use crate::design::icon;
 use skaera::widgets::style::radius;
@@ -64,7 +63,6 @@ impl QuickView {
     /// How much of the window's foot its controls take: a toast goes above.
     pub(crate) fn foot_room(&self) -> f32 {
         let playing = matches!(self.page.content, Content::Playing(_));
-        #[cfg(not(target_os = "ios"))]
         if self.edits() {
             return edit::FOOT + if playing { seek::HEIGHT } else { 0. };
         }
@@ -447,10 +445,7 @@ impl QuickView {
         self.holds_round(behind, button, id, corners, cx)
     }
     fn toggle_play(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(not(target_os = "ios"))]
         let part = self.play_part();
-        #[cfg(target_os = "ios")]
-        let part = false;
         if !part && let Some(playing) = self.playing() {
             playing.toggle();
         }
@@ -654,13 +649,6 @@ impl QuickView {
             cx,
             |playing, at| playing.set_speed(SPEEDS[at.min(SPEEDS.len() - 1)]),
         );
-        #[cfg(target_os = "ios")]
-        let (subtitles, languages, has_sound) = (
-            None::<AnyElement>,
-            None::<AnyElement>,
-            playing.player.about.audio,
-        );
-        #[cfg(not(target_os = "ios"))]
         let (subtitles, languages, has_sound) = {
             let named = |at: usize, name: Option<&str>| match name {
                 Some(name) if !name.trim().is_empty() => name.to_owned(),

@@ -222,7 +222,6 @@ impl Words {
     }
 
     /// As the worker sends it.
-    #[cfg(not(target_os = "ios"))]
     pub(crate) fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = vec![];
         for (at, letter) in self.letters.iter().enumerate() {
@@ -242,7 +241,6 @@ impl Words {
         bytes
     }
     /// What the worker sent, if it makes sense.
-    #[cfg(not(target_os = "ios"))]
     pub(crate) fn from_bytes(mut bytes: &[u8]) -> Option<Self> {
         let mut found = vec![];
         while !bytes.is_empty() {
@@ -263,7 +261,6 @@ impl Words {
         Some(Words::new(found))
     }
     /// The most bytes a page's text may take.
-    #[cfg(not(target_os = "ios"))]
     pub(crate) const MOST: usize = LETTERS * (17 + LONGEST);
 }
 /// An area that can be laid out and drawn.

@@ -279,12 +279,8 @@ mod tests {
 /// Refused if it looks binary.
 pub(crate) fn quick_text(path: &std::path::Path) -> std::io::Result<(String, bool)> {
     use std::io::Read;
-    #[cfg(not(target_os = "ios"))]
     use std::os::unix::fs::OpenOptionsExt;
     // Not waited for, should it be a pipe that nothing's put in.
-    #[cfg(target_os = "ios")]
-    let mut file = std::fs::File::open(path)?;
-    #[cfg(not(target_os = "ios"))]
     let mut file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)

@@ -7,7 +7,10 @@ year, month, day.
 
 ### Changed
 
-- Menus open beside their buttons on both phones and desktops. The button stays visible while the menu is open.
+- The iPhone preview has been retired. Linux keeps its compact layout and touch controls.
+- Settings and file chooser groups have clearer backgrounds and highlights that follow the card corners.
+- The keyboard focus ring follows the rename field while the dialog opens.
+- Menus open beside their buttons in narrow and wide windows. The button stays visible while the menu is open.
 
 ## 2026.12.31
 

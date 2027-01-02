@@ -2,7 +2,6 @@
 //! cell. However long, only the rows in view are drawn.
 use super::{BLUE, Content, HEADER, Lines, MARGIN, QuickView, Room, dark, down};
 use crate::{Cmd, design::icon, view::Scroll};
-#[cfg(not(target_os = "ios"))]
 use jellyfiche_core::{
     inside::{self, Inside},
     names,
@@ -45,7 +44,6 @@ struct Row {
     depth: usize,
     size: Option<String>,
 }
-#[cfg(not(target_os = "ios"))]
 impl Rows {
     fn new(inside: Inside) -> Self {
         let rows = inside.rows.into_iter().map(|row| {
@@ -154,15 +152,9 @@ impl From<Made> for Content {
 /// What a file turns out to have, if it's one of these; looked for away from
 /// the window.
 pub(super) fn read(path: &Path, directory: bool) -> Option<Made> {
-    #[cfg(target_os = "ios")]
-    if directory {
-        return None;
-    }
     let name = path.file_name()?;
     let key = crate::file_types::type_key(name);
-    #[cfg(not(target_os = "ios"))]
     let nothing = |why: &str| Made::Nothing("No preview", why.to_owned());
-    #[cfg(not(target_os = "ios"))]
     if directory {
         return Some(match inside::folder(path) {
             Ok(inside) if inside.rows.is_empty() => Made::Nothing("Folder is empty", String::new()),
@@ -174,9 +166,6 @@ pub(super) fn read(path: &Path, directory: bool) -> Option<Made> {
         let sheet = sheets::values(&crate::quick_text(path).ok()?.0);
         return (!sheet.rows.is_empty()).then(|| Made::Table(Box::new(Table::new(vec![sheet]))));
     }
-    #[cfg(target_os = "ios")]
-    return None;
-    #[cfg(not(target_os = "ios"))]
     let read = if !reading::reads(path) {
         return None;
     } else if cfg!(test) {
@@ -184,7 +173,6 @@ pub(super) fn read(path: &Path, directory: bool) -> Option<Made> {
     } else {
         reading::read("/proc/self/exe".as_ref(), path).ok()?
     };
-    #[cfg(not(target_os = "ios"))]
     match read {
         Reading::Sheets(sheets) => {
             let filled = sheets.iter().any(|sheet| !sheet.rows.is_empty());
@@ -323,7 +311,6 @@ impl QuickView {
             .control(button, "quick-does".into(), radius::BUTTON, cx)
             .into_any_element()
     }
-    #[cfg_attr(target_os = "ios", allow(unused_variables))]
     pub(super) fn rows_shown(
         &self,
         rows: &Rows,
@@ -376,9 +363,6 @@ impl QuickView {
         if rows.more {
             shown.push(self.cut(count, tall, left, style));
         }
-        #[cfg(target_os = "ios")]
-        let does: Option<AnyElement> = None;
-        #[cfg(not(target_os = "ios"))]
         let does = {
             let entry = &page.item.entry;
             let trashed = self

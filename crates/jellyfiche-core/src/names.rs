@@ -1,7 +1,6 @@
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 /// A folder's name to show: its path, if that's the computer's root.
 pub fn folder(path: &std::path::Path) -> String {
-    #[cfg(not(target_os = "ios"))]
     let path = crate::outside::shown(path);
     label(path.file_name().unwrap_or(path.as_os_str()))
 }

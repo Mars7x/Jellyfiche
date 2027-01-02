@@ -3,19 +3,14 @@
 pub(crate) enum SettingsPage {
     #[default]
     General,
-    #[cfg(not(target_os = "ios"))]
     Sidebar,
     Privacy,
 }
 impl SettingsPage {
-    #[cfg(target_os = "ios")]
-    pub(crate) const ALL: [Self; 2] = [Self::General, Self::Privacy];
-    #[cfg(not(target_os = "ios"))]
     pub(crate) const ALL: [Self; 3] = [Self::General, Self::Sidebar, Self::Privacy];
     pub(crate) fn title(self) -> &'static str {
         match self {
             Self::General => "General",
-            #[cfg(not(target_os = "ios"))]
             Self::Sidebar => "Sidebar",
             Self::Privacy => "Privacy",
         }
@@ -26,7 +21,6 @@ impl SettingsPage {
     fn icon(self) -> &'static str {
         match self {
             Self::General => "settings",
-            #[cfg(not(target_os = "ios"))]
             Self::Sidebar => "panel-left",
             Self::Privacy => "lock",
         }
@@ -35,7 +29,6 @@ impl SettingsPage {
     pub(crate) fn id(self) -> &'static str {
         match self {
             Self::General => "settings-page-general",
-            #[cfg(not(target_os = "ios"))]
             Self::Sidebar => "settings-page-sidebar",
             Self::Privacy => "settings-page-privacy",
         }

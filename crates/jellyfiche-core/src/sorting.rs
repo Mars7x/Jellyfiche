@@ -30,11 +30,6 @@ pub fn apply(
     reversed: bool,
     cancelled: impl Fn() -> bool,
 ) -> io::Result<()> {
-    #[cfg(target_os = "ios")]
-    if sort == Sort::Deleted {
-        return Err(io::ErrorKind::Unsupported.into());
-    }
-    #[cfg(not(target_os = "ios"))]
     if sort == Sort::Deleted {
         let mut keys = std::collections::HashMap::new();
         for entry in entries.iter() {
@@ -151,7 +146,6 @@ pub fn apply(
 mod tests {
     use super::*;
     #[test]
-    #[cfg(not(target_os = "ios"))]
     fn trash_uses_deletion_receipts_and_can_reverse() {
         let d = tempfile::tempdir().unwrap();
         let files = d.path().join("files");
