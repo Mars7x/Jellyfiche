@@ -9,14 +9,14 @@ mod jobs;
 mod media;
 mod motion;
 mod network;
-mod picker;
 mod phone;
-mod settings_page;
+mod picker;
 mod places;
 mod platform;
 mod progress;
 mod quick;
 mod recent;
+mod settings_page;
 mod shortcuts;
 mod view;
 use catalog::Entry;
@@ -1112,9 +1112,6 @@ struct Browser {
     list_over: bool,
     /// The page of Settings chosen last, shown when it opens again.
     settings_page: view::SettingsPage,
-    /// The list of folders Settings shows, if its page has one, as they come
-    /// and go.
-    folder_list: std::cell::RefCell<Option<(view::FolderKind, view::FolderList)>>,
     /// Counts the dialogs opened, so each is drawn under an id of its own
     /// (`view::overlay`).
     dialog_serial: usize,
@@ -1649,7 +1646,6 @@ impl Browser {
             arriving: None,
             list_over: false,
             settings_page: Default::default(),
-            folder_list: Default::default(),
             dialog_serial: 0,
             conflict_files: None,
             about: cx.new(|_| skaera::widgets::about::AboutState::new()),
@@ -3360,7 +3356,7 @@ impl Browser {
             None => {
                 self.note_opened(path, cx);
                 let from = self.quick_origin(&item.entry.name, self.quick_search.is_some());
-                self.present_quick(item,beside,from,w,cx);
+                self.present_quick(item, beside, from, w, cx);
             }
         }
     }
@@ -3914,8 +3910,8 @@ fn lower_first(text: &str) -> String {
         None => String::new(),
     }
 }
-use quick::quick_text;
 use ashpd::desktop::settings::ColorScheme;
+use quick::quick_text;
 /// The desktop's colour scheme and accent colour, waiting at most half a
 /// second for the portal.
 fn startup_appearance() -> (ColorScheme, Option<u32>) {

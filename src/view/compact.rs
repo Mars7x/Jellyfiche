@@ -51,9 +51,6 @@ pub(super) struct PhoneHead {
     shown: f32,
 }
 
-/// The room Cancel takes beside the search field, with the gap before it.
-const CANCEL_WIDTH: f32 = 84.;
-
 /// A page's search field while no search is open: Skaera's `SearchEntry`
 /// drawn as it stands, saying what it searches ("Search Downloads"). A tap
 /// on it opens search, typed in the field that takes its place. The page a
@@ -164,7 +161,7 @@ impl Browser {
         div()
             // A single backing under both tabs leaves the departing items
             // visible between the arriving rows.
-            .bg(rgb(MAIN()))
+            .bg(skaera::widgets::Style::with_current(|s| s.main))
             .debug_selector(|| "page-stack".into())
             .relative()
             .flex_1()
@@ -177,7 +174,7 @@ impl Browser {
                 crate::phone::tab_content(
                     self.tab_turns,
                     self.here().recent,
-                    rgb(MAIN()).into(),
+                    skaera::widgets::Style::with_current(|s| s.main),
                     layer,
                 ),
             )
@@ -300,16 +297,12 @@ impl Browser {
     /// end.
     pub(super) fn phone_bar(
         &mut self,
-        bar: Stateful<Div>,
         caps: &WindowControls,
         csd: bool,
         head: PhoneHead,
         w: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        // As Skaera's header bar: the two sides share the room the title
-        // leaves equally, so the title sits on the bar's middle whatever is
-        // at either end (centred in what was left, it sat to one side).
+    ) -> skaera::widgets::HeaderBar {
         let mut start: Vec<AnyElement> = Vec::new();
         let mut end: Vec<AnyElement> = Vec::new();
         if csd {
@@ -340,7 +333,7 @@ impl Browser {
             end.extend(self.csd_buttons(true, caps, w, cx));
         }
         let style = cx.global::<skaera::widgets::Style>().clone();
-        crate::phone::header(bar, start, head.title, end, &style)
+        crate::phone::header(self.touch, start, head.title, end, &style)
     }
 
     /// Back in the mobile header,
@@ -392,7 +385,7 @@ impl Browser {
     /// in place: the title above folds away and Cancel slides in beside it,
     /// as a phone's search does. Results take the page under it.
     pub(super) fn page_search_field(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
-        let open = self.phone_search_progress(w);
+        self.phone_search_progress(w);
         let searching = matches!(self.surface, Some(Surface::Search));
         let typing = self.field.clone().filter(|_| searching);
         let title = self.page_title();
@@ -436,17 +429,12 @@ impl Browser {
             .flex()
             .items_center()
             .child(div().flex_1().min_w_0().child(field))
-            // Cancel slides in from the side, taking its room as it comes.
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(CANCEL_WIDTH * open))
-                    .overflow_hidden()
-                    .opacity(open)
-                    .flex()
-                    .justify_end()
-                    .when(open > 0., |el| el.child(cancel)),
-            )
+            .child(skaera::widgets::fitting::Tuck::after(
+                "search-action",
+                searching.then_some(()),
+                SPACE_S,
+                move |_| cancel.into_any_element(),
+            ))
     }
 
     /// Browse's first page: the places, as the sidebar lists them, the

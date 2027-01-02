@@ -57,7 +57,7 @@ impl Browser {
             .relative()
             .w(px(SIDEBAR_W))
             .rounded_l(corner)
-            .bg(rgb(SIDEBAR()))
+            .bg(skaera::widgets::Style::with_current(|s| s.sidebar))
             .flex()
             .flex_col()
             .child(

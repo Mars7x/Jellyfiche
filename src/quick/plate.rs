@@ -1,5 +1,10 @@
 //! Solid backing for Quick View controls over media.
-use skaera::{Div, Hsla, div, prelude::*, px, rgb, white, widgets::style::Colours};
+use skaera::{
+    Div, Hsla, div,
+    prelude::*,
+    px, rgb,
+    widgets::{Style, style::Colours},
+};
 
 pub(super) fn plate(radius: f32) -> Div {
     seen(radius, 1.)
@@ -8,12 +13,21 @@ pub(super) fn plate(radius: f32) -> Div {
 /// Fade the backing independently of the controls when swiping to text.
 pub(super) fn seen(radius: f32, seen: f32) -> Div {
     let surface: Hsla = rgb(Colours::DARK.surface).into();
+    let edge = Style::with_current(|s| {
+        if s.light {
+            Style::for_scheme(s.font.clone(), false, s.accent_rgb())
+                .with_high_contrast(s.high_contrast)
+                .edge
+        } else {
+            s.edge
+        }
+    });
     div()
         .occlude()
         .rounded(px(radius))
         .bg(surface.opacity(seen))
         .border_1()
-        .border_color(white().opacity(0.11 * seen))
+        .border_color(edge.opacity(seen))
 }
 
 #[test]
@@ -30,13 +44,13 @@ fn media_controls_only_fade_with_the_transition() {
 
 /// The palette over black, whatever the window's own.
 pub(super) fn dark(cx: &skaera::App) -> skaera::widgets::Style {
-    use skaera::{Hsla, white, widgets::Style};
+    use skaera::white;
     let style = cx.global::<Style>();
-    let accent: Hsla = style.accent;
-    let mut dark = Style::for_scheme(style.font.clone(), false, 0x4687d7)
+
+    let mut dark = Style::for_scheme(style.font.clone(), false, style.accent_rgb())
         .with_high_contrast(style.high_contrast)
         .over_art();
-    dark.accent = accent;
+
     dark.text = white();
     dark
 }

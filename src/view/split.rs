@@ -219,7 +219,7 @@ impl Browser {
                     .top_0()
                     .bottom_0()
                     .w(px(1.))
-                    .bg(rgb(BORDER())),
+                    .bg(cx.global::<skaera::widgets::Style>().separator()),
             )
     }
 

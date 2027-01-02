@@ -43,7 +43,12 @@ impl Browser {
             }))
             .build(&style)
             .debug_selector(move || id.into());
-        self.ring.control(button, id.into(), skaera::widgets::style::radius::COMPACT, cx)
+        self.ring.control(
+            button,
+            id.into(),
+            skaera::widgets::style::radius::COMPACT,
+            cx,
+        )
     }
 
     fn batch_line(label: &'static str, content: impl IntoElement) -> Div {
@@ -56,7 +61,7 @@ impl Browser {
                     .w(px(96.))
                     .flex_none()
                     .text_size(skaera::widgets::text::BODY.px())
-                    .text_color(rgb(MUTED()))
+                    .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                     .child(label),
             )
             .child(div().flex_1().min_w_0().child(content))
@@ -145,20 +150,22 @@ impl Browser {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_color(rgb(MUTED()))
+                            .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                             .child(label(&item.name)),
                     )
                     .child(
                         icon(if same { "minus" } else { "arrow-right" }, 14.)
                             .flex_none()
-                            .text_color(rgb(MUTED())),
+                            .text_color(skaera::widgets::Style::with_current(|s| s.muted)),
                     )
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .when(same, |s| s.text_color(rgb(MUTED())))
+                            .when(same, |s| {
+                                s.text_color(skaera::widgets::Style::with_current(|s| s.muted))
+                            })
                             .child(if same {
                                 "Unchanged".to_string()
                             } else {
@@ -175,7 +182,7 @@ impl Browser {
                     .flex()
                     .items_center()
                     .text_size(skaera::widgets::text::BODY.px())
-                    .text_color(rgb(MUTED()))
+                    .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                     .child(format!(
                         "And {} more",
                         properties::grouped((items.len() - PREVIEW_ROWS) as u64)
@@ -192,15 +199,8 @@ impl Browser {
         body = body.child(preview);
         if let Some(problem) = problem {
             body = body.child(
-                div()
-                    .id("batch-problem")
-                    .debug_selector(|| "batch-problem".into())
-                    .role(skaera::Role::Alert)
-                    .aria_live(skaera::Live::Assertive)
-                    .aria_label(problem.clone())
-                    .text_color(rgb(ERROR()))
-                    .text_size(skaera::widgets::text::BODY.px())
-                    .child(problem),
+                skaera::widgets::inline_error("batch-problem", problem, &style)
+                    .debug_selector(|| "batch-problem".into()),
             );
         }
         body

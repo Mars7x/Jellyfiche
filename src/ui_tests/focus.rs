@@ -286,7 +286,7 @@ fn a_menu_gives_the_focus_back_to_its_button_and_fades(cx: &mut TestAppContext) 
     tab_to(w, "Menu");
     w.simulate_keystrokes("enter");
     w.run_until_parked();
-    assert!(w.debug_bounds("menu").is_some());
+    assert!(w.debug_bounds("actions-menu").is_some());
     clock.advance(400);
     w.simulate_keystrokes("escape");
     w.update(|_, c| {

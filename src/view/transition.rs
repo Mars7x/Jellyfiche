@@ -468,7 +468,7 @@ impl Browser {
             .absolute()
             .inset_0()
             .overflow_hidden()
-            .bg(rgb(MAIN()))
+            .bg(skaera::widgets::Style::with_current(|s| s.main))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())

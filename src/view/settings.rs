@@ -7,7 +7,7 @@
 //! itself.
 use super::*;
 use crate::{places::STANDARD, preferences::SortOrder, sorting::Sort};
-use skaera::widgets::motion::{MOVE, Phase, Track, ease_in_out};
+use skaera::widgets::motion::{OpeningRows, Phase};
 use skaera::widgets::navigation::FloatingRoom;
 use skaera::widgets::preferences::GROUP_GAP;
 use skaera::widgets::{
@@ -57,7 +57,7 @@ impl Browser {
     /// Settings' Privacy groups: the file history switch, where GNOME has
     /// one, then the folders kept out of Recent, each with a button to let
     /// it back in, and a row to add another.
-    fn privacy_groups(&self, w: &Window, cx: &mut Context<Self>) -> Vec<Div> {
+    fn privacy_groups(&self, cx: &mut Context<Self>) -> Vec<Div> {
         let style = dialog_style();
         let history = self.file_history.map(|on| {
             PreferencesGroup::new()
@@ -72,12 +72,12 @@ impl Browser {
                 ))
                 .build(&style)
         });
-        let kept_out = self.folder_group(FolderKind::KeptOut, w, cx);
+        let kept_out = self.folder_group(FolderKind::KeptOut, cx);
         history.into_iter().chain([kept_out]).collect()
     }
 
     /// The Sidebar page: the standard folders, by name, and those pinned.
-    fn sidebar_groups(&self, w: &Window, cx: &mut Context<Self>) -> Vec<Div> {
+    fn sidebar_groups(&self, cx: &mut Context<Self>) -> Vec<Div> {
         // The sidebar's own icons stay in the sidebar.
         let standard: Vec<_> = self
             .found_places
@@ -100,7 +100,7 @@ impl Browser {
                 .rows(standard)
                 .build(&dialog_style())
         });
-        let pinned = self.folder_group(FolderKind::Pinned, w, cx);
+        let pinned = self.folder_group(FolderKind::Pinned, cx);
         standard.into_iter().chain([pinned]).collect()
     }
 
@@ -119,53 +119,27 @@ impl Browser {
 
     /// A list of folders with a button that adds one, and one on each that
     /// takes it off; they come and go smoothly.
-    fn folder_group(&self, kind: FolderKind, w: &Window, cx: &mut Context<Self>) -> Div {
+    fn folder_group(&self, kind: FolderKind, cx: &mut Context<Self>) -> Div {
         let style = dialog_style();
         let now = self.folders_listed(kind);
-        let mut list = self.folder_list.borrow_mut();
-        // One list's page is shown at a time: another's starts afresh.
-        let list = match &mut *list {
-            Some((of, list)) if *of == kind => list,
-            list => &mut list.insert((kind, FolderList::new(&now))).1,
-        };
-        if list.follow(&now, self.animations) {
-            skaera::widgets::motion::next_frame(w);
-        }
-        let empty = list.empty.clone();
-        let rows = list.rows.clone();
-        // The note there's nothing here goes as the first folder comes.
-        let mut parts = Vec::new();
-        if empty.shown() > 0. {
-            parts.push(empty.draw(self.no_folders(kind, cx)));
-        }
-        // How many are here to stay, and how much shows above the next row:
-        // the line between them comes and goes with it.
-        let (mut i, mut above) = (0, 0f32);
-        for (path, folding) in rows {
-            let staying = (!folding.track.leaving()).then_some(i);
-            i += usize::from(staying.is_some());
-            let row = div()
-                .w_full()
-                .border_t_1()
-                .border_color(style.card_rule().opacity(above))
-                .child(self.folder_row(kind, staying, path, cx));
-            above = above.max(folding.shown());
-            parts.push(folding.draw(row));
-        }
-        let plus = if i > 0 {
-            self.add_folder(kind, true, cx)
-                .opacity(1. - empty.shown())
-                .into_any_element()
-        } else {
-            // Its room, so the card stays where it is.
+        let mut rows = OpeningRows::new(kind.id());
+        let plus = if now.is_empty() {
+            rows = rows.row("empty", self.no_folders(kind, cx));
             div()
                 .h(px(ButtonSize::Icon.metrics(self.touch).0))
                 .into_any_element()
+        } else {
+            for (i, path) in now.into_iter().enumerate() {
+                let key = skaera::ElementId::Path(path.as_path().into());
+                let row = self.folder_row(kind, i, path, cx);
+                rows = rows.row(key, skaera::widgets::preferences::parted(i, row, &style));
+            }
+            self.add_folder(kind, true, cx).into_any_element()
         };
         PreferencesGroup::new()
             .heading(kind.heading())
             .header_suffix(plus)
-            .parted(parts)
+            .row(rows)
             .build(&style)
     }
 
@@ -206,28 +180,18 @@ impl Browser {
             .on_click(cx.listener(move |s, _: &ClickEvent, w, cx| {
                 cx.stop_propagation();
                 s.dispatch(Cmd::AddFolders(kind), w, cx)
-            }))
-            .build(&dialog_style())
-            .debug_selector(move || selector.to_string());
-        self.ring.control(
-            button,
-            id.into(),
-            if small {
-                skaera::widgets::style::radius::HIGHLIGHT
-            } else {
-                RADIUS_BUTTON
-            },
-            cx,
-        )
+            }));
+        button
+            .build_with_ring(&dialog_style(), &self.ring, cx)
+            .debug_selector(move || selector.to_string())
     }
 
     /// The list's `i`th folder: its name, where it is, and a
-    /// button that takes it off the list. One on its way off has no number,
-    /// and its button does nothing.
+    /// button that takes it off the list.
     fn folder_row(
         &self,
         kind: FolderKind,
-        i: Option<usize>,
+        i: usize,
         path: PathBuf,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -244,10 +208,7 @@ impl Browser {
                 None => outside::shown(at).display().to_string(),
             }
         });
-        let id = SharedString::from(match i {
-            Some(i) => format!("{}-{i}", kind.id()),
-            None => format!("{}-leaving-{}", kind.id(), path.display()),
-        });
+        let id = SharedString::from(format!("{}-{i}", kind.id()));
         let selector = id.clone();
         let remove = Button::new(id.clone())
             .flat()
@@ -258,20 +219,11 @@ impl Browser {
             .on_click(cx.listener(move |s, _: &ClickEvent, w, cx| {
                 cx.stop_propagation();
                 s.dispatch(kind.remove(path.clone()), w, cx)
-            }))
-            .build(&style)
-            .debug_selector(move || selector.to_string());
+            }));
         let row = SharedString::from(format!("{id}-row"));
-        let remove = if i.is_some() {
-            self.ring.control(
-                remove,
-                id.into(),
-                skaera::widgets::style::radius::HIGHLIGHT,
-                cx,
-            )
-        } else {
-            remove
-        };
+        let remove = remove
+            .build_with_ring(&style, &self.ring, cx)
+            .debug_selector(move || selector.to_string());
         ActionRow::new(name)
             .id(row)
             .prefix(
@@ -460,9 +412,9 @@ impl Browser {
             .map(|group| group.build(&style))
             .collect();
         match page {
-            SettingsPage::Sidebar => groups = self.sidebar_groups(w, cx),
-            SettingsPage::Privacy => groups = self.privacy_groups(w, cx),
-            _ => drop(self.folder_list.take()),
+            SettingsPage::Sidebar => groups = self.sidebar_groups(cx),
+            SettingsPage::Privacy => groups = self.privacy_groups(cx),
+            _ => {}
         }
         let scroll = self
             .dialog_scroll
@@ -492,11 +444,7 @@ impl Browser {
             .touch(self.touch)
             .phase(phase)
             .focus_ring(&self.ring)
-            .pages(
-                pages
-                    .iter()
-                    .map(|page| page.tab()),
-            )
+            .pages(pages.iter().map(|page| page.tab()))
             .shown(shown)
             .content(content)
             // Scrolled, the content passes under the title, with the shadow every
@@ -708,56 +656,14 @@ impl Browser {
             s.dispatch(cmd.clone(), w, cx)
         }))
         .build_with(&dialog_style(), |button| {
-            ring.control(button, id.into(), skaera::widgets::style::radius::COMPACT, cx)
+            ring.control(
+                button,
+                id.into(),
+                skaera::widgets::style::radius::COMPACT,
+                cx,
+            )
         })
         .into_any_element()
-    }
-}
-
-/// A row of a list on its way in or out: it grows or shrinks as it fades,
-/// and what's below moves with it.
-#[derive(Clone)]
-struct Folding {
-    track: Track,
-    /// Its whole height, once drawn.
-    height: std::rc::Rc<std::cell::Cell<f32>>,
-}
-
-impl Folding {
-    fn new(here: bool) -> Self {
-        Self {
-            track: Track::new(MOVE, MOVE, f32::from(u8::from(here))),
-            height: Default::default(),
-        }
-    }
-
-    /// How much of it shows, eased: 0 gone, 1 all of it.
-    fn shown(&self) -> f32 {
-        ease_in_out(self.track.sample().0)
-    }
-
-    fn draw(&self, row: impl IntoElement) -> AnyElement {
-        let shown = self.shown();
-        let height = self.height.clone();
-        let full = height.get();
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .when(shown < 1., |fold| {
-                fold.h(px(full * shown)).overflow_hidden().opacity(shown)
-            })
-            .child(
-                div().relative().w_full().flex_none().child(row).child(
-                    canvas(
-                        move |bounds, _, _| height.set(f32::from(bounds.size.height)),
-                        |_, _, _, _| (),
-                    )
-                    .absolute()
-                    .inset_0(),
-                ),
-            )
-            .into_any_element()
     }
 }
 
@@ -809,42 +715,5 @@ impl FolderKind {
             Self::KeptOut => Cmd::HideFromRecent(path, false),
             Self::Pinned => Cmd::Unpin(path),
         }
-    }
-}
-
-/// A list's folders as Settings shows them, in order, with those just taken
-/// off still on their way out; and the note for none.
-pub(crate) struct FolderList {
-    rows: Vec<(PathBuf, Folding)>,
-    empty: Folding,
-}
-
-impl FolderList {
-    /// As the page opens: everything in place.
-    fn new(now: &BTreeSet<PathBuf>) -> Self {
-        Self {
-            rows: now
-                .iter()
-                .map(|path| (path.clone(), Folding::new(true)))
-                .collect(),
-            empty: Folding::new(now.is_empty()),
-        }
-    }
-
-    /// Catches up with the folders there are now, and says whether anything
-    /// is still moving.
-    fn follow(&mut self, now: &BTreeSet<PathBuf>, animate: bool) -> bool {
-        for path in now {
-            if let Err(at) = self.rows.binary_search_by(|(row, _)| row.cmp(path)) {
-                self.rows.insert(at, (path.clone(), Folding::new(false)));
-            }
-        }
-        for (path, folding) in &mut self.rows {
-            folding.track.set(now.contains(path), animate);
-        }
-        self.empty.track.set(now.is_empty(), animate);
-        self.rows
-            .retain(|(_, folding)| !folding.track.leaving() || folding.track.sample().1);
-        self.empty.track.sample().1 || self.rows.iter().any(|(_, row)| row.track.sample().1)
     }
 }

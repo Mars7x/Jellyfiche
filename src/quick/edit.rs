@@ -568,8 +568,13 @@ impl QuickView {
                 view.focus.focus(w);
             }));
         let cancel_radius = cancel.radius();
-        let cancel = cancel.build(&style).debug_selector(|| "quick-cancel".into());
-        let browser = self.browser.clone();
+        let cancel = cancel
+            .build(&style)
+            .debug_selector(|| "quick-cancel".into());
+        let place = self
+            .browser
+            .upgrade()
+            .map(|b| b.read(cx).menu_place("quick-save"));
         style.accent = skaera::rgb(BLUE).into();
         let save = Button::new("quick-save")
             .form_action()
@@ -608,24 +613,17 @@ impl QuickView {
                     .text_color(white())
                     .child("Edit"),
             )
-            .child(self.ring.control(cancel, "quick-cancel".into(), cancel_radius, cx))
             .child(
-                div()
-                    .relative()
-                    .child(
-                        canvas(
-                            move |bounds, _, cx| {
-                                let _ = browser.update(cx, |browser, _| {
-                                    let mut buttons = browser.menu_buttons.borrow_mut();
-                                    buttons.insert("quick-save", bounds);
-                                });
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .inset_0(),
-                    )
-                    .child(self.ring.control(save, "quick-save".into(), save_radius, cx)),
+                self.ring
+                    .control(cancel, "quick-cancel".into(), cancel_radius, cx),
+            )
+            .child(
+                div().relative().children(place).child(self.ring.control(
+                    save,
+                    "quick-save".into(),
+                    save_radius,
+                    cx,
+                )),
             )
             .into_any_element()
     }
@@ -691,7 +689,10 @@ impl QuickView {
                             .children(long)
                             .children(shapes),
                     )
-                    .child(self.ring.control(reset, "quick-reset".into(), radius::HIGHLIGHT, cx))
+                    .child(
+                        self.ring
+                            .control(reset, "quick-reset".into(), radius::HIGHLIGHT, cx),
+                    )
                     .child(turn),
             )
             .into_any_element()
@@ -877,7 +878,7 @@ impl QuickView {
         .absolute()
         .inset_0();
         Some(
-            plate(radius::BUTTON)
+            plate(radius::STRIP)
                 .relative()
                 .w(px(across))
                 .h(px(seek::HEIGHT))

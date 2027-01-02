@@ -269,10 +269,7 @@ impl Browser {
             })
             .icon(name)
             .touch(self.touch)
-            .map(|button| match text {
-                Some(text) => button.label(text),
-                None => button.label(label),
-            })
+            .label(label)
             .when_some(cmd, |button, cmd| {
                 button.on_click(cx.listener(move |s, _: &ClickEvent, w, cx| {
                     cx.stop_propagation();
@@ -280,15 +277,13 @@ impl Browser {
                     cx.notify();
                 }))
             });
-        let corners = button.radius();
-        let button = button
-            .build(style)
+        button
+            .build_with_ring(style, &self.ring, cx)
             .debug_selector(move || id.into())
             .flex_none()
             // A press on it is its own: the header behind doesn't move the
             // window, nor the page let go of what's picked.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        self.ring.control(button, id.into(), corners, cx)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
     }
 
     /// The header in selection mode, in the location's place: done, how many
@@ -325,7 +320,7 @@ impl Browser {
                     .aria_label(format!("{count} selected"))
                     .text_size(skaera::widgets::text::BODY.px())
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(TEXT()))
+                    .text_color(skaera::widgets::Style::with_current(|s| s.text))
                     .child(format!("{count} selected")),
             )
             .child(div().flex_1())

@@ -188,7 +188,7 @@ impl Browser {
                 .flex_none()
                 .truncate()
                 .text_size(skaera::widgets::text::SECONDARY.px())
-                .text_color(rgb(MUTED()))
+                .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                 .font_weight(FontWeight::NORMAL)
                 .text_right()
                 .debug_selector(move || id.to_owned())
@@ -214,7 +214,7 @@ impl Browser {
                     Some(t) => type_tag(&t, COLUMN_TAG_MOST).into_any_element(),
                     None => div()
                         .text_size(skaera::widgets::text::SECONDARY.px())
-                        .text_color(rgb(MUTED()))
+                        .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                         .font_weight(FontWeight::NORMAL)
                         .child("Folder")
                         .into_any_element(),

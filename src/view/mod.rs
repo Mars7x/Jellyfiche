@@ -36,8 +36,10 @@ pub(crate) use drag::SPRING_DELAY;
 pub(crate) use drag::SpringTarget;
 pub(crate) use recent::RecentMotion;
 mod common;
-pub(crate) use common::{MenuAt, Scroll, caption, caption_suffix, kind, properties_title, type_label};
-pub(crate) use settings::{FolderKind, FolderList, SettingsPage};
+pub(crate) use common::{
+    MenuAt, Scroll, caption, caption_suffix, kind, properties_title, type_label,
+};
+pub(crate) use settings::{FolderKind, SettingsPage};
 #[cfg(all(test, feature = "ui-tests"))]
 pub(crate) use skaera::widgets::dialog::SHEET_GAP;
 #[cfg(all(test, feature = "ui-tests"))]
@@ -912,7 +914,7 @@ impl Render for Browser {
                     .aria_label(self.search_status.clone())
                     .px(px(MARGIN))
                     .text_size(skaera::widgets::text::SECONDARY.px())
-                    .text_color(rgb(MUTED()))
+                    .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                     .font_weight(FontWeight::NORMAL)
                     .when(!none, |line| {
                         line.pb(px(8.)).child(self.search_status.clone())
@@ -925,7 +927,11 @@ impl Render for Browser {
             self.order.len()
         };
         if n > 0 && self.status.starts_with("Listing incomplete") {
-            main = main.child(div().text_color(rgb(ERROR())).child(self.status.clone()))
+            main = main.child(
+                div()
+                    .text_color(skaera::widgets::Style::with_current(|s| s.error))
+                    .child(self.status.clone()),
+            )
         }
         let pages = if phone && self.browse_root && !self.here().recent {
             self.measure_free_space(cx);

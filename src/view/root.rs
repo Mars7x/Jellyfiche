@@ -40,8 +40,8 @@ impl Browser {
                 .size_0(),
             )
             .flex()
-            .bg(rgb(MAIN()))
-            .text_color(rgb(TEXT()))
+            .bg(skaera::widgets::Style::with_current(|s| s.main))
+            .text_color(skaera::widgets::Style::with_current(|s| s.text))
             .text_size(skaera::widgets::text::BODY.px())
             .font_family(self.ui_font.clone())
             // Inter Medium is the base weight: Regular renders thin on Linux's

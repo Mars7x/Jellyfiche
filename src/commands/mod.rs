@@ -114,7 +114,6 @@ impl Browser {
         match cmd {
             Cmd::Settings => {
                 self.sort_menu = false;
-                self.folder_list.take();
                 self.check_file_history(cx);
                 self.open(Surface::Settings, w, cx)
             }

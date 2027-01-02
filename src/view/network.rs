@@ -437,15 +437,12 @@ impl Browser {
             .child(password)
             .when(form.refused, |el| {
                 el.child(
-                    div()
-                        .id("login-refused")
-                        .debug_selector(|| "login-refused".into())
-                        .role(skaera::Role::Alert)
-                        .aria_live(skaera::Live::Assertive)
-                        .aria_label("That user and password weren’t accepted.")
-                        .text_color(rgb(ERROR()))
-                        .text_size(skaera::widgets::text::BODY.px())
-                        .child("That user and password weren’t accepted."),
+                    skaera::widgets::inline_error(
+                        "login-refused",
+                        "That user and password weren’t accepted.",
+                        &style,
+                    )
+                    .debug_selector(|| "login-refused".into()),
                 )
             })
     }

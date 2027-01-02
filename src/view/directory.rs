@@ -248,7 +248,7 @@ impl Browser {
                             div()
                                 .debug_selector(|| "loading-message".into())
                                 .p(px(16.))
-                                .text_color(rgb(MUTED()))
+                                .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                                 .font_weight(FontWeight::NORMAL)
                                 .child(self.status.clone()),
                         )
@@ -347,7 +347,7 @@ impl Browser {
                     .w(px(width))
                     .h(px(height))
                     .rounded(px(crate::design::RADIUS_FILE * self.zoom()))
-                    .bg(rgb(INSET())),
+                    .bg(skaera::widgets::Style::with_current(|s| s.inset)),
             )
     }
 
@@ -669,7 +669,13 @@ impl Browser {
             .rounded_bl(self.page_corner_left)
             .relative();
         // Its edges are the page view's (`page_view`).
-        pages.child(content.bg(rgb(MAIN())).absolute().inset_0().px(px(MARGIN)))
+        pages.child(
+            content
+                .bg(skaera::widgets::Style::with_current(|s| s.main))
+                .absolute()
+                .inset_0()
+                .px(px(MARGIN)),
+        )
     }
 
     /// Jellyfiche's native drag drawn over its own window, centred on the pointer

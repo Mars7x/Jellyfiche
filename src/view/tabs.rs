@@ -633,8 +633,7 @@ impl Browser {
         }
         let split = self.pane.is_some() || self.is_pane();
         let own = self.tab_strip_id();
-        let accent = cx.global::<skaera::widgets::Style>().accent;
-        let wash = accent.opacity(0.16);
+        let wash = tab_drop_wash(cx.global::<skaera::widgets::Style>());
         let over = self.tab_room.over;
         let place = div()
             .id("tab-drop")
@@ -693,7 +692,8 @@ impl TabRoom {
     /// there.
     pub(super) fn panel(&self) -> Option<Div> {
         let wide = self.taken - MARGIN;
-        let accent = skaera::widgets::Style::current().accent;
+        let style = skaera::widgets::Style::current();
+        let accent = style.accent;
         (wide > 0.).then(|| {
             div()
                 .debug_selector(|| "tab-room".into())
@@ -707,7 +707,7 @@ impl TabRoom {
                 .justify_center()
                 .overflow_hidden()
                 .rounded(px(skaera::widgets::style::radius::TAB))
-                .bg(accent.opacity(0.16))
+                .bg(tab_drop_wash(&style))
                 .border_1()
                 .border_color(accent)
                 .child(icon("split-view", 24.).text_color(accent))
@@ -732,4 +732,10 @@ pub(crate) fn tab_name(id: u64) -> SharedString {
 
 fn tab_number(tab: &DraggedTab) -> Option<u64> {
     tab.tab.name.strip_prefix("tab-")?.parse().ok()
+}
+
+fn tab_drop_wash(style: &skaera::widgets::Style) -> Hsla {
+    style
+        .accent
+        .opacity(if style.high_contrast { 0.32 } else { 0.16 })
 }

@@ -713,14 +713,18 @@ impl Browser {
             body = body.child(
                 div()
                     .text_size(skaera::widgets::text::BODY.px())
-                    .text_color(rgb(MUTED()))
+                    .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                     .font_weight(FontWeight::NORMAL)
                     .child(format!("Preview unavailable: {reason}")),
             );
         }
         match &self.details {
             None => body.child("Reading properties\u{2026}"),
-            Some(Err(err)) => body.child(div().text_color(rgb(ERROR())).child(err.clone())),
+            Some(Err(err)) => body.child(
+                div()
+                    .text_color(skaera::widgets::Style::with_current(|s| s.error))
+                    .child(err.clone()),
+            ),
             Some(Ok(details)) => {
                 // At the top of a drive, what its files add up to is their
                 // contents, not the room they take: on btrfs and the like,
@@ -831,7 +835,7 @@ fn row_value(value: String, name: &str) -> AnyElement {
     div()
         .min_w_0()
         .text_size(skaera::widgets::text::BODY.px())
-        .text_color(rgb(MUTED()))
+        .text_color(skaera::widgets::Style::with_current(|s| s.muted))
         .debug_selector(move || selector.clone())
         .child(value)
         .into_any_element()

@@ -5,7 +5,7 @@ use super::{edit, seek};
 use crate::design::icon;
 use skaera::widgets::style::radius;
 use skaera::widgets::{
-    Button, ButtonSize, Popover, Switch, Toggle, ToggleGroup,
+    Button, ButtonSize, Menu, MenuButton, MenuItem, Popover, Switch, Toggle, ToggleGroup,
     motion::{self, Fade},
 };
 use skaera::{
@@ -331,11 +331,11 @@ impl QuickView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(super::float::floating(glyph, move || skaera::Float {
-                    scale: 0.72 + 0.28 * alpha,
-                    opacity: alpha,
-                    ..skaera::Float::REST
-                }))
+                .child(
+                    skaera::widgets::motion::layer(glyph)
+                        .scaled(0.72 + 0.28 * alpha)
+                        .opacity(alpha),
+                )
         };
         let button = Button::new("quick-play")
             .circular()
@@ -387,10 +387,7 @@ impl QuickView {
         } else {
             1.
         };
-        super::float::floating(play, move || skaera::Float {
-            scale,
-            ..skaera::Float::REST
-        })
+        skaera::widgets::motion::layer(play).scaled(scale)
     }
     /// The separate audio player retains its transport controls.
     fn audio_buttons(&self, cx: &mut Context<Self>) -> Div {
@@ -427,7 +424,11 @@ impl QuickView {
         } else {
             button.flat()
         };
-        let corners = if id == "quick-play" { edge / 2. } else { radius::HIGHLIGHT };
+        let corners = if id == "quick-play" {
+            edge / 2.
+        } else {
+            radius::HIGHLIGHT
+        };
         let button = button
             .label(label)
             .shortcut(keys)
@@ -574,29 +575,8 @@ impl QuickView {
         )
     }
     fn settings_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let button = self.flat(
-            ("quick-settings", "sliders"),
-            ("Playback", None),
-            cx,
-            |view, w, cx| view.toggle_settings(w, cx),
-        );
-        let place = self.settings_from.clone();
-        div()
-            .relative()
-            .flex_none()
-            .child(
-                canvas(move |bounds, _, _| place.set(bounds), |_, _, _, _| {})
-                    .absolute()
-                    .inset_0(),
-            )
-            .child(button)
-            .into_any_element()
-    }
-
-    /// How it's played, over its button.
-    pub(super) fn settings_popover(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let Content::Playing(playing) = &self.page.content else {
-            return None;
+            return div().into_any_element();
         };
         let style = dark(cx).raised();
         let group = |id: &'static str,
@@ -654,28 +634,36 @@ impl QuickView {
                 Some(name) if !name.trim().is_empty() => name.to_owned(),
                 _ => format!("Track {}", at + 1),
             };
-            // A film's many languages go round on one button; a few are all there.
+            // Show short lists side by side and offer direct selection for longer ones.
             let mut choices = |id: &'static str,
                                label: &'static str,
                                names: Vec<String>,
                                now: usize,
                                choose: fn(&mut Playing, usize)| {
                 if names.len() > TOGGLES {
-                    let next = (now + 1) % names.len();
-                    let button = skaera::widgets::Button::new(id)
-                        .label(names[now.min(names.len() - 1)].clone())
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            if let Some(playing) = view.playing() {
-                                choose(playing, next);
-                            }
-                            cx.notify();
-                        }))
-                        .build(&style)
-                        .debug_selector(move || id.into())
-                        .w_full();
-                    return self
-                        .ring
-                        .control(button, id.into(), radius::BUTTON, cx)
+                    let current = names[now.min(names.len() - 1)].clone();
+                    let menu =
+                        Menu::new().items(names.into_iter().enumerate().map(|(at, name)| {
+                            let view = cx.weak_entity();
+                            MenuItem::radio(format!("{id}-{at}"), name, at == now).on_activate(
+                                move |_, cx| {
+                                    let _ = view.update(cx, |view, cx| {
+                                        if let Some(playing) = view.playing() {
+                                            choose(playing, at);
+                                        }
+                                        cx.notify();
+                                    });
+                                },
+                            )
+                        }));
+                    return MenuButton::new(id)
+                        .label(current)
+                        .menu_label(label)
+                        .menu(menu)
+                        .touch(self.touch)
+                        .focus_ring(&self.ring)
+                        .palette(&style)
+                        .wrap(|button| button.w_full())
                         .into_any_element();
                 }
                 group(id, label, names, now, cx, choose)
@@ -724,26 +712,29 @@ impl QuickView {
                 .child(div().font_weight(FontWeight::SEMIBOLD).child("Sound"))
                 .child(self.ring.control(switch, "quick-sound".into(), 12., cx))
         });
-        let view = cx.entity().downgrade();
-        Some(
-            Popover::new("quick-playback")
-                .anchor(self.settings_from.get())
-                .open(self.settings)
-                .palette(&dark(cx))
-                .label("Playback")
-                .on_close(move |w, cx| {
-                    let _ = view.update(cx, |view, cx| {
-                        if view.settings {
-                            view.toggle_settings(w, cx);
-                        }
-                    });
-                })
-                .child(titled("Speed", speed))
-                .children(languages)
-                .children(subtitles)
-                .children(sound)
-                .into_any_element(),
-        )
+        let popover = Popover::new("quick-playback")
+            .palette(&dark(cx))
+            .label("Playback")
+            .child(titled("Speed", speed))
+            .children(languages)
+            .children(subtitles)
+            .children(sound);
+        MenuButton::new("quick-settings")
+            .icon("sliders")
+            .label("Playback")
+            .circular(ButtonSize::Large)
+            .touch(self.touch)
+            .focus_ring(&self.ring)
+            .palette(&dark(cx))
+            .popover(popover)
+            .open(self.settings)
+            .on_toggle(cx.listener(|view, open: &bool, w, cx| {
+                if view.settings != *open {
+                    view.toggle_settings(w, cx);
+                }
+            }))
+            .wrap(|button| button.size(px(BUTTON)).flex_none())
+            .into_any_element()
     }
 
     /// Whether what shows can be gone through by dragging it.

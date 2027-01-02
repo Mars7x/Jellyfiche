@@ -324,7 +324,6 @@ impl Picker {
             .pb(px(8.))
             .child(self.places(style, cx));
         ToolbarView::new("places-page")
-            .shadow_colour(design::edge_shadow_colour())
             .shadow_inset(design::EDGE_CLEAR)
             .scroll(&self.places_scroll)
             .top_bar(header)
@@ -448,7 +447,6 @@ impl Picker {
             .leaving(div())
             .pop_on_escape(false);
         ToolbarView::new("picker-page")
-            .shadow_colour(design::edge_shadow_colour())
             .shadow_inset(design::EDGE_CLEAR)
             .scroll(&self.scroll)
             .top_bar(header)

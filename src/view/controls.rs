@@ -230,7 +230,34 @@ impl Browser {
         cmd: Cmd,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let menu_button = matches!(cmd, Cmd::SortMenu | Cmd::Menu);
+        if matches!(cmd, Cmd::SortMenu | Cmd::Menu) {
+            let menu = self
+                .menu
+                .as_ref()
+                .filter(|m| matches!(m.at, crate::MenuAt::Button(button) if button==id));
+            let rows = menu.map_or_else(Vec::new, |menu| menu.rows.clone());
+            let label = if id == "sort" { "Sort" } else { "Main menu" };
+            return skaera::widgets::MenuButton::new(id)
+                .icon(name)
+                .label(icon_label(id))
+                .menu_label(label)
+                .touch(self.touch)
+                .when(self.phone, |b| b.mobile_header())
+                .min_width(252.)
+                .focus_ring(&self.ring)
+                .menu(self.menu_of(rows, cx))
+                .open(menu.is_some_and(|m| m.open))
+                .on_toggle(cx.listener(move |s, open: &bool, w, cx| {
+                    if *open {
+                        s.close(w);
+                        s.dispatch(cmd.clone(), w, cx);
+                    } else if s.menu_button_open(id) {
+                        s.close_menu();
+                        cx.notify();
+                    }
+                }))
+                .into_any_element();
+        }
         // With nowhere to go, Back and Forward are faded, and no stop for
         // the keyboard.
         let disabled = matches!(cmd, Cmd::Back | Cmd::Forward) && !self.can_step(id);
@@ -239,12 +266,6 @@ impl Browser {
         let role = (id == "empty-trash-action").then_some(ButtonRole::Neutral);
         let selected =
             matches!(cmd, Cmd::ToggleSearch) && matches!(self.surface, Some(Surface::Search));
-        // A menu button is lit, and says so, while its menu is open, its
-        // tooltip kept from under it.
-        let menu_open = match cmd {
-            Cmd::SortMenu | Cmd::Menu => Some(self.menu_button_open(id)),
-            _ => None,
-        };
         let keep_open = matches!(cmd, Cmd::ToggleSearch | Cmd::Apply);
         let mobile_header = self.phone && role.is_none();
         let style = cx.global::<skaera::widgets::Style>();
@@ -267,9 +288,6 @@ impl Browser {
                 })
                 .icon(name)
                 .chosen(selected)
-                .when_some(menu_open, |button, open| {
-                    button.popup(skaera::HasPopup::Menu, open)
-                })
                 .touch(self.touch)
                 .map(|button| match label {
                     Some(label) => button.label(label),
@@ -281,29 +299,30 @@ impl Browser {
                 }),
         };
         let radius = button.radius();
-        button.build(style)
-        // What a screen reader says: what the control is (a button, the
-        // search toggle), its state, and its text or, for an icon alone,
-        // what it does.
-        // (A button with a toggled state is a toggle button.)
-        .role(skaera::Role::Button)
-        .when(matches!(cmd, Cmd::ToggleSearch), |el| {
-            el.aria_toggled(if selected {
-                skaera::Toggled::True
-            } else {
-                skaera::Toggled::False
+        button
+            .build(style)
+            // What a screen reader says: what the control is (a button, the
+            // search toggle), its state, and its text or, for an icon alone,
+            // what it does.
+            // (A button with a toggled state is a toggle button.)
+            .role(skaera::Role::Button)
+            .when(matches!(cmd, Cmd::ToggleSearch), |el| {
+                el.aria_toggled(if selected {
+                    skaera::Toggled::True
+                } else {
+                    skaera::Toggled::False
+                })
             })
-        })
-        .aria_label(text.clone().unwrap_or_else(|| icon_label(id).to_owned()))
-        .flex_none()
-        .debug_selector(|| id.to_owned())
-        .map(|el| {
-            if disabled {
-                return el;
-            }
-            self.control_presses(el, (id, radius), menu_button, keep_open, cmd, cx)
-        })
-        .into_any_element()
+            .aria_label(text.clone().unwrap_or_else(|| icon_label(id).to_owned()))
+            .flex_none()
+            .debug_selector(|| id.to_owned())
+            .map(|el| {
+                if disabled {
+                    return el;
+                }
+                self.control_presses(el, (id, radius), keep_open, cmd, cx)
+            })
+            .into_any_element()
     }
 
     /// Whether the menu that opens from the button `id` is open.
@@ -314,16 +333,11 @@ impl Browser {
 
     /// Put in a menu button, notes where it is, for its menu to open from;
     /// it paints nothing.
-    pub(super) fn menu_place(&self, id: &'static str) -> impl IntoElement + use<> {
+    pub(crate) fn menu_place(&self, id: &'static str) -> impl IntoElement + use<> {
         let buttons = self.menu_buttons.clone();
-        canvas(
-            move |bounds, _, _| {
-                buttons.borrow_mut().insert(id, bounds);
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .inset_0()
+        skaera::widgets::menu::measure_bounds(move |bounds| {
+            buttons.borrow_mut().insert(id, bounds);
+        })
     }
 
     /// What a header button does with a press: `cmd`, closing what else is
@@ -332,38 +346,24 @@ impl Browser {
         &self,
         el: Stateful<Div>,
         (id, radius): (&'static str, f32),
-        menu_button: bool,
         keep_open: bool,
         cmd: Cmd,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let keyboard_cmd = cmd.clone();
-        el.when(menu_button, |el| el.child(self.menu_place(id)))
-            .map(|el| self.ring.control(el, id.into(), radius, cx))
-            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, w, cx| {
-                if matches!(e.keystroke.key.as_str(), "space" | "enter")
-                    && !e.keystroke.modifiers.modified()
-                {
-                    cx.stop_propagation();
-                    w.prevent_default();
-                    if !e.is_held {
-                        if !keep_open {
-                            this.close(w);
-                        }
-                        this.dispatch(keyboard_cmd.clone(), w, cx)
-                    }
-                }
-            }))
+        self.ring
+            .control(el, id.into(), radius, cx)
             .gap(px(SPACE_S))
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 cx.stop_propagation();
-                if !e.is_keyboard() && e.standard_click() && !moved_click(e) {
-                    this.keyboard = false;
+                if e.is_keyboard() || (e.standard_click() && !moved_click(e)) {
+                    this.keyboard = e.is_keyboard();
                     if !keep_open {
                         this.close(w);
                         // Pressed with the pointer, the keyboard stays with the
                         // files.
-                        this.focus.focus(w);
+                        if !e.is_keyboard() {
+                            this.focus.focus(w);
+                        }
                     }
                     this.dispatch(cmd.clone(), w, cx)
                 }

@@ -15,7 +15,7 @@ const TOP: f32 = 8.;
 const GAP: f32 = 16.;
 /// A row and the line over it.
 const ROW: f32 = skaera::widgets::preferences::ROW_HEIGHT + 1.;
-const FIELD: f32 = 40.;
+
 const HEADING: f32 = 26.;
 /// The least it is, for the folders to have room in its place.
 const LEAST: f32 = 440.;
@@ -28,7 +28,7 @@ pub(super) fn height(ask: &Ask, folders: usize) -> f32 {
     let tall = size::header_height(false)
         + TOP
         + HEADING
-        + FIELD
+        + skaera::widgets::input::entry::field_height(false)
         + GAP
         + HEADING
         + list(folders + 1)
@@ -84,7 +84,12 @@ impl Picker {
         let cancel_radius = cancel.radius();
         let cancel = self
             .ring
-            .control(cancel.build(style), "save-card-cancel".into(), cancel_radius, cx)
+            .control(
+                cancel.build(style),
+                "save-card-cancel".into(),
+                cancel_radius,
+                cx,
+            )
             .debug_selector(|| "cancel".into());
         let save = Button::new("save-card-accept")
             .form_action()
@@ -94,7 +99,12 @@ impl Picker {
         let save_radius = save.radius();
         let save = self
             .ring
-            .control(save.build(style), "save-card-accept".into(), save_radius, cx)
+            .control(
+                save.build(style),
+                "save-card-accept".into(),
+                save_radius,
+                cx,
+            )
             .debug_selector(|| "accept".into());
         // Cancel closes it, so there's no Close beside Save.
         let header = HeaderBar::new("form-header")

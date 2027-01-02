@@ -7,6 +7,7 @@ year, month, day.
 
 ### Changed
 
+- Search now fits the width of Cancel. Shared menus, scrolling, folder transitions and previews follow Skaera’s interaction settings.
 - Menus and floating actions use solid backgrounds. Floating view tabs keep their blur.
 
 ### Fixed

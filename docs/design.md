@@ -11,6 +11,8 @@ This page covers only what Jellyfiche adds.
 - [Selection mode](#selection-mode)
 - [Dragging](#dragging)
 - [Recent](#recent)
+- [The file picker](#the-file-picker)
+- [Quick look](#quick-look)
 - [Menus and dialogs](#menus-and-dialogs)
 - [Colour](#colour)
 - [Type and words](#type-and-words)
@@ -18,6 +20,7 @@ This page covers only what Jellyfiche adds.
 - [Motion](#motion)
 - [Keyboard and touch](#keyboard-and-touch)
 - [Accessibility](#accessibility)
+- [Shared widgets and exceptions](#shared-widgets-and-exceptions)
 
 ## Principles
 
@@ -131,7 +134,8 @@ named one, a dot between words, or an icon that doesn't ship.
 - Going to the next file is a swipe or an arrow, with no strip or list of files. Its
   name comes with it, growing as the last one shrinks. Buttons both files have stay
   still, and the others fade.
-- It opens and closes in place, by fading.
+- A file grows from its visible thumbnail and returns to it on dismissal.
+  If the thumbnail is unavailable the preview fades.
 - A picture shows at once from the folder's small one, and the large one fades in
   over it.
 - Zoomed in, only the picture is there. A tap has the controls back.
@@ -145,7 +149,8 @@ named one, a dot between words, or an icon that doesn't ship.
 - The time is large where the name was, clear of the hand. A song's bar is its own
   shape.
 - Speed, subtitles and sound are behind one button, and trimming and turning behind
-  another. Neither is on the bar.
+  another. Short lists of tracks use a toggle group. With more than three
+  options, a menu shows every choice and marks the current one.
 - An edit that replaces the original puts the original in the Trash.
 
 ## Menus and dialogs
@@ -236,3 +241,34 @@ Moving pictures land on whole pixels, so their edges stay sharp.
 Skaera's widgets carry their own names and states for screen readers. Give every
 icon-only button a name, and never show a state by colour alone. How this works
 in the code is in [Engineering](engineering.md#screen-readers).
+
+## Shared widgets and exceptions
+
+Prefer the same Skaera controls at every window width. The narrow header uses
+`HeaderBar`, and `Tuck` measures the search action. Main, Sort and Playback use
+`MenuButton`. The browser still owns the commands and the open state. Browse
+uses `ScrolledWindow`. Settings use `OpeningRows` for insertion and removal.
+The toolkit supplies the field palette, separators, interaction feedback,
+focus geometry and live form errors.
+
+Keep the following app behaviour narrowly scoped. Revisit a local implementation
+when another app needs the same interaction or when Skaera offers an equivalent.
+
+- **File collections** — Recent interleaves dated headings with virtual rows.
+  The browser restores the exact viewport and follows stationary pointers after
+  a directory refresh. Virtual lists and external scrollbar gutters keep explicit
+  scroll handles. Only file thumbnails, badges and drag stacks use image colours.
+- **Picker** — Keep folder policy, accepted names, and selection summaries local.
+  The main picker header combines Skaera's `Fitting` with split window controls.
+  Its path consumes spare width and must stay usable when actions disappear.
+- **Quick View** — Neighbouring pages coexist during a swipe. Only the active
+  title records a menu anchor. The browser routes the title and Save actions.
+  Skaera draws the plates, buttons and motion layers. A focus marker can follow
+  the plate while the interactive button sits one point inside it.
+- **Media** — The file renderer knows which thumbnail, PDF page or crop can
+  receive a returning image. Preserve zoom about the fingers, held-key scrolling,
+  the frame-accurate seek and trim limits, and the play glyph transition. The
+  player supplies timing and frames to Skaera's scrubber and buttons.
+- **Timing** — Keep the scroll edge's immediate ease-out and different entry and
+  exit durations for selection and path editing. A symmetric fade changes how
+  these respond to a reversal.

@@ -227,15 +227,11 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> Div {
         let caps = w.window_controls();
-        let bar = self
-            .header_bar("navigation-live")
-            .mx(px(-MARGIN))
-            .gap(px(4.));
         div()
             .flex_none()
             .flex()
             .flex_col()
-            .child(self.phone_bar(bar, &caps, room.csd, head, w, cx))
+            .child(self.phone_bar(&caps, room.csd, head, w, cx))
     }
 
     /// The Trash's own row under the header: emptying it, with something in it.

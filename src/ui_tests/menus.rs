@@ -449,10 +449,9 @@ fn sort_menu_stays_inside_a_short_window(cx: &mut TestAppContext) {
         if row.bottom() > bottom {
             w.update(|_, c| {
                 browser.update(c, |s, c| {
-                    s.dialog_scroll.handle.set_offset(skaera::point(
-                        px(0.),
-                        bottom - row.bottom() - px(8.),
-                    ));
+                    s.dialog_scroll
+                        .handle
+                        .set_offset(skaera::point(px(0.), bottom - row.bottom() - px(8.)));
                     c.notify();
                 })
             });
@@ -599,7 +598,7 @@ fn a_menu_opened_under_a_still_pointer_lights_nothing_until_it_moves(cx: &mut Te
     // The pointer where the menu's second row will open.
     w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::SortMenu, win, c)));
     w.run_until_parked();
-    let row = w.debug_bounds("menu-choice-1").unwrap().center();
+    let row = w.debug_bounds("sort-menu-choice-1").unwrap().center();
     w.update(|win, c| browser.update(c, |s, c| s.dispatch(Cmd::Close, win, c)));
     w.run_until_parked();
     w.simulate_mouse_move(row, None, Default::default());

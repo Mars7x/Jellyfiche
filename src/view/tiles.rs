@@ -760,7 +760,7 @@ impl Browser {
             .child(
                 div()
                     .truncate()
-                    .text_color(rgb(MUTED()))
+                    .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                     .font_weight(FontWeight::NORMAL)
                     .child(directory),
             );
@@ -956,7 +956,7 @@ impl Browser {
                         .min_w_0()
                         .truncate()
                         .text_size(skaera::widgets::text::BODY.px())
-                        .text_color(rgb(MUTED()))
+                        .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                         .font_weight(FontWeight::NORMAL)
                         .child(name),
                 )
@@ -983,7 +983,7 @@ impl Browser {
                         .truncate()
                         .text_right()
                         .text_size(skaera::widgets::text::SECONDARY.px())
-                        .text_color(rgb(MUTED()))
+                        .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                         .font_weight(FontWeight::NORMAL)
                         .child(amount),
                 )
@@ -1032,7 +1032,7 @@ impl Browser {
                 .child(body)
                 .child(
                     div()
-                        .text_color(rgb(MUTED()))
+                        .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                         .font_weight(FontWeight::NORMAL)
                         .child(filename_caption(name, false, None, 144. * zoom)),
                 )

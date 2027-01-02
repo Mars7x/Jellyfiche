@@ -669,7 +669,10 @@ fn at_phone_width_search_is_typed_in_the_pages_own_field(cx: &mut TestAppContext
     // A folder's page, not the Browse list a window starts on at phone width.
     w.update(|_, c| browser.update(c, |s, _| s.at_start = false));
     resize_at_once(w, 390., 800.);
-    w.update(|_, c| browser.update(c, |s, _| s.animations = false));
+    w.update(|_, c| {
+        c.set_animations_enabled(false);
+        browser.update(c, |s, _| s.animations = false)
+    });
     until(w, |w| w.debug_bounds("entry-apple.txt").is_some());
     let field = w.debug_bounds("page-search").unwrap();
     w.simulate_click(field.center(), Default::default());
@@ -824,7 +827,7 @@ fn the_browse_tab_returns_to_the_list_and_back_is_an_icon(cx: &mut TestAppContex
     assert!(w.debug_bounds("sort").is_none());
     tap(w, "actions");
     w.update(|_, c| assert!(browser.read(c).menu_shown().is_some()));
-    assert!(w.debug_bounds("menu").unwrap().top() >= menu.bottom());
+    assert!(w.debug_bounds("actions-menu").unwrap().top() >= menu.bottom());
     assert!(w.debug_bounds("menu-surface").is_none());
     w.simulate_keystrokes("escape");
     w.run_until_parked();
@@ -851,7 +854,7 @@ fn the_browse_tab_returns_to_the_list_and_back_is_an_icon(cx: &mut TestAppContex
     assert!(w.debug_bounds("actions").is_none());
     let sort = w.debug_bounds("sort").unwrap();
     tap(w, "sort");
-    assert!(w.debug_bounds("menu").unwrap().top() >= sort.bottom());
+    assert!(w.debug_bounds("sort-menu").unwrap().top() >= sort.bottom());
     assert!(w.debug_bounds("menu-surface").is_none());
     w.simulate_keystrokes("escape");
     w.run_until_parked();

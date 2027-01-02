@@ -360,6 +360,8 @@ fn settings_lists_pinned_folders(cx: &mut TestAppContext) {
     let (browser, w) = cx.add_window_view(|w, c| Browser::new(root.path().into(), w, c));
     w.run_until_parked();
     w.update(|win, c| {
+        // OpeningRows reads the shared motion preference too. Interact with the fully open row.
+        c.set_animations_enabled(false);
         browser.update(c, |s, c| {
             s.animations = false;
             s.settings_path = Some(root.path().join("settings"));

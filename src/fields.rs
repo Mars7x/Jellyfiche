@@ -1,10 +1,8 @@
 //! Jellyfiche's text fields: Skaera's shared field (`skaera::widgets::TextInput`),
 //! drawn by Skaera's entries (`Entry`, `PasswordEntry`, `SearchEntry`).
-use skaera::{App, rgb};
+use skaera::App;
 
 pub use skaera::widgets::{TextInput, TextInputStyle};
-
-use crate::design::*;
 
 /// A field holding `text` with its first `selection_end` bytes selected;
 /// a password field if `secret`. Enter and Escape go on to Jellyfiche's own keys
@@ -26,7 +24,7 @@ pub fn new_field(
 /// Skaera's, in the accent.
 pub fn sync_style(cx: &mut App) {
     cx.set_global(TextInputStyle {
-        placeholder: Some(rgb(MUTED()).into()),
+        placeholder: Some(cx.global::<skaera::widgets::Style>().muted),
         // The accent, Skaera's own.
         caret: None,
         selection: None,

@@ -145,7 +145,7 @@ fn recent_day_heading(day: crate::recent::Day) -> Div {
         .pb(px(SPACE_S))
         .text_size(skaera::widgets::text::SECONDARY.px())
         .line_height(px(SECONDARY_LINE))
-        .text_color(rgb(MUTED()))
+        .text_color(skaera::widgets::Style::with_current(|s| s.muted))
         .font_weight(FontWeight::SEMIBOLD)
         .child(day.title())
 }
@@ -924,13 +924,13 @@ impl Browser {
                     line(div())
                         .debug_selector(move || format!("recent-where-{index}"))
                         .text_size(skaera::widgets::text::SECONDARY.px())
-                        .text_color(rgb(MUTED()))
+                        .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                         .child(format!("in {}", self.recent_folder(item))),
                 )
                 .child(
                     line(div())
                         .text_size(skaera::widgets::text::SECONDARY.px())
-                        .text_color(rgb(MUTED()))
+                        .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                         .child(crate::recent::opened(item, now)),
                 )
             })
@@ -984,7 +984,7 @@ impl Browser {
                             .truncate()
                             .text_size(skaera::widgets::text::SECONDARY.px())
                             .line_height(px(SECONDARY_LINE))
-                            .text_color(rgb(MUTED()))
+                            .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                             .child(self.recent_folder(item)),
                     ),
             )
@@ -996,7 +996,7 @@ impl Browser {
                     .flex()
                     .justify_end()
                     .text_size(skaera::widgets::text::SECONDARY.px())
-                    .text_color(rgb(MUTED()))
+                    .text_color(skaera::widgets::Style::with_current(|s| s.muted))
                     .child(crate::recent::list_time(item.when, now)),
             )
     }
@@ -1218,7 +1218,12 @@ impl Browser {
                             .child(zipping_art(accent_palette(), Some(zoom), shown, true)),
                     ),
             )
-            .child(div().truncate().text_color(rgb(MUTED())).child(name))
+            .child(
+                div()
+                    .truncate()
+                    .text_color(skaera::widgets::Style::with_current(|s| s.muted))
+                    .child(name),
+            )
     }
 
     /// Recent's page; `elsewhere` as a swipe shows it before it's there,
@@ -1357,7 +1362,9 @@ impl Browser {
             .rounded_br(corner)
             .rounded_bl(self.page_corner_left)
             .overflow_hidden()
-            .when(!self.phone || elsewhere, |page| page.bg(rgb(MAIN())))
+            .when(!self.phone || elsewhere, |page| {
+                page.bg(skaera::widgets::Style::with_current(|s| s.main))
+            })
             .relative()
             .child(page)
             .children(scrollbar)

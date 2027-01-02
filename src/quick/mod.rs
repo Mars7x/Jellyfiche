@@ -11,7 +11,7 @@ mod drive;
 mod edit;
 mod find;
 mod flight;
-mod float;
+
 mod foot;
 mod leaves;
 mod listed;
@@ -320,7 +320,6 @@ pub(crate) struct QuickView {
     leaving: Option<Task<()>>,
     /// How it's played is open, from its button here.
     settings: bool,
-    settings_from: Rc<Cell<skaera::Bounds<Pixels>>>,
     /// What has hold of a video or a sound.
     hold: Option<Hold>,
     /// Where the seek bar is, thicker as it's used.
@@ -392,7 +391,6 @@ impl QuickView {
             moved: motion::now(),
             leaving: None,
             settings: false,
-            settings_from: Rc::default(),
             hold: None,
             bar: None,
             thick: Fade::new(motion::SNAP, 0.),
@@ -1396,7 +1394,9 @@ impl QuickView {
             // It's what clips it where it ends up, and not where it's from.
             moving: true,
         };
-        float::floating(div().size_full().child(body), move || now).into_any_element()
+        skaera::widgets::motion::layer(div().size_full().child(body))
+            .carried(std::rc::Rc::new(move || now))
+            .into_any_element()
     }
     /// Where the page of a PDF that's in view is in the `window`, and all of
     /// them that's in sight, if it's one the folder has a picture of.
@@ -2495,10 +2495,15 @@ impl QuickView {
         on_click: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> AnyElement {
         let style = dark(cx);
+        let outer = if id == "quick-close" {
+            22.
+        } else {
+            radius::BUTTON
+        };
         let button = Button::new(id)
-            .flat()
             .circular()
             .size(skaera::widgets::ButtonSize::Large)
+            .corners(outer - (44. - INSIDE) / 2.)
             .icon(symbol)
             .label(label)
             .on_click(cx.listener(move |view, _, w, cx| on_click(view, w, cx)))
@@ -2506,13 +2511,14 @@ impl QuickView {
             .size(px(INSIDE))
             .debug_selector(move || id.into());
         let plate = self
-            .plate(radius::BUTTON)
+            .plate(outer)
             .size(px(44.))
             .flex_none()
             .flex()
             .items_center()
             .justify_center();
-        self.holds(plate, button, id, cx).into_any_element()
+        self.holds_round(plate, button, id, outer, cx)
+            .into_any_element()
     }
     /// A flat button with nothing behind it.
     fn flat(
@@ -2535,7 +2541,7 @@ impl QuickView {
             .flex_none()
             .debug_selector(move || id.into());
         self.ring
-            .control(button, id.into(), radius::HIGHLIGHT, cx)
+            .control(button, id.into(), radius::BUTTON, cx)
             .into_any_element()
     }
     /// `plate` with a button filling it. The focus ring goes round the plate,
@@ -2589,6 +2595,7 @@ impl QuickView {
         let named = Button::new(id)
             .flat()
             .size(skaera::widgets::ButtonSize::Large)
+            .corners(radius::BUTTON - (44. - INSIDE) / 2.)
             .label(self.title_of(page, w))
             .chevron(true)
             .on_click(cx.listener(|view, _, w, cx| {
@@ -2600,7 +2607,6 @@ impl QuickView {
             .build(&dark(cx))
             .h(px(INSIDE))
             .debug_selector(move || id.into());
-        let browser = self.browser.clone();
         let looked = if page.is_looked_at() { 1. } else { 0. };
         let plate = plate::seen(radius::BUTTON, looked)
             .h(px(44.))
@@ -2610,16 +2616,11 @@ impl QuickView {
         if !shows {
             return plate.child(named);
         }
-        let place = canvas(
-            move |bounds, _, cx| {
-                let _ = browser.update(cx, |browser, _| {
-                    let mut places = browser.menu_buttons.borrow_mut();
-                    places.insert("quick-name", bounds);
-                });
-            },
-            |_, _, _, _| {},
-        );
-        self.holds(plate.child(place.absolute().inset_0()), named, id, cx)
+        let place = self
+            .browser
+            .upgrade()
+            .map(|b| b.read(cx).menu_place("quick-name"));
+        self.holds(plate.children(place), named, id, cx)
     }
     /// What there is to do with this file.
     fn header_start(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -3884,7 +3885,6 @@ impl Render for QuickView {
             .child(page)
             .children(saying)
             .children(controls)
-            .children(self.settings_popover(cx))
     }
 }
 

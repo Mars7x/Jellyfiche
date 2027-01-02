@@ -31,7 +31,9 @@ pub fn set_scheme(light: bool, accent: u32, cx: &mut App) -> bool {
     if style.is_some_and(|style| style.light == light && style.accent_rgb() == accent) {
         return false;
     }
-    skaera::widgets::Style::for_scheme(font, light, accent).install(cx);
+    skaera::widgets::Style::for_scheme(font, light, accent)
+        .with_high_contrast(style.is_some_and(|s| s.high_contrast))
+        .install(cx);
     crate::fields::sync_style(cx);
     true
 }
@@ -50,15 +52,6 @@ pub fn sync_style(cx: &mut App) {
 /// The shared colours for the current scheme.
 fn colours() -> &'static skaera::widgets::style::Colours {
     skaera::widgets::style::Colours::of(light())
-}
-/// How dark the shadows under headers get, where content scrolls beneath.
-fn edge_shadow() -> f32 {
-    if light() { 0.11 } else { 0.42 }
-}
-/// The colour of those shadows at their darkest, which Jellyfiche's toolbar
-/// views cast (`view::toolbar_view`).
-pub fn edge_shadow_colour() -> Hsla {
-    Hsla::black().opacity(edge_shadow())
 }
 /// The palette for what goes in a dialog: Skaera's for its contents, as a
 /// dialog is a step lighter than the page, and its fields and cards with it.
@@ -89,7 +82,6 @@ macro_rules! shared {
     };
 }
 shared!(MAIN, main);
-shared!(SIDEBAR, sidebar);
 shared!(SURFACE, surface);
 shared!(INSET, inset);
 // File highlights follow the preview curvature.
@@ -99,10 +91,9 @@ pub const CUT_PREVIEW_OPACITY: f32 = 0.5;
 shared!(FILE_HOVER, hover);
 shared!(FILE_SELECTED, selected);
 shared!(FILE_SELECTED_HOVER, pressed);
-shared!(BORDER, border);
+
 shared!(TEXT, text);
 
-shared!(MUTED, muted);
 themed!(
     /// The pill naming how many items a drag carries, under its stack, in
     /// the picture the compositor shows outside the window (which the test
@@ -112,7 +103,6 @@ themed!(
     0x2a2a2a,
     0xffffff
 );
-shared!(ERROR, error);
 themed!(PLAY_SURFACE, 0x000000a6, 0x000000a6);
 themed!(PLAY_INK, 0xffffff, 0xffffff);
 pub const WINDOW_RADIUS: f32 = skaera::widgets::style::radius::SURFACE;
@@ -305,7 +295,7 @@ pub fn sidebar_heading(title: &'static str) -> Stateful<Div> {
         .pb(px(4.))
         .text_size(skaera::widgets::text::SECONDARY.px())
         .line_height(px(SECONDARY_LINE))
-        .text_color(rgb(MUTED()))
+        .text_color(skaera::widgets::Style::with_current(|s| s.muted))
         .font_weight(FontWeight::SEMIBOLD)
         .child(title)
 }
@@ -313,7 +303,7 @@ pub fn sidebar_heading(title: &'static str) -> Stateful<Div> {
 /// widgets', muted unless given another colour.
 pub fn icon(name: &'static str, edge: f32) -> Div {
     skaera::widgets::icon(name, edge)
-        .text_color(rgb(MUTED()))
+        .text_color(skaera::widgets::Style::with_current(|s| s.muted))
         .font_weight(FontWeight::NORMAL)
 }
 /// An icon on a file's frame, `edge` wide as the frame is now, while a press
@@ -375,7 +365,7 @@ fn icon_drawn(name: &'static str, edge: f32, press: f32, frame: Option<FrameCent
     div()
         .size(px(edge))
         .flex_none()
-        .text_color(rgb(MUTED()))
+        .text_color(skaera::widgets::Style::with_current(|s| s.muted))
         .font_weight(FontWeight::NORMAL)
         .child(
             canvas(
@@ -885,6 +875,24 @@ mod accent_tests {
                 assert!(luminance(palette.cell) > luminance(palette.front));
             }
         }
+    }
+
+    #[cfg(feature = "ui-tests")]
+    #[skaera::test]
+    fn switching_scheme_preserves_high_contrast_and_field_colours(cx: &mut skaera::TestAppContext) {
+        use skaera::widgets::{Style, TextInputStyle};
+        cx.update(|cx| {
+            Style::for_scheme("Inter".into(), false, super::DEFAULT_ACCENT)
+                .with_high_contrast(true)
+                .install(cx);
+            for light in [true, false] {
+                assert!(super::set_scheme(light, 0xa35731, cx));
+                let style = cx.global::<Style>();
+                assert!(style.high_contrast);
+                assert_eq!(style.light, light);
+                assert_eq!(cx.global::<TextInputStyle>().placeholder, Some(style.muted));
+            }
+        });
     }
 
     #[cfg(feature = "ui-tests")]
@@ -1581,11 +1589,7 @@ mod window_edge_tests {
     }
 }
 
-/// Skaera's toolbar view in Jellyfiche's look: its shadows Jellyfiche's header edge
-/// (`edge_shadow_colour`), stopping `EDGE_CLEAR` short of the sides so they
-/// never darken an outline.
+/// Use the toolkit's edge shadow, inset so it never darkens the outline.
 pub(crate) fn toolbar_view(id: &'static str) -> skaera::widgets::ToolbarView {
-    skaera::widgets::ToolbarView::new(id)
-        .shadow_colour(edge_shadow_colour())
-        .shadow_inset(EDGE_CLEAR)
+    skaera::widgets::ToolbarView::new(id).shadow_inset(EDGE_CLEAR)
 }

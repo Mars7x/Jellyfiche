@@ -1,9 +1,7 @@
 use jellyfiche_core::{catalog::Entry, names::label};
 use skaera::{
-    App, Div, ScrollHandle, ScrollWheelEvent, Stateful, Window, point,
-    prelude::*,
-    px,
-    widgets::{ScrollBar, collections::Scrolled},
+    App, Div, ScrollHandle, ScrollWheelEvent, Stateful, Window, point, prelude::*, px,
+    widgets::ScrollBar,
 };
 use std::path::Path;
 pub(crate) fn kind(e: &Entry) -> &'static str {
@@ -55,10 +53,13 @@ pub(crate) fn places(
     touch: bool,
 ) -> skaera::widgets::Sidebar {
     use skaera::widgets::Sidebar;
-    sections.into_iter().filter(|section| !section.is_empty()).fold(
-        Sidebar::new("places").label("Places").touch(touch),
-        Sidebar::section,
-    )
+    sections
+        .into_iter()
+        .filter(|section| !section.is_empty())
+        .fold(
+            Sidebar::new("places").label("Places").touch(touch),
+            Sidebar::section,
+        )
 }
 
 impl Scroll {
@@ -67,25 +68,19 @@ impl Scroll {
     pub(crate) fn browse_page(&self, sections: impl IntoElement, foot_room: f32) -> Div {
         use crate::design::{MARGIN, SPACE_L};
         use skaera::div;
-        div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .child(
-                self.attach(div().id("browse-page"))
-                    .debug_selector(|| "browse-page".into())
-                    .flex_1()
-                    .min_h_0()
-                    .px(px(MARGIN))
-                    .pb(px(SPACE_L.max(foot_room)))
-                    .child(sections),
-            )
-            // In the margin at the window's edge, as Recent's is.
-            .children(self.scrollbar(0., "browse-scrollbar"))
+        div().relative().flex_1().min_h_0().flex().flex_col().child(
+            skaera::widgets::ScrolledWindow::new("browse", &self.handle, &self.bar)
+                .shadows(false, false)
+                .child(
+                    div()
+                        .px(px(MARGIN))
+                        .pb(px(SPACE_L.max(foot_room)))
+                        .child(sections),
+                )
+                .build(&skaera::widgets::Style::current())
+                .debug_selector(|| "browse-page".into()),
+        )
     }
-
 
     /// Makes `area` scroll vertically through this handle.
     pub fn attach<E: 'static>(&self, area: Stateful<E>) -> Stateful<E>
@@ -124,22 +119,7 @@ impl Scroll {
     /// Scrolls the area by a wheel event, as over the area itself: for parts
     /// of a panel beside it, such as a dialog's margins.
     pub fn wheel(&self, e: &ScrollWheelEvent, w: &mut Window, cx: &mut App) {
-        let delta = f32::from(e.delta.pixel_delta(w.line_height()).y);
-        // Over the area, it has scrolled itself.
-        if delta == 0. || self.handle.bounds().contains(&e.position) {
-            return;
-        }
-        // Scrolling here never also scrolls whatever is behind the area.
-        cx.stop_propagation();
-        if e.delta.precise() {
-            // A touchpad moves at once, as over the area.
-            let range = Scrolled::range(&self.handle);
-            let to = (Scrolled::offset(&self.handle) + delta).clamp(-range, 0.);
-            Scrolled::set_offset(&self.handle, to);
-        } else {
-            self.reveal_by(delta);
-        }
-        w.refresh();
+        skaera::widgets::ScrolledWindow::forward_wheel(&self.handle, e, w, cx);
     }
 }
 

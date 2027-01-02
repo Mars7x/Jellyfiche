@@ -45,29 +45,31 @@ use skaera::{
     widgets::{SearchEntry, TextInput, navigation::page_title},
 };
 pub fn header(
-    bar: Stateful<Div>,
+    touch: bool,
     start: Vec<AnyElement>,
     title: String,
     end: Vec<AnyElement>,
     style: &Style,
-) -> Stateful<Div> {
-    // Never narrower than what's in them: a long title is what gives way.
-    let side = || div().flex_1().h_full().flex().items_center();
-    bar.child(side().children(start))
-        .child(
-            // The page's name; the header around it moves the window.
+) -> skaera::widgets::HeaderBar {
+    let mut header = skaera::widgets::HeaderBar::new("navigation-live")
+        .start_buttons(false)
+        .end_buttons(false)
+        .touch(touch)
+        .mx(skaera::px(-crate::design::MARGIN))
+        .title(
             div()
                 .id("phone-drag")
                 .debug_selector(|| "phone-drag".into())
-                .flex_shrink()
                 .min_w_0()
-                .h_full()
-                .flex()
-                .items_center()
-                .justify_center()
                 .child(page_title("page-title", title, style)),
-        )
-        .child(side().justify_end().children(end))
+        );
+    for control in start {
+        header = header.start(control);
+    }
+    for control in end {
+        header = header.end(control);
+    }
+    header
 }
 
 pub fn search(field: Entity<TextInput>, touch: bool, style: &Style, cx: &mut App) -> AnyElement {
