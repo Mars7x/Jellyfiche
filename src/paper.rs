@@ -128,7 +128,7 @@ pub fn artwork(ext: &str, link: bool, height: f32) -> Div {
         })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "ui-tests"))]
 mod tests {
     use super::{Paper, raster_svg_bgra};
     use skaera::TestAppContext;
